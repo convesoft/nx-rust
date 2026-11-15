@@ -2,11 +2,21 @@ import type {
   CreateDependenciesContext,
   NxJsonConfiguration,
   ProjectConfiguration,
+  RawProjectGraphDependency,
   TargetConfiguration,
 } from "@nx/devkit";
 import { existsSync, realpathSync } from "node:fs";
 import { extname, join } from "node:path";
 import type { TargetWarning } from "./collisions";
+import {
+  comparePlans,
+  isEmptyLoss,
+  type PlanAnswer,
+  type PlanFiles,
+  type PlanRequest,
+  type PlanSetting,
+} from "./hash-plans";
+import { NxHashPlanning, nxHashPlanning, PlannedGraph, PlannedProject } from "./nx-internals";
 import { pluginPackageName } from "./plugin-package";
 import { CargoGraph, CargoProject, projectNodes } from "./projects";
 import { targetCargoMetadataKey } from "./targets";
@@ -17,6 +27,8 @@ import { targetCargoMetadataKey } from "./targets";
  */
 export type TargetDefaultChange =
   | "adds-dependencies"
+  | "narrows-inputs"
+  | "narrows-outputs"
   | "replaces-dependsOn"
   | "replaces-inputs"
   | "replaces-outputs"
@@ -41,6 +53,10 @@ export interface TargetDefaultFinding {
   manifest: string;
   /** For `adds-dependencies`, the `dependsOn` entries that the entry adds. */
   added?: unknown[];
+  /** For `narrows-inputs` and `narrows-outputs`, the entries that the entry adds and that leave files out. */
+  excluding?: unknown[];
+  /** For `narrows-inputs`, files that the target's cache key no longer covers. */
+  files?: string[];
 }
 
 /**
@@ -74,11 +90,22 @@ export interface OtherLayerLoss {
   leavesOut?: Partial<Record<"inputs" | "outputs", unknown[]>>;
   /** The named inputs that the target reads and that another layer defines anew, so that they mean less. */
   namedInputs?: RedefinedInput[];
+  /** Files that Nx's hash plan for the target no longer covers, sorted. */
+  files?: string[];
+  /** Other instructions of the plan of what the plugin declares that Nx's plan lacks, such as `env:RUSTFLAGS`. */
+  instructions?: string[];
 }
 
 /** A named input of a project that another layer defines anew, so that it means less. */
 export interface RedefinedInput {
   name: string;
+  /**
+   * Where the target reads the named input of another project, through an
+   * entry for its dependencies such as `^default`: that project's name.
+   */
+  project?: string;
+  /** That entry. */
+  through?: unknown;
   /** Its definition in the merged project. */
   definition: unknown;
   /** What its expansion lacks against the definition that the plugin and the project's own files give. */
@@ -185,6 +212,8 @@ export interface TargetDefaultsInternals {
     project: string,
     graph: DependencyGraph,
   ): NormalisedDependency;
+  /** Nx's hash planning, loaded on the first call ({@link nxHashPlanning}). */
+  hashPlanning(): NxHashPlanning;
 }
 
 /** The section of the user guide that says how to narrow an entry. */
@@ -209,7 +238,8 @@ type ListField = (typeof listFields)[number];
 export type TargetDefaultsContext = Pick<
   CreateDependenciesContext,
   "projects" | "nxJsonConfiguration" | "workspaceRoot" | "fileMap"
->;
+> &
+  Partial<Pick<CreateDependenciesContext, "externalNodes">>;
 
 /**
  * Checks what the `targetDefaults` of `nx.json`, and the layers that Nx
@@ -252,16 +282,23 @@ export type TargetDefaultsContext = Pick<
  * lists it. Where none would, another layer made it: caching turned on or
  * an added dependency is unattributed, which for caching the executor's
  * check of the task backs and which for a dependency only costs time. Each
- * of `inputs`, `outputs` and `dependsOn` is also judged by what it means
- * ({@link weakening}): where no rebuild gives a list that the merged one
- * does not weaken, and no entry is blamed for the field, another layer
- * narrowed it, which is an error of its own ({@link OtherLayerLoss}), also
- * without any `targetDefaults`. A difference in one field never decides
+ * of `outputs` and `dependsOn` is also judged by what it means
+ * ({@link weakening}), and `inputs` by what Nx's native hash planner plans
+ * for the task ({@link judgeInputs}): where no rebuild gives a list that
+ * the merged one does not weaken, or a plan that the merged plan does not
+ * cover, and no entry is blamed for the field, another layer narrowed it,
+ * which is an error of its own ({@link OtherLayerLoss}), also without any
+ * `targetDefaults`. An entry that keeps the inferred entries with `"..."`
+ * but makes the key cover less, by an exclusion or a named input that
+ * holds one, or adds an output with `!`, is an error against the entry,
+ * as one that replaces the list. A difference in one field never decides
  * another.
  *
  * @param plugin The name under which Nx knows this plugin entry, which
  *   `filter.plugin` of an entry compares with.
  * @param internals Nx's internal parts, loaded only when they are needed.
+ * @param edges The edges that the plugin gives its projects, along which a
+ *   `^` input reads its dependencies.
  * @throws {Error} When they are needed and the installed Nx lacks them.
  */
 // @mara implements DES-TARGET-DEFAULT-GUARD
@@ -270,6 +307,7 @@ export async function findTargetDefaultChanges(
   context: TargetDefaultsContext,
   plugin: string | undefined,
   internals: () => TargetDefaultsInternals,
+  edges: readonly RawProjectGraphDependency[] = [],
 ): Promise<TargetDefaultChanges> {
   const none: TargetDefaultChanges = { findings: [], unattributed: [] };
   const nxJson = context.nxJsonConfiguration ?? {};
@@ -288,6 +326,19 @@ export async function findTargetDefaultChanges(
     ),
   };
   const declared = nxNames(graph.projects, context.projects);
+  const reaches = dependencyClosure(edges);
+  // The projects whose named inputs differ from those that the plugin
+  // declares: a `^` input of another project reads them too.
+  const namedDiffer = new Set<string>();
+  for (const project of graph.projects) {
+    const merged = byRoot.get(project.root);
+    if (
+      merged?.name !== undefined &&
+      canonical(merged.namedInputs ?? {}) !== canonical(project.namedInputs ?? {})
+    ) {
+      namedDiffer.add(merged.name);
+    }
+  }
   let nx: TargetDefaultsInternals | undefined;
   const pending: Pending[] = [];
   for (const project of graph.projects) {
@@ -295,6 +346,7 @@ export async function findTargetDefaultChanges(
     if (merged?.name === undefined) {
       continue;
     }
+    const mergedName = merged.name;
     const mergedNamed = namedInputsOf(nxJson, merged.namedInputs);
     const declaredNamed = namedInputsOf(nxJson, project.namedInputs);
     for (const [name, inferredTarget] of Object.entries(project.targets)) {
@@ -307,19 +359,34 @@ export async function findTargetDefaultChanges(
         continue;
       }
       const inferred = declared(project, inferredTarget);
-      // What the lists mean, against what the plugin declares: a quick
-      // test, which the rebuilds below then decide (DES-TARGET-DEFAULT-GUARD,
-      // "Other layers").
-      const narrows = listFields.some(
-        (field) =>
-          !isEmptyWeakening(
-            weakening(
-              field,
-              { target, named: mergedNamed },
-              { target: inferred, named: declaredNamed },
+      // Whether Nx's plan of the task may differ from the plan of what the
+      // plugin declares: its inputs, its project's named inputs, or those of
+      // a project that it reads through an input for other projects.
+      const inputsMayDiffer =
+        canonical(target.inputs ?? null) !== canonical(inferred.inputs ?? null) ||
+        namedDiffer.has(mergedName) ||
+        (namedDiffer.size > 0 &&
+          [target.inputs, inferred.inputs].some(
+            (inputs) =>
+              readsListedProjects(inputs) ||
+              (dependencyEntries(inputs).length > 0 &&
+                [...namedDiffer].some((other) => reaches(mergedName).has(other))),
+          ));
+      // What outputs and dependsOn mean, against what the plugin declares: a
+      // quick test, which the rebuilds below then decide
+      // (DES-TARGET-DEFAULT-GUARD, "Other layers").
+      const narrows =
+        inputsMayDiffer ||
+        (["outputs", "dependsOn"] as const).some(
+          (field) =>
+            !isEmptyWeakening(
+              weakening(
+                field,
+                { target, named: mergedNamed },
+                { target: inferred, named: declaredNamed },
+              ),
             ),
-          ),
-      );
+        );
       const lostEntries = {
         dependsOn: lostFrom(inferred.dependsOn, target.dependsOn),
         inputs: lostFrom(inferred.inputs, target.inputs),
@@ -341,8 +408,8 @@ export async function findTargetDefaultChanges(
       const loaded = nx;
       const added = undeclared.filter((entry) =>
         reachesOtherProjects(
-          loaded.normaliseDependency(entry, merged.name as string, dependencyGraph),
-          merged.name as string,
+          loaded.normaliseDependency(entry, mergedName, dependencyGraph),
+          mergedName,
         ),
       );
       if (
@@ -353,13 +420,32 @@ export async function findTargetDefaultChanges(
       ) {
         continue;
       }
-      pending.push({ project, merged, name, target, cacheOn, lostEntries, added });
+      pending.push({
+        project,
+        merged,
+        name,
+        target,
+        cacheOn,
+        lostEntries,
+        added,
+        inputsMayDiffer,
+      });
     }
   }
   if (pending.length === 0 || nx === undefined) {
     return none;
   }
-  const projects = [...new Set(pending.map(({ project }) => project))];
+  // The projects with a target to decide, and those whose named inputs a
+  // `^` input of such a target may read.
+  const projects = [
+    ...new Set([
+      ...pending.map(({ project }) => project),
+      ...graph.projects.filter((project) => {
+        const name = byRoot.get(project.root)?.name;
+        return name !== undefined && namedDiffer.has(name);
+      }),
+    ]),
+  ];
   const roots = projects.map(({ root }) => root);
   const layers = await rebuildLayers(nx, projects, plugin, context, roots, {
     declared,
@@ -373,7 +459,17 @@ export async function findTargetDefaultChanges(
     otherLayers: [],
     laterPlugins: laterPlugins(nxJson, context.workspaceRoot),
   };
-  for (const { project, merged, name, target, cacheOn, lostEntries, added } of pending) {
+  const decided: Decided[] = [];
+  for (const {
+    project,
+    merged,
+    name,
+    target,
+    cacheOn,
+    lostEntries,
+    added,
+    inputsMayDiffer,
+  } of pending) {
     const without = rebuild(nx, layers, project.root, undefined).targets?.[name] ?? {};
     // One rebuild for each plugin that may be the source of the target:
     // those that give a field as Nx merged it are what Nx may have done.
@@ -448,13 +544,36 @@ export async function findTargetDefaultChanges(
     if (cacheOn) {
       attribute("cache", "turns-on-cache", without.cache !== true);
     }
-    // What each list means, against each rebuild: where one rebuild gives a
-    // list that the merged one does not weaken, the layers that the plugin
-    // can see explain it; otherwise another layer weakened it, unless an
-    // entry of targetDefaults is blamed for the field already.
+    // An entry that keeps the outputs with "..." but adds one with `!`,
+    // where the merged outputs leave files out as well, takes them out of
+    // what a cache hit restores, as a replaced list would. Where the target
+    // declares no outputs, there is nothing to take out.
+    if (!blamed.has("outputs") && (without.outputs ?? []).length > 0) {
+      const mergedLeaves = weakening(
+        "outputs",
+        { target, named: {} },
+        { target: without, named: {} },
+      );
+      for (const { rebuilt, entry } of isEmptyWeakening(mergedLeaves) ? [] : sources) {
+        const excluding = weakening(
+          "outputs",
+          { target: rebuilt.targets?.[name] ?? {}, named: {} },
+          { target: without, named: {} },
+        ).leavesOut;
+        if (entry !== undefined && excluding.length > 0) {
+          finding("narrows-outputs", entry, { excluding });
+          blamed.add("outputs");
+        }
+      }
+    }
+    // What outputs and dependsOn mean, against each rebuild: where one
+    // rebuild gives a list that the merged one does not weaken, the layers
+    // that the plugin can see explain it; otherwise another layer weakened
+    // it, unless an entry of targetDefaults is blamed for the field already.
+    // Inputs are judged by Nx's plans once every target is known.
     const mergedNamed = namedInputsOf(nxJson, merged.namedInputs);
     const loss: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root"> = { lost: {} };
-    for (const field of listFields) {
+    for (const field of ["outputs", "dependsOn"] as const) {
       if (blamed.has(field)) {
         continue;
       }
@@ -513,10 +632,47 @@ export async function findTargetDefaultChanges(
         }
       }
     }
+    decided.push({
+      project,
+      merged,
+      name,
+      loss,
+      unattributed,
+      judgeInputs: inputsMayDiffer && !blamed.has("inputs"),
+      sources: sources.map(({ entry }) => entry),
+      finding,
+    });
+  }
+  const judged = await judgeInputs(
+    nx,
+    decided.filter(({ judgeInputs: judge }) => judge),
+    { context, layers, edges, reaches, nxJson, byRoot },
+  );
+  for (const record of decided) {
+    const { project, merged, name, loss, unattributed } = record;
+    const inputs = judged.get(record);
+    if (inputs !== undefined) {
+      for (const { entry, excluding, files } of inputs.narrowing) {
+        record.finding("narrows-inputs", entry, { excluding, files });
+      }
+      if (inputs.loss !== undefined) {
+        Object.assign(loss.lost, inputs.loss.lost);
+        if (inputs.loss.leavesOut !== undefined) {
+          loss.leavesOut = { ...loss.leavesOut, ...inputs.loss.leavesOut };
+        }
+        for (const key of ["namedInputs", "files", "instructions"] as const) {
+          if (inputs.loss[key] !== undefined) {
+            Object.assign(loss, { [key]: inputs.loss[key] });
+          }
+        }
+      }
+    }
     if (
       Object.keys(loss.lost).length > 0 ||
       Object.keys(loss.leavesOut ?? {}).length > 0 ||
-      (loss.namedInputs ?? []).length > 0
+      (loss.namedInputs ?? []).length > 0 ||
+      (loss.files ?? []).length > 0 ||
+      (loss.instructions ?? []).length > 0
     ) {
       changes.otherLayers?.push({
         target: name,
@@ -538,6 +694,467 @@ export async function findTargetDefaultChanges(
   return changes;
 }
 
+/** An inferred target whose fields other than `inputs` are decided, waiting for its inputs. */
+interface Decided {
+  project: CargoProject;
+  merged: ProjectConfiguration;
+  name: string;
+  /** What other layers took from it, so far. */
+  loss: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root">;
+  unattributed: Set<CheckedField>;
+  /** Whether its inputs are judged by Nx's plans: they may differ, and no entry is blamed for them. */
+  judgeInputs: boolean;
+  /** By source plugin, as `layers.mayApply`, the entry of targetDefaults laid over the target. */
+  sources: (AppliedEntry | undefined)[];
+  /** Records a finding against an entry for this target. */
+  finding(
+    change: TargetDefaultChange,
+    by: AppliedEntry | undefined,
+    extra?: Partial<TargetDefaultFinding>,
+  ): void;
+}
+
+/** How Nx's plans judge the inputs of one target. */
+interface InputsJudgement {
+  /** The entries of targetDefaults that make the key cover less. */
+  narrowing: { entry: AppliedEntry; excluding: unknown[]; files: string[] }[];
+  /** What another layer took, where nothing explains it. */
+  loss?: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root">;
+}
+
+/** What {@link judgeInputs} reads besides the targets. */
+interface JudgeSetting {
+  context: TargetDefaultsContext;
+  layers: Layers;
+  edges: readonly RawProjectGraphDependency[];
+  reaches: (project: string) => ReadonlySet<string>;
+  nxJson: NxJsonConfiguration;
+  byRoot: ReadonlyMap<string, ProjectConfiguration>;
+}
+
+/**
+ * Judges the inputs of `records` by Nx's native hash plans
+ * (`DES-TARGET-DEFAULT-GUARD`, "Other layers"): the plan that Nx hashes the
+ * task by, of the merged graph; the plan of the rebuild without the
+ * `targetDefaults` layer, which is what the plugin declares as the folder's
+ * own files change it; and the plans of the rebuilds with that layer, one
+ * for each plugin that may be the source of the target. Where the merged
+ * plan does not cover the plan without the layer, each entry whose rebuild
+ * does not cover it either makes the key cover less, an error against the
+ * entry. Where no entry does, and the merged plan covers no rebuild with the
+ * layer, another layer narrowed the inputs. A plan is made only where the
+ * two sides differ in what the planner reads; where Nx cannot plan the task
+ * in the merged graph, Nx cannot hash it either and fails it, and nothing
+ * is reported; where it cannot plan a rebuild, the lists are compared as
+ * the JS helpers of Nx's task hasher read them ({@link weakening}).
+ */
+// @mara implements DES-TARGET-DEFAULT-GUARD
+async function judgeInputs(
+  nx: TargetDefaultsInternals,
+  records: readonly Decided[],
+  setting: JudgeSetting,
+): Promise<Map<Decided, InputsJudgement>> {
+  const judged = new Map<Decided, InputsJudgement>();
+  if (records.length === 0) {
+    return judged;
+  }
+  const { context, layers, nxJson, byRoot } = setting;
+  const rebuiltRoots = Object.keys(layers.specified);
+  const sideNames = ["without", ...layers.mayApply.map((_, index) => `with${index}`)];
+  const rebuilds = new Map<string, RootMapProject>();
+  const rebuiltAt = (side: string, root: string): RootMapProject => {
+    const key = `${side}\0${root}`;
+    let found = rebuilds.get(key);
+    if (found === undefined) {
+      found = rebuild(
+        nx,
+        layers,
+        root,
+        side === "without" ? undefined : layers.mayApply[Number(side.slice("with".length))],
+      );
+      rebuilds.set(key, found);
+    }
+    return found;
+  };
+  // The meaning of a target on a side: its inputs and the named inputs of its project.
+  const meaning = (side: string, record: Decided): TargetMeaning => {
+    if (side === "merged") {
+      return {
+        target: record.merged.targets?.[record.name] ?? {},
+        named: namedInputsOf(nxJson, record.merged.namedInputs),
+      };
+    }
+    const rebuilt = rebuiltAt(side, record.project.root);
+    return {
+      target: rebuilt.targets?.[record.name] ?? {},
+      named: namedInputsOf(nxJson, rebuilt.namedInputs),
+    };
+  };
+  const namedAt = (side: string, root: string) =>
+    side === "merged" ? byRoot.get(root)?.namedInputs : rebuiltAt(side, root).namedInputs;
+  // The rebuilt projects whose named inputs another layer changed.
+  const redefined = rebuiltRoots.filter(
+    (root) =>
+      canonical(namedAt("merged", root) ?? {}) !== canonical(namedAt("without", root) ?? {}),
+  );
+  const nameAt = (root: string) => byRoot.get(root)?.name as string;
+  const fingerprints = new Map<string, string>();
+  // What the planner reads of the task on a side, besides other projects.
+  const fingerprint = (side: string, record: Decided): string => {
+    const key = `${side}\0${record.project.root}\0${record.name}`;
+    let found = fingerprints.get(key);
+    if (found === undefined) {
+      found = canonical([
+        meaning(side, record).target.inputs ?? null,
+        namedAt(side, record.project.root) ?? {},
+      ]);
+      fingerprints.set(key, found);
+    }
+    return found;
+  };
+  const same = (a: string, b: string, record: Decided): boolean =>
+    a === b ||
+    (fingerprint(a, record) === fingerprint(b, record) && !dependenciesMayDiffer(a, b, record));
+  // The side whose plan of the task a side's equals: the merged graph's, or
+  // the rebuild's without the targetDefaults layer, where they read the same.
+  const representative = (side: string, record: Decided): string =>
+    side === "merged" || side === "without"
+      ? side
+      : same("merged", side, record)
+        ? "merged"
+        : same("without", side, record)
+          ? "without"
+          : side;
+  // Whether what the task reads from other projects may mean something else on the two sides.
+  const dependenciesMayDiffer = (a: string, b: string, record: Decided): boolean => {
+    const first = meaning(a, record).target.inputs;
+    const second = meaning(b, record).target.inputs;
+    const entries = dependencyEntries(first);
+    if (canonical(entries) !== canonical(dependencyEntries(second))) {
+      return true;
+    }
+    if (entries.length === 0 && !readsListedProjects(first) && !readsListedProjects(second)) {
+      return false;
+    }
+    if (a !== "merged" && b !== "merged") {
+      return false;
+    }
+    const name = nameAt(record.project.root);
+    const read =
+      readsListedProjects(first) || readsListedProjects(second)
+        ? redefined
+        : redefined.filter((root) => setting.reaches(name).has(nameAt(root)));
+    return read.length > 0;
+  };
+  const requests: PlanRequest[] = [];
+  const asked = new Map<string, number>();
+  const ask = (record: Decided, sideHashed: string, sideExpected: string): void => {
+    const hashed = representative(sideHashed, record);
+    const expected = representative(sideExpected, record);
+    const task = `${nameAt(record.project.root)}:${record.name}`;
+    const key = `${task}\0${hashed}\0${expected}`;
+    if (!asked.has(key) && !same(hashed, expected, record)) {
+      asked.set(key, requests.length);
+      requests.push({
+        task,
+        hashed,
+        expected,
+        dependenciesMayDiffer: dependenciesMayDiffer(hashed, expected, record),
+      });
+    }
+  };
+  for (const record of records) {
+    ask(record, "merged", "without");
+    for (const side of sideNames.slice(1)) {
+      ask(record, "merged", side);
+      ask(record, side, "without");
+    }
+  }
+  let answers: PlanAnswer[] = [];
+  if (requests.length > 0) {
+    const planning = nx.hashPlanning();
+    const sides: Record<string, ReadonlyMap<string, PlannedProject>> = { merged: new Map() };
+    for (const side of sideNames) {
+      sides[side] = new Map(
+        rebuiltRoots.flatMap((root): [string, PlannedProject][] => {
+          const name = byRoot.get(root)?.name;
+          if (name === undefined) {
+            return [];
+          }
+          const rebuilt = rebuiltAt(side, root);
+          return [
+            [
+              name,
+              {
+                root,
+                ...(rebuilt.namedInputs === undefined
+                  ? {}
+                  : { namedInputs: rebuilt.namedInputs as Record<string, unknown[]> }),
+                targets: Object.fromEntries(
+                  Object.entries(rebuilt.targets ?? {}).map(([target, configuration]) => [
+                    target,
+                    {
+                      executor: configuration.executor,
+                      inputs: configuration.inputs as unknown[] | undefined,
+                      outputs: configuration.outputs,
+                    },
+                  ]),
+                ),
+              },
+            ],
+          ];
+        }),
+      );
+    }
+    answers = comparePlans(
+      planning,
+      {
+        nxJson: { namedInputs: nxJson.namedInputs },
+        merged: context.projects as unknown as PlanSetting["merged"],
+        edges: edgesByProject(setting.edges),
+        externalNodes: plannedExternalNodes(context.externalNodes),
+        files: planFiles(context.fileMap),
+        sides,
+      },
+      requests,
+    );
+  }
+  // Whether the plan of `hashed` leaves out what the plan of `expected`
+  // hashes, with what it leaves out; absent where it leaves out nothing.
+  const lossOf = (
+    record: Decided,
+    sideHashed: string,
+    sideExpected: string,
+  ): { files: string[]; instructions: string[] } | undefined => {
+    const hashed = representative(sideHashed, record);
+    const expected = representative(sideExpected, record);
+    const index = asked.get(
+      `${nameAt(record.project.root)}:${record.name}\0${hashed}\0${expected}`,
+    );
+    if (index === undefined) {
+      return undefined;
+    }
+    const answer = answers[index];
+    if ("loss" in answer) {
+      return isEmptyLoss(answer.loss) ? undefined : answer.loss;
+    }
+    if (answer.failed === "hashed" && hashed === "merged") {
+      return undefined;
+    }
+    // A rebuild that Nx cannot plan: compare as the JS helpers read the lists.
+    const weakened = weakening("inputs", meaning(hashed, record), meaning(expected, record));
+    return isEmptyWeakening(weakened) ? undefined : { files: [], instructions: [] };
+  };
+  for (const record of records) {
+    const judgement: InputsJudgement = { narrowing: [] };
+    const fromMerged = lossOf(record, "merged", "without");
+    if (fromMerged !== undefined) {
+      for (const [index, side] of sideNames.slice(1).entries()) {
+        const entry = record.sources[index];
+        const narrowed = lossOf(record, side, "without");
+        if (entry !== undefined && narrowed !== undefined) {
+          const described: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root"> = {
+            lost: {},
+          };
+          describeWeakening("inputs", meaning(side, record), meaning("without", record), described);
+          const without = meaning("without", record).target.inputs ?? defaultInputs;
+          const excluding =
+            described.leavesOut?.inputs ??
+            (meaning(side, record).target.inputs ?? []).filter(
+              (input) => !includes(without, input),
+            );
+          judgement.narrowing.push({ entry, excluding, files: narrowed.files });
+        }
+      }
+    }
+    if (judgement.narrowing.length === 0) {
+      const losses = sideNames
+        .slice(1)
+        .map((side) => ({ side, loss: lossOf(record, "merged", side) }));
+      if (losses.length > 0 && losses.every(({ loss }) => loss !== undefined)) {
+        const [least] = [...losses].sort((a, b) => lossSize(a.loss) - lossSize(b.loss));
+        const described: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root"> = {
+          lost: {},
+        };
+        describeWeakening(
+          "inputs",
+          meaning("merged", record),
+          meaning(least.side, record),
+          described,
+        );
+        const throughDependencies = dependencyRedefinitions(record, least.side, setting, rebuiltAt);
+        if (throughDependencies.length > 0) {
+          described.namedInputs = [...(described.namedInputs ?? []), ...throughDependencies];
+        }
+        if ((least.loss?.files ?? []).length > 0) {
+          described.files = least.loss?.files;
+        }
+        const describedAny =
+          Object.keys(described.lost).length > 0 ||
+          Object.keys(described.leavesOut ?? {}).length > 0 ||
+          (described.namedInputs ?? []).length > 0 ||
+          (described.files ?? []).length > 0;
+        if (!describedAny && (least.loss?.instructions ?? []).length > 0) {
+          described.instructions = least.loss?.instructions;
+        }
+        judgement.loss = described;
+      }
+    }
+    judged.set(record, judgement);
+  }
+  return judged;
+}
+
+function lossSize(loss: { files: string[]; instructions: string[] } | undefined): number {
+  return (loss?.files.length ?? 0) + (loss?.instructions.length ?? 0);
+}
+
+/**
+ * The named inputs of other projects that the merged target reads through
+ * its entries for its dependencies, such as `^default`, and that another
+ * layer defines anew for a project of this entry that the target depends on,
+ * so that they mean less than in the rebuild of `side`.
+ */
+function dependencyRedefinitions(
+  record: Decided,
+  side: string,
+  setting: JudgeSetting,
+  rebuiltAt: (side: string, root: string) => RootMapProject,
+): RedefinedInput[] {
+  const { nxJson, byRoot } = setting;
+  const name = record.merged.name as string;
+  const redefinitions: RedefinedInput[] = [];
+  const inputs = record.merged.targets?.[record.name]?.inputs;
+  for (const entry of dependencyEntries(inputs)) {
+    const read =
+      typeof entry === "string"
+        ? entry.slice(1)
+        : isRecord(entry) && typeof entry.input === "string"
+          ? entry.input
+          : undefined;
+    if (read === undefined) {
+      continue;
+    }
+    for (const root of Object.keys(setting.layers.specified)) {
+      const other = byRoot.get(root);
+      if (other?.name === undefined || !setting.reaches(name).has(other.name)) {
+        continue;
+      }
+      const merged = namedInputsOf(nxJson, other.namedInputs);
+      const expected = namedInputsOf(nxJson, rebuiltAt(side, root).namedInputs);
+      if (canonical(merged[read]) === canonical(expected[read])) {
+        continue;
+      }
+      const meaningOf = (named: Record<string, unknown[]>): TargetMeaning => ({
+        target: { inputs: (named[read] ?? []) as TargetConfiguration["inputs"] },
+        named,
+      });
+      const part = weakening("inputs", meaningOf(merged), meaningOf(expected));
+      if (!isEmptyWeakening(part)) {
+        redefinitions.push({
+          name: read,
+          project: other.name,
+          through: entry,
+          definition: other.namedInputs?.[read] ?? null,
+          lost: part.lost,
+          leavesOut: part.leavesOut,
+        });
+      }
+    }
+  }
+  return redefinitions;
+}
+
+/**
+ * The entries of a target's inputs that read the inputs of its dependencies,
+ * as Nx's planner splits them (`split_inputs_into_self_and_deps` in Nx's
+ * `tasks/inputs.rs`): a `^` name and an object with `dependencies: true`;
+ * for a target without inputs, `default` of its dependencies.
+ */
+function dependencyEntries(inputs: readonly unknown[] | undefined): unknown[] {
+  if (inputs === undefined) {
+    return [{ dependencies: true, input: "default" }];
+  }
+  return inputs.filter(
+    (input) =>
+      (typeof input === "string" && input.startsWith("^")) ||
+      (isRecord(input) && input.dependencies === true),
+  );
+}
+
+// Whether inputs hold an entry that reads named inputs of projects that it
+// lists, which may be any project of the graph.
+function readsListedProjects(inputs: readonly unknown[] | undefined): boolean {
+  return (inputs ?? []).some((input) => isRecord(input) && input.projects !== undefined);
+}
+
+// By project, the projects that it depends on through `edges`, transitively.
+function dependencyClosure(
+  edges: readonly RawProjectGraphDependency[],
+): (project: string) => ReadonlySet<string> {
+  const direct = edgesByProject(edges);
+  const closures = new Map<string, Set<string>>();
+  return (project) => {
+    let closure = closures.get(project);
+    if (closure === undefined) {
+      closure = new Set<string>();
+      const queue = [...(direct[project] ?? [])];
+      while (queue.length > 0) {
+        const next = queue.pop() as string;
+        if (next !== project && !closure.has(next)) {
+          closure.add(next);
+          queue.push(...(direct[next] ?? []));
+        }
+      }
+      closures.set(project, closure);
+    }
+    return closure;
+  };
+}
+
+function edgesByProject(edges: readonly RawProjectGraphDependency[]): Record<string, string[]> {
+  const byProject: Record<string, string[]> = {};
+  for (const { source, target } of edges) {
+    byProject[source] = [...new Set([...(byProject[source] ?? []), target])];
+  }
+  return byProject;
+}
+
+// The external nodes as Nx's planner reads them (`toRustProjectGraph` in
+// `nx/src/native/transform-objects.js`).
+function plannedExternalNodes(
+  nodes: TargetDefaultsContext["externalNodes"],
+): PlannedGraph["externalNodes"] {
+  return Object.fromEntries(
+    Object.entries(nodes ?? {}).map(([name, node]) => [
+      name,
+      {
+        type: node.type,
+        packageName: node.data.packageName,
+        hash: node.data.hash,
+        version: node.data.version,
+      },
+    ]),
+  );
+}
+
+// The files that Nx hashes from, as createDependencies receives them.
+function planFiles(fileMap: TargetDefaultsContext["fileMap"] | undefined): PlanFiles {
+  const byProject = Object.fromEntries(
+    Object.entries(fileMap?.projectFileMap ?? {}).map(([name, files]) => [
+      name,
+      files.map(({ file }) => file),
+    ]),
+  );
+  return {
+    byProject,
+    all: [
+      ...Object.values(byProject).flat(),
+      ...(fileMap?.nonProjectFiles ?? []).map(({ file }) => file),
+    ],
+  };
+}
+
 /** A target with the named inputs of its project, as Nx's task hasher reads them. */
 interface TargetMeaning {
   target: TargetConfiguration;
@@ -552,8 +1169,17 @@ interface Weakening {
   leavesOut: unknown[];
 }
 
-/** The inputs of a target without `inputs` (`DEFAULT_INPUTS` in Nx's task hasher). */
-const defaultInputs: unknown[] = [{ input: "default" }, { dependencies: true, input: "default" }];
+/**
+ * The inputs of a target without `inputs` as Nx's native planner reads them
+ * (`split_inputs_into_self_and_deps` in Nx's `tasks/inputs.rs`): the
+ * project's files, whatever its `default` holds, and `default` of its
+ * dependencies. Only messages read them: every target that the plugin
+ * infers declares inputs.
+ */
+const defaultInputs: unknown[] = [
+  { fileset: "{projectRoot}/**/*" },
+  { dependencies: true, input: "default" },
+];
 
 /**
  * A project's named inputs as Nx's task hasher reads them (`getNamedInputs`
@@ -609,7 +1235,7 @@ function expandInputs(
     } else if (
       isRecord(input) &&
       typeof input.input === "string" &&
-      input.dependencies === undefined &&
+      input.dependencies !== true &&
       input.projects === undefined &&
       input.fileset === undefined
     ) {
@@ -631,7 +1257,7 @@ function namesRead(inputs: readonly unknown[], named: Record<string, unknown[]>)
           ? input
           : isRecord(input) &&
               typeof input.input === "string" &&
-              input.dependencies === undefined &&
+              input.dependencies !== true &&
               input.projects === undefined
             ? input.input
             : undefined;
@@ -645,16 +1271,23 @@ function namesRead(inputs: readonly unknown[], named: Record<string, unknown[]>)
   return [...names];
 }
 
-// Whether an entry leaves files out: a pattern that starts with `!`, in a
-// file set of the project's own or of its dependencies, or among outputs.
+// Whether an entry, as Nx's expansion gives it, leaves files out: a pattern
+// that starts with `!` in a file set of the project's own, or among outputs.
 function leavesOut(field: "inputs" | "outputs", entry: unknown): boolean {
   if (field === "outputs") {
     return typeof entry === "string" && entry.startsWith("!");
   }
   if (typeof entry === "string") {
-    return entry.startsWith("^!");
+    return false;
   }
-  return isRecord(entry) && typeof entry.fileset === "string" && entry.fileset.startsWith("!");
+  // A negated file set of the dependencies stands alone in Nx's plan and
+  // hashes every other file of each dependency, so it takes nothing away.
+  return (
+    isRecord(entry) &&
+    typeof entry.fileset === "string" &&
+    entry.fileset.startsWith("!") &&
+    entry.dependencies !== true
+  );
 }
 
 /**
@@ -1061,6 +1694,8 @@ interface Pending {
   lostEntries: Record<"dependsOn" | "inputs" | "outputs", unknown[]>;
   /** The `dependsOn` entries that the plugin did not declare and that reach other projects. */
   added: unknown[];
+  /** Whether Nx's plan of the task may differ from the plan of what the plugin declares. */
+  inputsMayDiffer: boolean;
 }
 
 /** The layers of the projects concerned, as Nx merges them, by root. */
@@ -1174,9 +1809,39 @@ function withSource(sourceMaps: SourceMaps, plugin: string, source: string): Sou
   );
 }
 
+const rebuildCache = new WeakMap<
+  Layers,
+  Map<Layers["targetDefaults"] | undefined, Map<string, RootMapProject>>
+>();
+
 // The project at `root` as Nx merges its layers, with the elements of
 // targetDefaults that one run of Nx's synthesis laid over it, or without any.
+// Made once for each of these: callers only read it.
 function rebuild(
+  nx: TargetDefaultsInternals,
+  layers: Layers,
+  root: string,
+  targetDefaults: Layers["targetDefaults"] | undefined,
+): RootMapProject {
+  let byResults = rebuildCache.get(layers);
+  if (byResults === undefined) {
+    byResults = new Map();
+    rebuildCache.set(layers, byResults);
+  }
+  let byRoot = byResults.get(targetDefaults);
+  if (byRoot === undefined) {
+    byRoot = new Map();
+    byResults.set(targetDefaults, byRoot);
+  }
+  let project = byRoot.get(root);
+  if (project === undefined) {
+    project = rebuildProject(nx, layers, root, targetDefaults);
+    byRoot.set(root, project);
+  }
+  return project;
+}
+
+function rebuildProject(
   nx: TargetDefaultsInternals,
   layers: Layers,
   root: string,
@@ -1189,8 +1854,8 @@ function rebuild(
     }
   };
   merge(layers.specified[root]);
-  for (const [, , result] of targetDefaults ?? []) {
-    merge(result.projects?.[root]);
+  for (const project of resultsAt(targetDefaults ?? [], root)) {
+    merge(project);
   }
   for (const { project } of layers.defaults) {
     if (project.root === root) {
@@ -1198,6 +1863,24 @@ function rebuild(
     }
   }
   return rootMap[root] ?? { root };
+}
+
+const resultsByRoot = new WeakMap<Layers["targetDefaults"], Map<string, RootMapProject[]>>();
+
+// What the results of one run of Nx's synthesis lay over the project at
+// `root`, in their order.
+function resultsAt(results: Layers["targetDefaults"], root: string): RootMapProject[] {
+  let byRoot = resultsByRoot.get(results);
+  if (byRoot === undefined) {
+    byRoot = new Map();
+    for (const [, , result] of results) {
+      for (const [at, project] of Object.entries(result.projects ?? {})) {
+        byRoot.set(at, [...(byRoot.get(at) ?? []), project]);
+      }
+    }
+    resultsByRoot.set(results, byRoot);
+  }
+  return byRoot.get(root) ?? [];
 }
 
 // The checked fields of the target that the rebuilt project gives as Nx
@@ -1238,6 +1921,7 @@ export async function checkTargetDefaults(
   context: TargetDefaultsContext,
   plugin: string | undefined,
   loadInternals: () => TargetDefaultsInternals,
+  edges: readonly RawProjectGraphDependency[] = [],
 ): Promise<TargetDefaultReport> {
   let internals: TargetDefaultsInternals | undefined;
   const changes = await findTargetDefaultChanges(
@@ -1245,6 +1929,7 @@ export async function checkTargetDefaults(
     context,
     plugin,
     () => (internals ??= loadInternals()),
+    edges,
   );
   return describeTargetDefaultChanges(changes.findings, changes.unattributed, changes);
 }
@@ -1255,6 +1940,7 @@ export async function checkTargetDefaults(
  *
  * @param plugin Nx's copy of the plugin for the entry, whose `name` Nx set
  *   to the name it knows the entry by.
+ * @param edges The edges that the plugin gives its projects.
  * @returns Each warning for each target it concerns, which `createMetadata`
  *   gives the projects, so that the tasks of those targets print it again.
  * @throws {Error} When an entry replaces what the plugin inferred or turns
@@ -1266,9 +1952,14 @@ export async function failOnTargetDefaults(
   graph: CargoGraph,
   context: TargetDefaultsContext,
   plugin: unknown,
+  edges: readonly RawProjectGraphDependency[] = [],
 ): Promise<PlacedWarning[]> {
-  const report = await checkTargetDefaults(graph, context, pluginEntryName(plugin), () =>
-    loadTargetDefaultsInternals(context.workspaceRoot),
+  const report = await checkTargetDefaults(
+    graph,
+    context,
+    pluginEntryName(plugin),
+    () => loadTargetDefaultsInternals(context.workspaceRoot),
+    edges,
   );
   for (const warning of report.warnings) {
     console.warn(warning);
@@ -1746,6 +2437,7 @@ export function loadTargetDefaultsInternals(
     normaliseDependency(entry, project, graph) {
       return normalise(expand(structuredClone(entry), graph, project), project, graph);
     },
+    hashPlanning: () => nxHashPlanning(workspaceRoot, load),
   };
 }
 
@@ -1924,7 +2616,16 @@ function otherLayersParagraph(losses: readonly OtherLayerLoss[], laterPlugins: s
     return list(more > 0 ? [...shown, `${more} more`] : shown);
   };
   const lines: string[] = [];
-  for (const { target, project, manifest, lost, leavesOut, namedInputs } of sorted) {
+  for (const {
+    target,
+    project,
+    manifest,
+    lost,
+    leavesOut,
+    namedInputs,
+    files,
+    instructions,
+  } of sorted) {
     const subject = `"${target}" of ${project} (${manifest})`;
     for (const field of listFields) {
       const entries = lost[field] ?? [];
@@ -1942,13 +2643,34 @@ function otherLayersParagraph(losses: readonly OtherLayerLoss[], laterPlugins: s
         );
       }
     }
-    for (const { name, definition, lost: dropped, leavesOut: excluded } of namedInputs ?? []) {
+    for (const {
+      name,
+      project: owner,
+      through,
+      definition,
+      lost: dropped,
+      leavesOut: excluded,
+    } of namedInputs ?? []) {
       const effects = [
         ...(dropped.length > 0 ? [`lacks ${some(dropped)}`] : []),
         ...(excluded.length > 0 ? [`leaves files out with ${some(excluded)}`] : []),
       ];
+      const reads =
+        owner === undefined
+          ? `reads the named input "${name}"`
+          : `reads the named input "${name}" of ${owner} through ${JSON.stringify(through)}`;
       lines.push(
-        `  - ${subject} reads the named input "${name}", which another layer defines for ${project} as ${JSON.stringify(definition)}, so that it ${effects.join(" and ")}.`,
+        `  - ${subject} ${reads}, which another layer defines for ${owner ?? project} as ${JSON.stringify(definition)}, so that it ${effects.join(" and ")}.`,
+      );
+    }
+    if ((files ?? []).length > 0) {
+      lines.push(
+        `  - ${subject} has a cache key that no longer covers files that nx-rust declares for it: ${some(files ?? [])}.`,
+      );
+    }
+    if ((instructions ?? []).length > 0) {
+      lines.push(
+        `  - ${subject} has a cache key that no longer covers what nx-rust declares for it in Nx's hash plan: ${some(instructions ?? [])}.`,
       );
     }
   }
@@ -1992,6 +2714,14 @@ function otherLayersParagraph(losses: readonly OtherLayerLoss[], laterPlugins: s
   ].join("\n");
 }
 
+// An input as the layers write it: a file set that Nx's expansion wrote as
+// an object, as its pattern.
+function shownInput(entry: unknown): unknown {
+  return isRecord(entry) && Object.keys(entry).length === 1 && typeof entry.fileset === "string"
+    ? entry.fileset
+    : entry;
+}
+
 // Whether a declared inputs or dependsOn entry names a project, which Nx
 // gives the final name of the project that had that name (EVD-NX-24-PLUGIN-NODES):
 // a `projects` name other than `*`, `self`, `dependencies` and a pattern with
@@ -2024,13 +2754,17 @@ function unattributedWarning({ target, project, manifest, fields }: Unattributed
 const changeOrder: readonly TargetDefaultChange[] = [
   "turns-on-cache",
   "replaces-inputs",
+  "narrows-inputs",
   "replaces-outputs",
+  "narrows-outputs",
   "replaces-dependsOn",
   "adds-dependencies",
 ];
 
 const fieldOf: Record<TargetDefaultChange, string> = {
   "adds-dependencies": "dependsOn",
+  "narrows-inputs": "inputs",
+  "narrows-outputs": "outputs",
   "replaces-dependsOn": "dependsOn",
   "replaces-inputs": "inputs",
   "replaces-outputs": "outputs",
@@ -2052,7 +2786,9 @@ function paragraph(findings: TargetDefaultFinding[]): string {
           [...new Set(ofProject.map(({ target }) => target))]
             .sort(compare)
             .concat(
-              ofProject.flatMap(({ added }) => (added ?? []).map((value) => JSON.stringify(value))),
+              ofProject.flatMap(({ added, excluding }) =>
+                [...(added ?? []), ...(excluding ?? [])].map((value) => JSON.stringify(value)),
+              ),
             ),
         ),
     );
@@ -2063,10 +2799,17 @@ function paragraph(findings: TargetDefaultFinding[]): string {
         .sort(compare);
       const added = [
         ...new Set(
-          group.flat().flatMap(({ added }) => (added ?? []).map((v) => JSON.stringify(v))),
+          group
+            .flat()
+            .flatMap(({ added, excluding }) =>
+              [...(added ?? []), ...(excluding ?? [])].map((v) => JSON.stringify(shownInput(v))),
+            ),
         ),
       ];
-      lines.push(`  - ${describeChange(change, list(targets), list(added))} In ${list(projects)}.`);
+      const files = [...new Set(group.flat().flatMap(({ files }) => files ?? []))].sort(compare);
+      lines.push(
+        `  - ${describeChange(change, list(targets), list(added), files, added.length)} In ${list(projects)}.`,
+      );
     }
   }
   const changes = new Set(findings.map(({ change }) => change));
@@ -2090,6 +2833,23 @@ function paragraph(findings: TargetDefaultFinding[]): string {
       `Keep what nx-rust declares by putting "..." into the entry's ${list(replaced.map((field) => `"${field}"`))} list, as in ["...", <your entries>].`,
     );
   }
+  const narrowed = [...changes]
+    .filter((change) => change.startsWith("narrows-"))
+    .map((change) => fieldOf[change]);
+  if (narrowed.length > 0) {
+    const excluding = [
+      ...new Set(
+        findings.flatMap(({ excluding }) =>
+          (excluding ?? []).map((entry) => JSON.stringify(shownInput(entry))),
+        ),
+      ),
+    ];
+    const targets = [...new Set(findings.map(({ target }) => target))].sort(compare);
+    fixes.push(
+      `Remove ${list(excluding)} from the entry's ${list(narrowed.map((field) => `"${field}"`))} list.`,
+      `If these crates are meant to leave those files out, write it where nx-rust takes it as the project's own statement: in the crate's [package.metadata.nx.targets.${targets[0]}] or the workspace's [workspace.metadata.nx.targets.${targets[0]}] table in Cargo.toml, as in ${narrowed[0]} = ["...", ${excluding[0] ?? "<the exclusion>"}], or in the project.json in the crate's folder.`,
+    );
+  }
   return [
     `The targetDefaults entry "${key}" in nx.json${elements(indices)} changes targets that nx-rust infers:`,
     ...lines,
@@ -2098,9 +2858,27 @@ function paragraph(findings: TargetDefaultFinding[]): string {
   ].join("\n");
 }
 
-// What a change does, for the targets and the added dependencies named.
-function describeChange(change: TargetDefaultChange, targets: string, added: string): string {
+// What a change does, for the targets and the added entries named, with
+// files that a narrowed key no longer covers.
+function describeChange(
+  change: TargetDefaultChange,
+  targets: string,
+  added: string,
+  files: readonly string[] = [],
+  count = 0,
+): string {
   switch (change) {
+    case "narrows-inputs": {
+      const shown = files.slice(0, 3).map((file) => JSON.stringify(file));
+      const more = files.length - shown.length;
+      const such =
+        shown.length === 0
+          ? ""
+          : `, such as ${list(more > 0 ? [...shown, `${more} more`] : shown)}`;
+      return `It keeps the inputs that nx-rust declares for ${targets} with "...", but adds ${added}, which ${count === 1 ? "leaves" : "leave"} files out of the cache key and nx affected${such}.`;
+    }
+    case "narrows-outputs":
+      return `It keeps the outputs that nx-rust declares for ${targets} with "...", but adds ${added}, which ${count === 1 ? "leaves" : "leave"} files out of what a cache hit restores.`;
     case "turns-on-cache":
       return `It turns on caching for ${targets}, which nx-rust leaves uncached: Nx could restore a result where running the task would give another one.`;
     case "replaces-inputs":

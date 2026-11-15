@@ -1,6 +1,8 @@
 import type { NxJsonConfiguration, ProjectConfiguration, TargetConfiguration } from "@nx/devkit";
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { comparePlans } from "../src/graph/hash-plans";
+import { nxHashPlanning } from "../src/graph/nx-internals";
 import type { CargoGraph } from "../src/graph/projects";
 import {
   describeTargetDefaultChanges,
@@ -2184,6 +2186,487 @@ exports.createNodes = [
         });
         expect(Object.keys(api.namedInputs ?? {})).toEqual(["default"]);
         expect(api.targets?.check.inputs).toEqual(expect.arrayContaining(["default", "^default"]));
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+});
+
+describe("what Nx's hash plan covers", () => {
+  // DES-TARGET-DEFAULT-GUARD, "Other layers": inputs are judged by what Nx's
+  // native hash planner plans for the task. The four cases of nxr-2vzmt5.
+
+  /** A plugin, listed after nx-rust, that gives the projects at these folders these nodes. */
+  const laterPlugin = (nodes: Record<string, object>): FileChanges => ({
+    "other.cjs": `exports.name = "other";
+const nodes = ${JSON.stringify(nodes)};
+exports.createNodes = [
+  "**/Cargo.toml",
+  async (files) =>
+    files
+      .map((file) => [file, file.slice(0, -"/Cargo.toml".length)])
+      .filter(([, root]) => nodes[root] !== undefined)
+      .map(([file, root]) => [file, { projects: { [root]: nodes[root] } }]),
+];
+`,
+    "nx.json": (nxJson) => {
+      const config = JSON.parse(nxJson ?? "{}");
+      return JSON.stringify({ ...config, plugins: [...config.plugins, "./other.cjs"] });
+    },
+  });
+
+  /** The cached targets of a crate, and fmt, whose inputs read `default`. */
+  const crateTargets = ["build", "check", "lint", "test", "fmt-check", "fmt"];
+
+  /** A project.json whose named input `selfFiles` the crate's own targets read in place of `default`. */
+  const ownFiles = (folder: string): FileChanges => ({
+    [`${folder}/project.json`]: JSON.stringify({
+      namedInputs: { selfFiles: ["{projectRoot}/**/*", "{workspaceRoot}/rust/Cargo.toml"] },
+      targets: Object.fromEntries(
+        crateTargets.map((target) => [target, { inputs: ["selfFiles", "^default"] }]),
+      ),
+    }),
+  });
+
+  /** The hash that Nx gives `task` before and after `change` in the workspace. */
+  async function hashesAround(
+    workspace: FixtureWorkspace,
+    task: string,
+    env: Env,
+    change: () => void,
+  ): Promise<[string, string]> {
+    const before = (await workspace.hashTasks([task], { env }))[task].value;
+    change();
+    const after = (await workspace.hashTasks([task], { env }))[task].value;
+    return [before, after];
+  }
+
+  /** Appends a comment to a file of the workspace. */
+  const touch = (workspace: FixtureWorkspace, file: string) => () =>
+    writeFileSync(
+      join(workspace.root, file),
+      `${readFileSync(join(workspace.root, file), "utf8")}\n// changed\n`,
+    );
+
+  it.each(pluginModes)(
+    "%s: case 1, a self input written with dependencies: false, whose named input leaves the sources out, fails graph creation, so that no task runs",
+    async (_mode, env) => {
+      const workspace = FixtureWorkspace.create(
+        "subfolder-workspace",
+        web,
+        laterPlugin({
+          "rust/crates/api": {
+            namedInputs: { narrow: ["!{projectRoot}/src/**/*"] },
+            targets: { check: { inputs: ["...", { input: "narrow", dependencies: false }] } },
+          },
+        }),
+      );
+      try {
+        const shown = await workspace.nx(["show", "projects"], env);
+        const output = withoutColours(shown.output);
+
+        expect(shown.status).not.toBe(0);
+        expect(output).toContain(
+          `"check" of api (${crates.api}) has entries of its "inputs" that leave files out: {"input":"narrow","dependencies":false}.`,
+        );
+        expect(output).toContain(
+          `"check" of api (${crates.api}) has a cache key that no longer covers files that nx-rust declares for it: "rust/crates/api/src/lib.rs".`,
+        );
+
+        const run = await workspace.nx(["run", "api:check", "--output-style=static"], env);
+        expect(run.status).not.toBe(0);
+        expect(taskCalls(workspace)).toEqual([]);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(pluginModes)(
+    "%s: case 2, a named input that another layer defines anew for a crate that another crate reads through ^default fails graph creation for the reader, so that no task runs",
+    async (_mode, env) => {
+      const workspace = FixtureWorkspace.create(
+        "subfolder-workspace",
+        web,
+        ownFiles("rust/crates/model"),
+        laterPlugin({
+          "rust/crates/model": { namedInputs: { default: ["{projectRoot}/Cargo.toml"] } },
+        }),
+      );
+      try {
+        const shown = await workspace.nx(["show", "projects"], env);
+        const output = withoutColours(shown.output);
+
+        expect(shown.status).not.toBe(0);
+        expect(output).toContain(
+          `"check" of api (${crates.api}) reads the named input "default" of model through "^default", which another layer defines for model as ["{projectRoot}/Cargo.toml"], so that it lacks "{projectRoot}/**/*"`,
+        );
+        expect(output).toContain(`"rust/crates/model/src/lib.rs"`);
+        // model's own targets read selfFiles, which its project.json defines.
+        expect(output).not.toContain(`of model (${crates.model})`);
+
+        const run = await workspace.nx(["run", "api:check", "--output-style=static"], env);
+        expect(run.status).not.toBe(0);
+        expect(taskCalls(workspace)).toEqual([]);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(pluginModes)(
+    "%s: case 2 without the later plugin: the crate's own project.json creates the graph and prints nothing",
+    async (_mode, env) => {
+      const { status, output, workspace } = await showProjectsWith(
+        env,
+        ownFiles("rust/crates/model"),
+      );
+      workspace.remove();
+
+      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expect(output).not.toContain("nx-rust");
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(
+    pluginModes.flatMap(([mode, env]): [string, string, unknown, Env][] => [
+      [
+        mode,
+        "a negated pattern under {workspaceRoot}",
+        "!{workspaceRoot}/rust/crates/api/src/**/*",
+        env,
+      ],
+      [
+        mode,
+        "a negated file set of the dependencies",
+        { fileset: "!{projectRoot}/src/**/*", dependencies: true },
+        env,
+      ],
+    ]),
+  )(
+    "%s: case 3, %s that Nx's plan does not apply creates the graph, prints nothing, and a change to the sources still changes the key",
+    async (_mode, _case, input, env) => {
+      const workspace = FixtureWorkspace.create(
+        "subfolder-workspace",
+        web,
+        laterPlugin({ "rust/crates/api": { targets: { check: { inputs: ["...", input] } } } }),
+      );
+      try {
+        const shown = await workspace.nx(["show", "projects"], env);
+        expect({ status: shown.status, output: shown.output }).toEqual({
+          status: 0,
+          output: expect.any(String),
+        });
+        expect(withoutColours(shown.output)).not.toContain("nx-rust");
+
+        for (const file of ["rust/crates/api/src/lib.rs", "rust/crates/model/src/lib.rs"]) {
+          const [before, after] = await hashesAround(
+            workspace,
+            "api:check",
+            env,
+            touch(workspace, file),
+          );
+          expect({ file, changed: after !== before }).toEqual({ file, changed: true });
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it("case 4: for a target without inputs, Nx's planner keeps the project's files where its default is defined anew, unlike the JS reading of default", () => {
+    // Every target that the plugin infers declares inputs (DES-INPUTS), and
+    // Nx's merge never removes a list, so this is shown with Nx's planner.
+    const planning = nxHashPlanning(join(__dirname, "..", ".."));
+    const project = (namedInputs: Record<string, unknown[]>, inputs?: unknown[]) => ({
+      root: "rust/crates/api",
+      namedInputs,
+      targets: {
+        check: { executor: cargoExecutor, ...(inputs === undefined ? {} : { inputs }) },
+      },
+    });
+    const narrowed = { default: ["{projectRoot}/Cargo.toml"] };
+    const declared = { default: ["{projectRoot}/**/*"] };
+    const files = {
+      byProject: { api: ["rust/crates/api/Cargo.toml", "rust/crates/api/src/lib.rs"] },
+      all: ["rust/crates/api/Cargo.toml", "rust/crates/api/src/lib.rs"],
+    };
+    const lossFor = (inputs?: unknown[]) =>
+      comparePlans(
+        planning,
+        {
+          nxJson: {},
+          merged: { api: project(narrowed, inputs) },
+          edges: {},
+          externalNodes: {},
+          files,
+          sides: { declared: new Map([["api", project(declared, inputs)]]) },
+        },
+        [
+          {
+            task: "api:check",
+            hashed: "merged",
+            expected: "declared",
+            dependenciesMayDiffer: true,
+          },
+        ],
+      );
+
+    expect(lossFor()).toEqual([{ loss: { files: [], instructions: [] } }]);
+    expect(lossFor(["default"])).toEqual([
+      { loss: { files: ["rust/crates/api/src/lib.rs"], instructions: [] } },
+    ]);
+  });
+});
+
+describe("a target default that keeps the inferred inputs but leaves files out", () => {
+  // nxr-wqwn7w: the maintainer's decision of 15 November 2026, "An error,
+  // like a replaced list" (DES-TARGET-DEFAULT-GUARD, "Which layer").
+
+  /** Sets `namedInputs` and `targetDefaults` in nx.json. */
+  const nxJson = (namedInputs: object, defaults: object): FileChanges => ({
+    "nx.json": (written) =>
+      JSON.stringify({ ...JSON.parse(written ?? "{}"), namedInputs, targetDefaults: defaults }),
+  });
+
+  /** The entries that `nx add` writes into targetDefaults. */
+  const addedEntries = {
+    [cargoExecutor]: {},
+    [runExecutor]: {},
+    [lockfileExecutor]: {},
+  };
+
+  /** A `production` as Nx's JS generators write it, which leaves test files out. */
+  const production = [
+    "default",
+    "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
+    "!{projectRoot}/tsconfig.spec.json",
+    "!{projectRoot}/jest.config.[jt]s",
+    "!{projectRoot}/src/test-setup.[jt]s",
+    "!{projectRoot}/eslint.config.mjs",
+  ];
+
+  /** The usual targetDefaults of a JS repository, keyed by target names. */
+  const jsDefaults = {
+    build: { inputs: ["production", "^production"], dependsOn: ["^build"], cache: true },
+    test: { inputs: ["default", "^production"], cache: true },
+    lint: { inputs: ["default", "{workspaceRoot}/eslint.config.mjs"], cache: true },
+  };
+
+  const narrowing: [string, object, object, string][] = [
+    [
+      "a negated pattern",
+      {},
+      { check: { inputs: ["...", "!{projectRoot}/src/**/*"] } },
+      '"!{projectRoot}/src/**/*"',
+    ],
+    [
+      "a named input that holds a negated pattern",
+      { production: ["default", "!{projectRoot}/src/**/*"] },
+      { check: { inputs: ["...", "production"] } },
+      '"production"',
+    ],
+  ];
+
+  it.each(
+    pluginModes.flatMap(([mode, env]) =>
+      narrowing.map(
+        ([what, named, defaults, shown]): [string, string, object, object, string, Env] => [
+          mode,
+          what,
+          named,
+          defaults,
+          shown,
+          env,
+        ],
+      ),
+    ),
+  )(
+    "%s: an entry that adds %s fails graph creation with an error that names the entry and the fix, so that no task runs",
+    async (_mode, _what, named, defaults, shown, env) => {
+      const workspace = FixtureWorkspace.create(
+        "subfolder-workspace",
+        web,
+        nxJson(named, defaults),
+      );
+      try {
+        const shownProjects = await workspace.nx(["show", "projects"], env);
+        const output = withoutColours(shownProjects.output);
+
+        expect(shownProjects.status).not.toBe(0);
+        expect(output).toContain(
+          'The targetDefaults entry "check" in nx.json changes targets that nx-rust infers:',
+        );
+        expect(output).toContain(
+          `It keeps the inputs that nx-rust declares for "check" with "...", but adds ${shown}, which leaves files out of the cache key and nx affected, such as "rust/crates/api/src/lib.rs"`,
+        );
+        expect(missingFromReport(output, "", allCrates)).toEqual([]);
+        expect(output).toContain(`Remove ${shown} from the entry's "inputs" list.`);
+        expect(output).toContain(
+          "in the crate's [package.metadata.nx.targets.check] or the workspace's [workspace.metadata.nx.targets.check] table in Cargo.toml",
+        );
+        expect(output).toContain(`"${cargoExecutor}": {}`);
+        expect(output).not.toContain("Another plugin");
+
+        const run = await workspace.nx(["run", "api:check", "--output-style=static"], env);
+        expect(run.status).not.toBe(0);
+        expect(withoutColours(run.output)).toContain(
+          'The targetDefaults entry "check" in nx.json changes targets that nx-rust infers:',
+        );
+        expect(taskCalls(workspace)).toEqual([]);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(pluginModes)(
+    "%s: a repository set up with nx add, with a production that leaves test files out and the usual JS defaults, creates the graph and prints nothing",
+    async (_mode, env) => {
+      const { status, output, workspace } = await showProjectsWith(
+        env,
+        nxJson(
+          { default: ["{projectRoot}/**/*", "sharedGlobals"], sharedGlobals: [], production },
+          { ...addedEntries, ...jsDefaults },
+        ),
+      );
+      workspace.remove();
+
+      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expect(output).not.toContain("nx-rust");
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "without the entries that nx add writes, the usual JS defaults fail as entries that replace the inputs, as before",
+    async () => {
+      const output = await failed(jsDefaults, {
+        "nx.json": (written) =>
+          JSON.stringify({
+            ...JSON.parse(written ?? "{}"),
+            namedInputs: { production },
+            targetDefaults: jsDefaults,
+          }),
+      });
+
+      expect(output).toContain('The targetDefaults entry "build" in nx.json changes');
+      expect(output).toContain('It replaces the inputs that nx-rust declares for "build"');
+      expect(output).not.toContain("It keeps the inputs");
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(pluginModes)(
+    '%s: an entry keyed check that adds that production with "..." draws nothing while no file of a crate is a test file, and an error that names the file once one is',
+    async (_mode, env) => {
+      const files = nxJson({ production }, { check: { inputs: ["...", "production"] } });
+      const clean = await showProjectsWith(env, files);
+      clean.workspace.remove();
+      expect({ status: clean.status, output: clean.output }).toEqual({
+        status: 0,
+        output: expect.any(String),
+      });
+      expect(clean.output).not.toContain("nx-rust");
+
+      const withTest = await showProjectsWith(env, files, {
+        "rust/crates/api/js/thing.spec.ts": "export {};\n",
+      });
+      withTest.workspace.remove();
+      expect(withTest.status).not.toBe(0);
+      expect(withTest.output).toContain(
+        'The targetDefaults entry "check" in nx.json changes targets that nx-rust infers:',
+      );
+      expect(withTest.output).toContain(
+        'but adds "production", which leaves files out of the cache key and nx affected, such as "rust/crates/api/js/thing.spec.ts". In api (rust/crates/api/Cargo.toml).',
+      );
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    'an entry keyed by the cargo executor that adds that production with "..." takes Cargo.lock out of the keys of the workspace project\'s audit and update, whose default leaves it out',
+    async () => {
+      const output = await failed(
+        {},
+        nxJson({ production }, { [cargoExecutor]: { inputs: ["...", "production"] } }),
+      );
+
+      expect(output).toContain(
+        `The targetDefaults entry "${cargoExecutor}" in nx.json changes targets that nx-rust infers:`,
+      );
+      expect(output).toContain(
+        'It keeps the inputs that nx-rust declares for "audit" and "update" with "...", but adds "production", which leaves files out of the cache key and nx affected, such as "rust/Cargo.lock". In rust (rust/Cargo.toml).',
+      );
+      expect(output).toContain(
+        `Remove "inputs" from the entry. It is keyed by the executor of nx-rust's targets, so it reaches only those.`,
+      );
+      expect(output).toContain(`Remove "production" from the entry's "inputs" list.`);
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it.each(
+    pluginModes.flatMap(([mode, env]): [string, string, FileChanges, Env][] => [
+      [
+        mode,
+        "the crate's target table in Cargo.toml",
+        {
+          [crates.api]: (manifest) =>
+            `${manifest}\n[package.metadata.nx.targets.check]\ninputs = ["...", "!{projectRoot}/src/**/*"]\n`,
+        },
+        env,
+      ],
+      [
+        mode,
+        "the crate's project.json",
+        {
+          "rust/crates/api/project.json": JSON.stringify({
+            targets: { check: { inputs: ["...", "!{projectRoot}/src/**/*"] } },
+          }),
+        },
+        env,
+      ],
+    ]),
+  )(
+    "%s: the same exclusion written in %s creates the graph and prints nothing",
+    async (_mode, _where, files, env) => {
+      const { status, output, workspace } = await showProjectsWith(env, files);
+      workspace.remove();
+
+      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expect(output).not.toContain("nx-rust");
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    'an entry that keeps the outputs of build with "..." but adds one with ! fails graph creation with an error that names the entry',
+    async () => {
+      const workspace = FixtureWorkspace.create(
+        "binary-tests",
+        targetDefaults({ build: { outputs: ["...", "!{workspaceRoot}/**/app"] } }),
+      );
+      try {
+        const { status, output } = await workspace.nx(["show", "projects"]);
+
+        expect(status).not.toBe(0);
+        expect(withoutColours(output)).toContain(
+          'The targetDefaults entry "build" in nx.json changes targets that nx-rust infers:',
+        );
+        expect(withoutColours(output)).toContain(
+          'It keeps the outputs that nx-rust declares for "build" with "...", but adds "!{workspaceRoot}/**/app", which leaves files out of what a cache hit restores.',
+        );
+        expect(withoutColours(output)).toContain(
+          `Remove "!{workspaceRoot}/**/app" from the entry's "outputs" list.`,
+        );
       } finally {
         workspace.remove();
       }

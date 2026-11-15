@@ -56,7 +56,7 @@ function createDependencies(
   failOnAffectedTestsOption(graph, context.projects);
   const edges = projectEdges(graph, context.projects);
   return failOnPluginVersionOption(graph, context, this)
-    .then(() => failOnTargetDefaults(graph, context, this))
+    .then(() => failOnTargetDefaults(graph, context, this, edges))
     .then((warnings) => {
       registration.recordTargetWarnings(context.workspaceRoot, warnings);
       return edges;
