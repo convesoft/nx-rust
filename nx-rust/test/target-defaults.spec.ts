@@ -3143,6 +3143,24 @@ describe("an Nx without the parts that the check runs", () => {
     }
   });
 
+  it("fails, where Nx lacks a part of its hash planning, with a message that names the part, the installed Nx and what to do", () => {
+    const load = (path: string) => (path.endsWith("package.json") ? { version: "24.9.0" } : {});
+
+    expect(() => nxHashPlanning(repositoryRoot, load)).toThrow(
+      "nx-rust cannot compare what Nx hashes for Rust targets with the installed Nx 24.9.0: HashPlanner from nx/src/native is not a function.",
+    );
+    expect(() => nxHashPlanning(repositoryRoot, load)).toThrow(remedy);
+  });
+
+  it("has the parts of its hash planning in the installed Nx 24", () => {
+    const planning = nxHashPlanning(repositoryRoot);
+
+    expect(planning.matchGlobPaths(["a/**/*", "!a/b/**"], ["a/x.rs", "a/b/y.rs"])).toEqual([
+      true,
+      false,
+    ]);
+  });
+
   it("has them in the installed Nx 24", () => {
     expect(nxVersion).toMatch(/^24\./);
     const internals = loadTargetDefaultsInternals(repositoryRoot);
