@@ -833,7 +833,7 @@ async function readPathDependency(
     if (error instanceof CargoError && !error.notStarted && goesOn(error)) {
       const output = error.stderr.trim();
       return [
-        `nx-rust: \`cargo metadata\` failed for ${shown}, ${subject}: ${error.message}.`,
+        `nx-rust: \`cargo ${error.subcommand}\` failed for ${shown}, ${subject}: ${error.message}.`,
         ...(output === "" ? [] : [output]),
         "nx-rust goes on without its report, so it does not follow the crates that this crate depends on by path: the crates that use it take only its own folder into their cache keys, and a change in a crate behind it can leave their keys unchanged.",
         `To have those crates followed, fix what cargo reports, so that \`cargo metadata --no-deps --manifest-path ${shown}\` succeeds in ${folder}, or declare their files with fileInputs in the [package.metadata.nx] or [workspace.metadata.nx] table of the crates that use it.`,
@@ -863,7 +863,7 @@ function failureMessage(error: unknown, subject: string, fixes: string[]): strin
   if (error instanceof CargoError) {
     const output = error.stderr.trim();
     return [
-      `\`cargo metadata\` failed for ${subject}: ${error.message}.`,
+      `\`cargo ${error.subcommand}\` failed for ${subject}: ${error.message}.`,
       ...(output === "" ? [] : [output]),
       ...fixes,
     ].join("\n");

@@ -78,6 +78,29 @@ describe("workspace discovery through Nx", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "names the failed workspace lookup when Cargo home has a workspace that omits the crate",
+    async () => {
+      const workspace = FixtureWorkspace.create("two-workspaces", {
+        "Cargo.toml": (text) => text.replace('"crates/*"', '"crates/*", "home/crate"'),
+        "home/Cargo.toml": "[workspace]\nmembers = []\n",
+        "home/crate/Cargo.toml": crateManifest("inside"),
+        "home/crate/src/lib.rs": "",
+      });
+      try {
+        const graph = workspace.graph({ CARGO_HOME: join(workspace.root, "home") });
+        await expect(graph).rejects.toThrow(
+          "`cargo locate-project` failed for the Cargo workspace of home/crate/Cargo.toml",
+        );
+        await expect(graph).rejects.toThrow("current package believes it's in a workspace");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "reads a workspace at the root, one in a subfolder and a standalone crate with one call each",
     async () => {
