@@ -15,6 +15,7 @@ import {
   HARNESS_TIMEOUT,
   inFixture,
   runNx,
+  taskCalls,
 } from "./harness";
 
 // Checks files that a cargo call
@@ -368,9 +369,14 @@ it.each(["TMPDIR", "a parent of TMPDIR"])(
       );
       expect(rejected.output).not.toContain("NX_ALLOW_INSECURE_DIRECTORIES");
       chmodSync(shared, 0o700);
+      workspace.cargo.clear();
       const retry = await build();
       expect(retry.status).toBe(0);
-      expect(retry.output).not.toMatch(/base:build\s+\[local cache\]/);
+      expect(taskCalls(workspace).map((call) => call.args[0])).toContain("build");
+      workspace.cargo.clear();
+      const repeat = await build();
+      expect(repeat.status).toBe(0);
+      expect(taskCalls(workspace)).toEqual([]);
     });
   },
   HARNESS_TIMEOUT,
@@ -389,10 +395,11 @@ it.each([
     await inFixture("batch-groups", undefined, async (workspace) => {
       patchInspector(workspace, patch);
       for (const mode of ["--batch", "--batch=false"]) {
+        workspace.cargo.clear();
         const { status, output } = await runNx(workspace, ["run", "base:build", mode]);
         expect(status).toBe(1);
         expect(output).toContain(`base:build: the build input check failed (${reason}`);
-        expect(output).not.toMatch(/base:build\s+\[local cache\]/);
+        expect(taskCalls(workspace).map((call) => call.args[0])).toContain("build");
       }
     });
   },
