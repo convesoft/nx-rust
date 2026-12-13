@@ -1,7 +1,15 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
+import {
+  Env,
+  expectStatus,
+  FixtureWorkspace,
+  HARNESS_TIMEOUT,
+  runNx,
+  taskCalls,
+  taskOutput,
+} from "./harness";
 
 describe("unhashed rustfmt configuration", () => {
   /** A home folder and a configuration folder of their own, outside the repository. */
@@ -49,7 +57,7 @@ describe("unhashed rustfmt configuration", () => {
         writeFileSync(target, "tab_spaces = 2\n");
         expect(await key()).not.toBe(before);
         const result = await runNx(workspace, ["run", task], env);
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(taskOutput(result.output, task)).toContain("Diff in");
         expect(result.output).not.toContain("rustfmt takes its configuration");
       } finally {
@@ -93,17 +101,21 @@ describe("unhashed rustfmt configuration", () => {
           remedy: output.includes(remedy),
         });
 
+        expectStatus(shown, 0);
+        // rustfmt applies the file: the fixture's formatting fails the check.
+        expectStatus(check, 1);
+        expectStatus(fmt, 0);
+        expectStatus(lint, 0);
         expect({
-          shown: { status: shown.status, ...printed(shown.output) },
-          // rustfmt applies the file: the fixture's formatting fails the check.
-          check: { status: check.status, ...printed(taskOutput(check.output, "api:fmt-check")) },
-          fmt: { status: fmt.status, ...printed(taskOutput(fmt.output, "model:fmt")) },
-          lint: { status: lint.status, ...printed(taskOutput(lint.output, "api:lint")) },
+          shown: printed(shown.output),
+          check: printed(taskOutput(check.output, "api:fmt-check")),
+          fmt: printed(taskOutput(fmt.output, "model:fmt")),
+          lint: printed(taskOutput(lint.output, "api:lint")),
         }).toEqual({
-          shown: { status: 0, warning: true, remedy: true },
-          check: { status: 1, warning: true, remedy: true },
-          fmt: { status: 0, warning: true, remedy: true },
-          lint: { status: 0, warning: false, remedy: false },
+          shown: { warning: true, remedy: true },
+          check: { warning: true, remedy: true },
+          fmt: { warning: true, remedy: true },
+          lint: { warning: false, remedy: false },
         });
         for (const task of tasks) {
           expect({ task, hash: withIt[task].value }).toEqual({ task, hash: without[task].value });
@@ -125,11 +137,9 @@ describe("unhashed rustfmt configuration", () => {
         const shown = await runNx(workspace, ["show", "projects"], env);
         const check = await runNx(workspace, ["run", "api:fmt-check"], env);
 
-        expect({
-          shown: shown.status,
-          check: check.status,
-          warned: `${shown.output}${check.output}`.includes("rustfmt takes its configuration"),
-        }).toEqual({ shown: 0, check: 0, warned: false });
+        expectStatus(shown, 0);
+        expectStatus(check, 0);
+        expect(`${shown.output}${check.output}`).not.toContain("rustfmt takes its configuration");
       } finally {
         workspace.remove();
       }
@@ -157,18 +167,12 @@ describe("unhashed rustfmt configuration", () => {
         const model = await runNx(workspace, ["run", "model:fmt-check"], env);
         const api = await runNx(workspace, ["run", "api:fmt-check"], env);
 
-        expect({
-          model: {
-            status: model.status,
-            warned: taskOutput(model.output, "model:fmt-check").includes(warning(file)),
-          },
-          api: {
-            status: api.status,
-            warned: taskOutput(api.output, "api:fmt-check").includes(
-              "rustfmt takes its configuration",
-            ),
-          },
-        }).toEqual({ model: { status: 1, warned: true }, api: { status: 0, warned: false } });
+        expectStatus(model, 1);
+        expectStatus(api, 0);
+        expect(taskOutput(model.output, "model:fmt-check")).toContain(warning(file));
+        expect(taskOutput(api.output, "api:fmt-check")).not.toContain(
+          "rustfmt takes its configuration",
+        );
       } finally {
         workspace.remove();
       }
@@ -192,7 +196,7 @@ describe("unhashed rustfmt configuration", () => {
       try {
         const task = "api:fmt-check";
         const result = await runNx(workspace, ["run", task], environment());
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         const output = taskOutput(result.output, task);
         expect(output).toContain(warning(library));
         expect(output).toContain(warning(build));
@@ -220,18 +224,18 @@ describe("unhashed rustfmt configuration", () => {
       const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
       try {
         const first = await runNx(workspace, ["run", task], env);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(first.output).not.toContain("nx-rust: rustfmt takes");
         const before = await key();
         writeFileSync(join(workspace.root, file), "tab_spaces = 2\n");
         expect(await key()).toBe(before);
         const calls = taskCalls(workspace).length;
         const hit = await runNx(workspace, ["run", task], env);
-        expect(hit.status).toBe(0);
+        expectStatus(hit, 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
         expect(taskOutput(hit.output, task)).not.toContain(warning);
         const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
-        expect(fresh.status).toBe(1);
+        expectStatus(fresh, 1);
         const output = taskOutput(fresh.output, task);
         expect(output).toContain("Diff in");
         expect(hit.output).toContain(warning);
@@ -273,12 +277,12 @@ describe("unhashed rustfmt configuration", () => {
         expect(after[consumer].value).not.toBe(before[consumer].value);
         expect(after[outer].value).toBe(before[outer].value);
         const model = await runNx(workspace, ["run", outer], env);
-        expect(model.status).toBe(1);
+        expectStatus(model, 1);
         const nested = await runNx(workspace, ["run", inner], env);
-        expect(nested.status).toBe(0);
+        expectStatus(nested, 0);
         const message = warning(`${folder}/.rustfmt.toml`);
         const api = await runNx(workspace, ["run", consumer], env);
-        expect(api.status).toBe(1);
+        expectStatus(api, 1);
         expect(taskOutput(api.output, consumer)).not.toContain(message);
         expect(taskOutput(nested.output, inner)).not.toContain(message);
         expect(taskOutput(model.output, outer)).toContain(message);
@@ -304,16 +308,16 @@ describe("unhashed rustfmt configuration", () => {
       try {
         mkdirSync(env.HOME);
         const first = await runNx(workspace, ["run", task], env);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         writeFileSync(join(env.HOME, ".rustfmt.toml"), "tab_spaces = 2\n");
         const calls = taskCalls(workspace).length;
         const hit = await runNx(workspace, ["run", task], env);
-        expect(hit.status).toBe(0);
+        expectStatus(hit, 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
         expect(hit.output).toContain(warning);
         expect(taskOutput(hit.output, task)).not.toContain(warning);
         const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
-        expect(fresh.status).toBe(1);
+        expectStatus(fresh, 1);
         const output = taskOutput(fresh.output, task);
         expect(output).toContain(warning);
         expect(output).toContain("Nx ignores this file");

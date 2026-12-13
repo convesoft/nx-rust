@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   type Env,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
@@ -79,10 +80,7 @@ describe("the cargo command of a task", () => {
       inFixture("shared-names", undefined, async (workspace) => {
         const run = await runNx(workspace, ["run-many", "-t", "build", "test", "-p", "good"]);
 
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(run, 0);
         // Both tasks ran their cargo commands, which name the crate by its
         // specification; the output shows neither the lines nor the specification.
         expect(taskCalls(workspace).map((call) => call.args[0])).toEqual(
@@ -105,10 +103,8 @@ describe("the cargo command of a task", () => {
           // ambiguous here.
           // On its own, the task's output holds the lines.
           const test = await runNx(workspace, ["run", "good:test", "--verbose", "--batch=false"]);
-          expect({ status: test.status, output: test.output }).toEqual({
-            status: 1,
-            output: expect.stringContaining("-p good --lib"),
-          });
+          expectStatus(test, 1);
+          expect(test.output).toContain("-p good --lib");
           const hint = spawnSync("cargo", ["test", "--offline", "-p", "good", "--lib"], {
             cwd: `${workspace.root}/rust`,
             env: testEnvironment(),
@@ -128,19 +124,17 @@ describe("the cargo command of a task", () => {
           );
           // Each step runs by hand as it ran, the selecting runner included.
           const byHand = testSteps.map((lines) => runByHand(workspace, lines));
-          expect(byHand.map((run) => run.status)).toEqual([0, 101]);
+          expectStatus(byHand[0], 0);
+          expectStatus(byHand[1], 101);
           expect(byHand[1].output).toContain("failing::fails");
           expect(byHand.flatMap((run) => run.calls)).toEqual(testCalls);
 
           const build = await runNx(workspace, ["run", "good:build", "--verbose", "--batch=false"]);
-          expect({ status: build.status, output: build.output }).toEqual({
-            status: 0,
-            output: expect.any(String),
-          });
+          expectStatus(build, 0);
           const buildCalls = workspace.cargo.calls().filter((call) => call.args[0] === "build");
           expect(buildCalls).toHaveLength(1);
           const buildByHand = runByHand(workspace, printedLines(build.output, "good:build"));
-          expect(buildByHand.status).toBe(0);
+          expectStatus(buildByHand, 0);
           expect(buildByHand.calls).toEqual(buildCalls);
           // A build of the whole workspace, in a stage: the printed lines name
           // it and the build directory, and run by hand build there too
@@ -168,17 +162,14 @@ describe("the cargo command of a task", () => {
           "--batch=false",
         ]);
 
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(run, 0);
         const lockfile = printedLines(run.output, "rust:lockfile");
         expect(lockfile.command).toBe("cargo update --workspace");
         expect(printedLines(run.output, "good:check").command).toBe(
           `cargo ${workspaceArgs("check").join(" ")}`,
         );
         const byHand = runByHand(workspace, lockfile);
-        expect(byHand.status).toBe(0);
+        expectStatus(byHand, 0);
         expect(workspace.cargo.calls(workspace.root)).toEqual([
           { cwd: "rust", args: ["update", "--workspace"] },
         ]);
@@ -199,20 +190,16 @@ describe("the cargo command of a task", () => {
 
         // On its own, the task's output, which Nx stores, holds the lines.
         const first = await runNx(workspace, ["run", "good:test", "--verbose", "--batch=false"]);
-        expect({ status: first.status, output: first.output }).toEqual({
-          status: 0,
-          output: expect.stringContaining(heading("good:test")),
-        });
+        expectStatus(first, 0);
+        expect(first.output).toContain(heading("good:test"));
         expect(first.output).not.toMatch(hit);
         const calls = taskCalls(workspace);
 
         // Nx stores a task's terminal output and replays it on a hit, the
         // lines of the verbose run included.
         const second = await runNx(workspace, ["run", "good:test", "--batch=false"]);
-        expect({ status: second.status, output: second.output }).toEqual({
-          status: 0,
-          output: expect.stringMatching(hit),
-        });
+        expectStatus(second, 0);
+        expect(second.output).toMatch(hit);
         expect(second.output).toContain(heading("good:test"));
         expect(taskCalls(workspace)).toEqual(calls);
       }),
@@ -232,7 +219,7 @@ describe("the cargo command of a task", () => {
             ...daemon,
             ...env,
           });
-          expect({ args, env, status: run.status }).toEqual({ args, env, status: 0 });
+          expectStatus(run, 0, JSON.stringify({ args, env }));
           return run.output.includes(heading("good:check"));
         };
 
@@ -269,7 +256,7 @@ describe("the cargo command of a task", () => {
             ["run", "good:check", "--skip-nx-cache", ...args],
             daemon,
           );
-          expect({ args, status: run.status }).toEqual({ args, status: 0 });
+          expectStatus(run, 0, args.join(" "));
           return run.output.includes(heading("good:check"));
         };
 
@@ -303,10 +290,8 @@ describe("the cargo command of a batch", () => {
     () =>
       inFixture("shared-names", undefined, async (workspace) => {
         const run = await runNx(workspace, [...command, "--verbose"]);
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 0,
-          output: expect.stringMatching(/Running 2 tasks with @convesoft\/nx-rust:cargo-outputs/),
-        });
+        expectStatus(run, 0);
+        expect(run.output).toMatch(/Running 2 tasks with @convesoft\/nx-rust:cargo-outputs/);
         // printedLines fails unless each group's heading is there exactly once.
         const lines = Object.fromEntries(
           Object.entries(groups).map(([target, group]) => [
@@ -321,7 +306,7 @@ describe("the cargo command of a batch", () => {
           const ran = calls.filter((call) => call.args[0] === target);
           expect({ target, calls: ran.length }).toEqual({ target, calls: 1 });
           const byHand = runByHand(workspace, lines[target]);
-          expect({ target, status: byHand.status }).toEqual({ target, status: 0 });
+          expectStatus(byHand, 0, target);
           expect(byHand.calls).toEqual(ran);
         }
 
@@ -329,10 +314,8 @@ describe("the cargo command of a batch", () => {
         // the cache replays none of them, unlike the lines of a task run on
         // its own.
         const restored = await runNx(workspace, [...command]);
-        expect({ status: restored.status, output: restored.output }).toEqual({
-          status: 0,
-          output: expect.stringMatching(hit),
-        });
+        expectStatus(restored, 0);
+        expect(restored.output).toMatch(hit);
         for (const task of tasks) {
           expect(restored.output).toMatch(new RegExp(`nx run ${task}\\s+\\[`));
         }
@@ -348,10 +331,8 @@ describe("the cargo command of a batch", () => {
         const run = await runNx(workspace, [...command, "--skip-nx-cache", "--verbose=false"], {
           NX_VERBOSE_LOGGING: "true",
         });
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 0,
-          output: expect.stringMatching(/Running 2 tasks with @convesoft\/nx-rust:cargo\b/),
-        });
+        expectStatus(run, 0);
+        expect(run.output).toMatch(/Running 2 tasks with @convesoft\/nx-rust:cargo\b/);
         // Positive control: the tasks ran their cargo commands, one per group.
         expect(taskCalls(workspace)).toHaveLength(2);
         expect(run.output).not.toContain("@convesoft/nx-rust runs cargo as these lines do");
@@ -373,7 +354,7 @@ describe("the cargo command of a batch", () => {
         const shown = async (args: string[]) => {
           workspace.cargo.clear();
           const run = await runNx(workspace, [...command, "--skip-nx-cache", ...args], daemon);
-          expect({ args, status: run.status }).toEqual({ args, status: 0 });
+          expectStatus(run, 0, args.join(" "));
           expect({ args, calls: taskCalls(workspace).length }).toEqual({ args, calls: 2 });
           return Object.values(groups).filter((group) => run.output.includes(heading(group)));
         };

@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import {
   type Env,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -112,7 +113,7 @@ describe("a batch of the plugin's tasks", () => {
       try {
         // A fresh copy: nothing is stored yet, and this run stores every task.
         const batched = await nx(workspace, ["run-many", "-t", "check", "test"]);
-        expect(batched.status).toBe(0);
+        expectStatus(batched, 0);
         expect(batched.output).toMatch(/Running 14 tasks with @convesoft\/nx-rust:cargo\b/);
         expect(calls(workspace)).toEqual([checkAll, ...workspaceTestSteps()].sort());
         for (const crate of crates) {
@@ -133,7 +134,7 @@ describe("a batch of the plugin's tasks", () => {
 
         // A second run restores every task without a cargo call.
         const again = await nx(workspace, ["run-many", "-t", "check", "test"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restoredTasks(again.output)).toEqual(
           crates.flatMap((crate) => [`${crate}:check`, `${crate}:test`]).sort(),
         );
@@ -149,7 +150,7 @@ describe("a batch of the plugin's tasks", () => {
           "--skip-nx-cache",
           "--batch=false",
         ]);
-        expect(alone.status).toBe(0);
+        expectStatus(alone, 0);
         expect(alone.output).not.toMatch(/Running \d+ tasks with @convesoft\/nx-rust/);
         const ran = calls(workspace);
         expect(ran.filter((call) => call === checkAll)).toHaveLength(crates.length);
@@ -167,7 +168,7 @@ describe("a batch of the plugin's tasks", () => {
       const workspace = FixtureWorkspace.create("batch-groups");
       try {
         const run = await nx(workspace, ["run-many", "-t", "check", "-p", "base", "indep"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         const status = run.output
           .split("\n")
           .filter((line) => line.startsWith("@convesoft/nx-rust: cargo"));
@@ -188,7 +189,7 @@ describe("a batch of the plugin's tasks", () => {
           "indep",
           "--batch",
         ]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(again.output).not.toContain("@convesoft/nx-rust: cargo");
         expect(taskBlock(again.output, "base:check")).toMatch(/Checking base v0\.1\.0/);
       } finally {
@@ -210,29 +211,29 @@ describe("a batch of the plugin's tasks", () => {
       const unbatched = FixtureWorkspace.create("batch-groups");
       try {
         const first = await nx(batched, [...targets, "--batch"]);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(first.output).toMatch(/Running 8 tasks with @convesoft\/nx-rust:cargo-outputs/);
         const keys = cacheEntries(batched);
         expect(keys).toHaveLength(tasks.length);
 
         const again = await nx(batched, [...targets, "--batch"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restoredTasks(again.output)).toEqual(tasks);
         expect(taskCalls(batched)).toEqual([]);
         expect(lockfileCalls(batched)).toHaveLength(1);
 
         const without = await nx(batched, [...targets, "--batch=false"]);
-        expect(without.status).toBe(0);
+        expectStatus(without, 0);
         expect(restoredTasks(without.output)).toEqual(tasks);
         expect(taskCalls(batched)).toEqual([]);
 
         // The same tasks run without a batch in a copy with an empty cache:
         // Nx's own hasher gives them the keys that the batched run stored.
         const plain = await nx(unbatched, [...targets, "--batch=false"]);
-        expect(plain.status).toBe(0);
+        expectStatus(plain, 0);
         expect(cacheEntries(unbatched)).toEqual(keys);
         const restored = await nx(unbatched, [...targets, "--batch"]);
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(restoredTasks(restored.output)).toEqual(tasks);
         expect(taskCalls(unbatched)).toEqual([]);
       } finally {
@@ -252,7 +253,7 @@ describe("a batch of the plugin's tasks", () => {
       });
       try {
         const run = await nx(workspace, ["run-many", "-t", "test"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(failedTasks(run.output)).toEqual(["indep:test"]);
         expect(taskBlock(run.output, "indep:test")).toMatch(/indep is not four/);
         expect(taskBlock(run.output, "base:test")).not.toMatch(/indep is not four/);
@@ -280,7 +281,7 @@ describe("a batch of the plugin's tasks", () => {
       });
       try {
         const run = await nx(workspace, ["run-many", "-t", "check", "test"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         // check keeps going after an error: only the failed crates and those
         // that need them fail. The test build stops at a compile error, so
         // every test task of the group fails.
@@ -332,7 +333,7 @@ describe("a batch of the plugin's tasks", () => {
       });
       try {
         const run = await nx(workspace, ["run-many", "-t", "check", "-p", "base", "indep"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         // Two groups, one with indep's RUSTFLAGS, each checking the whole
         // workspace: there the crate that needs the other environment fails
         // outside the selection, which is a warning.
@@ -701,7 +702,7 @@ describe("the environment of a task in a batch", () => {
         // root .env too, and fails first.
         for (const args of runs) {
           const run = await nx(workspace, args);
-          expect({ args, status: run.status }).toEqual({ args, status: 1 });
+          expectStatus(run, 1, args.join(" "));
           expect(run.output).toContain(
             "rust:lockfile: .env defines NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all",
           );
@@ -714,7 +715,7 @@ describe("the environment of a task in a batch", () => {
           [runs[0], { NX_LOAD_DOT_ENV_FILES: "false" }] as const,
         ]) {
           const run = await nx(workspace, [...args], env);
-          expect({ args, status: run.status }).toEqual({ args, status: 1 });
+          expectStatus(run, 1, args.join(" "));
           expect(run.output).toContain(
             "indep:test: rust/crates/indep/.env.test defines NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all",
           );
@@ -772,7 +773,7 @@ describe("the environment of a task in a batch", () => {
           const run = terminal
             ? await workspace.nxInTerminal(args, env)
             : await workspace.nx(args, env);
-          expect({ name, status: run.status }).toEqual({ name, status: 1 });
+          expectStatus(run, 1, name);
           expect(withoutColours(run.output)).toContain("DOTENV_KEY is set and .env.vault exists");
           expect(calls(workspace)).toEqual([]);
         }
@@ -841,7 +842,7 @@ describe("the environment of a task in a batch", () => {
       try {
         const message = `indep:test: rust/crates/indep/.env.test makes Nx look up ${name} where it expands ${variable}, and ${name} has a value there that depends on how the task runs: ${runDependentVariables[name]}.`;
         const alone = await nx(workspace, ["run", "indep:test", "--skip-nx-cache"]);
-        expect(alone.status).toBe(1);
+        expectStatus(alone, 1);
         expect(alone.output).toContain(message);
         expect(calls(workspace)).toEqual([]);
         const batched = await nx(workspace, [
@@ -853,7 +854,7 @@ describe("the environment of a task in a batch", () => {
           "--batch",
           "--skip-nx-cache",
         ]);
-        expect(batched.status).toBe(1);
+        expectStatus(batched, 1);
         expect(batched.output).toContain(message);
         expect(calls(workspace)).toEqual([]);
       } finally {
@@ -925,7 +926,7 @@ describe("the environment of a task in a batch", () => {
             "--batch",
             "--skip-nx-cache",
           ]);
-          expect({ producer, status: run.status }).toEqual({ producer, status: 0 });
+          expectStatus(run, 0, producer);
           expect(run.output).toMatch(
             /Running 1 task with @convesoft\/nx-rust:cargo|nx-rust: cargo test for indep/,
           );
@@ -944,7 +945,7 @@ describe("the environment of a task in a batch", () => {
           "--batch",
           "--skip-nx-cache",
         ]);
-        expect(refused.status).toBe(1);
+        expectStatus(refused, 1);
         expect(refused.output).toContain(
           'indep:test: this task waits for svc:serve-signal to be ready, and that continuous task reports ready by signal (readyWhen: { "signal": true }), so Nx gives the task NX_READY_URL when it runs on its own, which a batch cannot give it.',
         );
@@ -960,7 +961,7 @@ describe("the environment of a task in a batch", () => {
           "--batch=false",
           "--skip-nx-cache",
         ]);
-        expect(alone.status).toBe(0);
+        expectStatus(alone, 0);
         expect(readyUrl()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/?$/);
       } finally {
         workspace.remove();
@@ -1003,7 +1004,7 @@ if (chosenToolchain !== undefined && fallbackToolchain !== undefined) {
           ]);
           expect(taskBlock(run.output, "dep:test")).toMatch(/toolchain::toolchain \.\.\. ok/);
           expect(taskBlock(run.output, "indep:test")).toMatch(/toolchain::toolchain \.\.\. ok/);
-          expect(run.status).toBe(0);
+          expectStatus(run, 0);
         } finally {
           workspace.remove();
         }
@@ -1067,8 +1068,8 @@ describe("the two batch executors", () => {
         // No test starts before every build that it waits for is stored.
         const whileHeld = cacheEntries(workspace);
         hold.release();
-        const { status } = await run;
-        expect(status).toBe(0);
+        const { status, output } = await run;
+        expectStatus({ status, output }, 0);
         expect(whileHeld.length).toBeGreaterThanOrEqual(waitedBuilds.length);
         // Batched, the test batch puts back what build stored; task by task,
         // the artifact directory holds what cargo test wrote last.
@@ -1078,7 +1079,7 @@ describe("the two batch executors", () => {
           rmSync(join(workspace.root, "rust", "target", "debug", name), { force: true });
         }
         const restored = await nx(workspace, ["run-many", "-t", "build", ...flags]);
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(taskCalls(workspace)).toEqual([]);
         expect(printed(workspace)).toEqual(
           Object.fromEntries(binaries.map((name) => [name, "plain"])),
@@ -1098,7 +1099,7 @@ describe("the two batch executors", () => {
       const workspace = FixtureWorkspace.create("binary-tests");
       try {
         const run = await nx(workspace, ["run-many", "-t", "build", "test", "--batch"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toMatch(/Running 11 tasks with @convesoft\/nx-rust:cargo-outputs/);
         expect(run.output).toMatch(/Running \d+ tasks with @convesoft\/nx-rust:cargo\b/);
         expect(run.output).toMatch(/test runs_the_executable_that_cargo_test_built \.\.\. ok/);
@@ -1109,7 +1110,7 @@ describe("the two batch executors", () => {
           rmSync(join(workspace.root, "rust", "target", "debug", name), { force: true });
         }
         const restored = await nx(workspace, ["run-many", "-t", "build", "--batch"]);
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(taskCalls(workspace)).toEqual([]);
         expect(printed(workspace)).toEqual(
           Object.fromEntries(binaries.map((name) => [name, "plain"])),
@@ -1148,7 +1149,7 @@ describe("the two batch executors", () => {
         const whileHeld = cacheEntries(workspace);
         hold.release();
         const { status, output } = await run;
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(whileHeld).toHaveLength(
           targets.includes("--exclude-task-dependencies") ? 1 : waitedBuilds.length,
         );
@@ -1163,7 +1164,7 @@ describe("the two batch executors", () => {
         }
         rmSync(join(workspace.root, "rust", "target", "debug", "app"));
         const restored = await nx(workspace, ["run", "app:build"]);
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(taskCalls(workspace)).toEqual([]);
         expect(printed(workspace).app).toBe("plain");
       } finally {
@@ -1187,7 +1188,7 @@ describe("the two batch executors", () => {
       });
       try {
         const run = await nx(workspace, ["run-many", "-t", "build", "test", "--batch"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(failedTasks(run.output)).toEqual(["app:test"]);
         // Under workspace-build, app's test waits for the builds of every
         // crate whose executables its cargo test replaces.

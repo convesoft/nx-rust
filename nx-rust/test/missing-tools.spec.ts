@@ -11,6 +11,7 @@ import {
   wasmTriple,
 } from "../src/tools/optional-tools";
 import {
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   taskCalls,
@@ -185,7 +186,7 @@ describe("a task whose tool is missing", () => {
       for (const flags of [[], ["--batch"]]) {
         const missing = await run(target, tools.env(), flags);
 
-        expect({ flags, status: missing.status }).toEqual({ flags, status: 1 });
+        expectStatus(missing, 1, JSON.stringify({ flags }));
         expect(missing.output).toContain(
           `rust:${target}: ${missingToolMessage(tool, [`the ${target} target of the Cargo workspace in rust`])}`,
         );
@@ -199,7 +200,7 @@ describe("a task whose tool is missing", () => {
       installs[id](tools, workspace.root);
       const present = await run(target);
 
-      expect(present.status).toBe(0);
+      expectStatus(present, 0);
       expect(present.output).not.toContain("is not installed");
       expect(taskCalls(workspace)).toEqual([
         { cwd: "rust", args: [target, ...(target === "deny" ? ["check"] : [])] },
@@ -244,7 +245,7 @@ describe("a task whose tool is missing", () => {
         for (const flags of [[], ["--batch"]]) {
           const missing = await runTest(flags);
 
-          expect({ flags, status: missing.status }).toEqual({ flags, status: 1 });
+          expectStatus(missing, 1, JSON.stringify({ flags }));
           expect(missing.output).toContain(
             `core-lib:test: ${missingToolMessage(tool, ["the test target of core-lib, whose Cargo workspace in rust uses the nextest runner (testRunner)"])}`,
           );
@@ -257,7 +258,7 @@ describe("a task whose tool is missing", () => {
         tools.install(tools.path, "cargo-nextest", "the stand-in ran");
         const present = await runTest([]);
 
-        expect(present.status).toBe(0);
+        expectStatus(present, 0);
         expect(present.output).toContain("the stand-in ran");
         expect(
           taskCalls(workspace)
@@ -281,7 +282,7 @@ describe("a task whose tool is missing", () => {
       tools.install(join(workspace.root, "tools"), "cargo-audit");
       const missing = await run("audit", env);
 
-      expect(missing.status).toBe(1);
+      expectStatus(missing, 1);
       expect(missing.output).toContain(
         "rust:audit: cargo-audit is not installed, but the audit target of the Cargo workspace in rust needs it.",
       );
@@ -291,7 +292,7 @@ describe("a task whose tool is missing", () => {
       tools.install(join(workspace.root, "rust", "tools"), "cargo-audit", "the stand-in ran");
       const present = await run("audit", env);
 
-      expect(present.status).toBe(0);
+      expectStatus(present, 0);
       expect(present.output).toContain("the stand-in ran");
       expect(taskCalls(workspace)).toEqual([{ cwd: "rust", args: ["audit"] }]);
     },

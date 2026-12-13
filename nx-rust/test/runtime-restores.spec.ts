@@ -1,7 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FixtureWorkspace, HARNESS_TIMEOUT, inFixture, runNx, withTargetDefaults } from "./harness";
+import {
+  expectStatus,
+  FixtureWorkspace,
+  HARNESS_TIMEOUT,
+  inFixture,
+  runNx,
+  withTargetDefaults,
+} from "./harness";
 
 function buildFixture(probe: string, profile = "custom") {
   const workspace = FixtureWorkspace.create("subfolder-workspace", {
@@ -66,7 +73,7 @@ it(
     try {
       for (const level of ["2", "3"]) {
         const result = await build(level);
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain("api:build: a runtime input did not finish");
         expect(existsSync(binary)).toBe(false);
       }
@@ -156,13 +163,13 @@ it(
       );
       if (deps.status !== 0) throw new Error(deps.output);
       const next = await build("3");
-      expect(next.status).toBe(1);
+      expectStatus(next, 1);
       expect(next.output).toContain("api:build: a runtime input did not finish");
       expect(existsSync(binary)).toBe(false);
       const skipped = await build("3", "custom", ["--skip-nx-cache"]);
       if (skipped.status !== 0) throw new Error(skipped.output);
       expect(execFileSync(binary, { encoding: "utf8" }).trim()).toBe("3");
-      expect((await build("3")).status).toBe(1);
+      expectStatus(await build("3"), 1);
       expect(await restored("2")).toEqual({ ...first, cache: "local-cache-hit" });
 
       writeFileSync(join(workspace.cargo.binDirectory, "sh.healthy"), "");
@@ -215,7 +222,7 @@ it(
       },
       async (workspace) => {
         const run = await runNx(workspace, ["run", "api:build"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain("api:build: a runtime input did not finish");
       },
     ),

@@ -8,6 +8,7 @@ import type { CargoProject } from "../src/graph/projects";
 import { registrationOf } from "../src/graph/registration";
 import {
   type Env,
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -1428,7 +1429,7 @@ describe("several entries of the plugin", () => {
           const { status, output } = await workspace.nx(["show", "projects"], env);
           const text = withoutColours(output);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           // Nx indents each line of an entry's error.
           const [first, second] = issueRefusal.split("\n");
           expect(text).toContain(`${first}\n    ${second}`);
@@ -1746,7 +1747,7 @@ describe("tasks of targets that the tables configure", () => {
       try {
         for (const task of ["core-lib:typecheck", "core-lib:lint", "cli:typecheck"]) {
           const result = await run(workspace, ["run", task]);
-          expect({ task, ...result }).toEqual({ task, status: 0, output: expect.any(String) });
+          expectStatus(result, 0, task);
         }
 
         expect(taskCalls(workspace)).toEqual([
@@ -1793,7 +1794,7 @@ describe("tasks of targets that the tables configure", () => {
       try {
         const result = await run(workspace, ["run", "web:after"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(result.output).toContain("the binary was running");
         expect(taskCalls(workspace)).toEqual([
           { cwd: "rust", args: ["run", "-p", packageSpec(workspace.root, "rust", "cli")] },
@@ -1836,7 +1837,7 @@ describe("tasks of targets that the tables configure", () => {
         for (const name of ["core-lib", "cli", "server", "perf", "internal"]) {
           expect(projects[name].targets.hello).toMatchObject({ executor: "nx:run-commands" });
         }
-        expect(hello.status).toBe(0);
+        expectStatus(hello, 0);
         expect(hello.output).toContain("hello from core-lib");
         expect(taskCalls(workspace)).toEqual([]);
       } finally {
@@ -1858,7 +1859,7 @@ describe("tasks of targets that the tables configure", () => {
       try {
         const result = await run(workspace, ["run", "model:test"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         // Every step of the group passes the profile.
         expect(taskCalls(workspace).map((call) => withoutRunner(call.args.join(" ")))).toEqual(
           workspaceTestSteps(["--profile", "review"]),

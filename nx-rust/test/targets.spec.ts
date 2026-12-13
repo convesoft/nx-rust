@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import {
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -84,7 +85,7 @@ async function taskGraph(
   // Outside the repository, so that Nx does not see it.
   const file = join(workspace.root, "..", "task-graph.json");
   const { status, output } = await workspace.nx([...args, `--graph=${file}`]);
-  expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+  expectStatus({ status, output }, 0);
   const { tasks } = JSON.parse(readFileSync(file, "utf8"));
   return {
     tasks: Object.keys(tasks.tasks).sort(),

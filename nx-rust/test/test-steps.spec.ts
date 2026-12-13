@@ -25,7 +25,7 @@ import {
   type RunnerRecords,
 } from "../src/executors/test-steps";
 import { superviseChild } from "../src/executors/test-runner";
-import { pluginPackage, testEnvironment } from "./harness";
+import { expectStatus, pluginPackage, testEnvironment } from "./harness";
 
 // Runner tests without Nx: the selecting runner
 // started directly, the check of the test binaries' step against cargo's
@@ -80,7 +80,7 @@ describe("the selecting runner, started directly", () => {
       },
       [program, "--exact"],
     );
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     expect(record).toEqual({
       records: [
         {
@@ -103,7 +103,7 @@ describe("the selecting runner, started directly", () => {
     const failing = startRunner({ CARGO_PKG_NAME: "a", NX_RUST_TEST_PACKAGES: ":a:" }, [
       probe(101),
     ]);
-    expect(failing.run.status).toBe(101);
+    expectStatus(failing.run, 101);
     expect(failing.record).toMatchObject({ records: [{ after: [{ end: { status: 101 } }] }] });
     // A real program and the real runner end by a signal that does not dump
     // core, so that the test leaves no crash record on the host
@@ -153,7 +153,7 @@ describe("the selecting runner, started directly", () => {
   it("skips a package that is not in the list, and fails closed with 125 on a missing or malformed list, a missing or empty package name and where it cannot record", () => {
     const program = probe(0);
     const skipped = startRunner({ CARGO_PKG_NAME: "c", NX_RUST_TEST_PACKAGES: ":a:b:" }, [program]);
-    expect(skipped.run.status).toBe(0);
+    expectStatus(skipped.run, 0);
     expect(skipped.record).toMatchObject({ records: [{ after: [{ skip: true }] }] });
     for (const env of [
       { CARGO_PKG_NAME: "a" },
@@ -164,7 +164,7 @@ describe("the selecting runner, started directly", () => {
     ]) {
       rmSync(join(folder, "env.json"), { force: true });
       const refused = startRunner(env, [program]);
-      expect({ env, status: refused.run.status }).toEqual({ env, status: 125 });
+      expectStatus(refused.run, 125, JSON.stringify({ env }));
       expect(refused.record).toMatchObject({
         records: [{ after: [{ error: expect.any(String) }] }],
       });
@@ -182,7 +182,7 @@ describe("the selecting runner, started directly", () => {
       },
       encoding: "utf8",
     });
-    expect(unrecorded.status).toBe(125);
+    expectStatus(unrecorded, 125);
     expect(unrecorded.stderr).toMatch(/could not record the start/);
     expect(() => readFileSync(join(folder, "env.json"))).toThrow(/ENOENT/);
     // A missing folder, as for a command that a verbose run printed and that
@@ -197,7 +197,7 @@ describe("the selecting runner, started directly", () => {
       },
       encoding: "utf8",
     });
-    expect(created.status).toBe(0);
+    expectStatus(created, 0);
     expect(readRecords(missing)).toMatchObject({ records: [{ after: [{ end: { status: 0 } }] }] });
   });
 });

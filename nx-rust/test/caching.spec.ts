@@ -14,6 +14,7 @@ import { type Input, toolchainCommand, variablesEnd } from "../src/graph/inputs"
 import { recordedProbe } from "../src/graph/script-input";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -724,7 +725,7 @@ describe("caching", () => {
             expect(graph.projects.rust.metadata.cargo.warnings).toEqual(warnings);
 
             const { status, output } = await workspace.nx(["show", "projects"]);
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             expect(withoutColours(output)).toContain(warnings[0]);
             expect(warnings.find((warning) => warning.includes("depends by path on"))).toContain(
               remedy,
@@ -744,7 +745,7 @@ describe("caching", () => {
         try {
           const { status, output } = await workspace.nx(["g", "@convesoft/nx-rust:init"]);
 
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(withoutColours(output)).toMatch(
             /a member of the Cargo workspace in rust depends by path on "parser" in vendor\/parser\. Nx cannot see its files/,
           );

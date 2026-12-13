@@ -6,6 +6,7 @@ import { warningsDigest, warningsInputName } from "../src/graph/warnings";
 import {
   compareCacheKeys,
   Env,
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -111,7 +112,7 @@ async function fmtCheck(
 ) {
   const calls = taskCalls(workspace).length;
   const { status, output } = await runNx(workspace, ["run", task], env);
-  expect({ status, output }).toEqual({ status: 0, output });
+  expectStatus({ status, output }, 0);
   return { ran: taskCalls(workspace).length > calls, warned: output.includes(warning) };
 }
 
@@ -550,15 +551,8 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
         for (const run of ["runs", "restored"]) {
           const { status, output } = await workspace.nx(["run", "plain:build"], env);
           const plain = withoutColours(output);
-          expect({
-            run,
-            status,
-            shown: ownOutput(plain, "plain:build").includes(ignoredWarning),
-          }).toEqual({
-            run,
-            status: 0,
-            shown: true,
-          });
+          expectStatus({ status, output }, 0, run);
+          expect(ownOutput(plain, "plain:build")).toContain(ignoredWarning);
         }
       } finally {
         await workspace.nx(["daemon", "--stop"], env);
@@ -580,8 +574,8 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
       const build = async (args: string[] = []) => {
         const calls = taskCalls(workspace).length;
         const { status, output } = await runNx(workspace, ["run", "plain:build", ...args]);
+        expectStatus({ status, output }, 0);
         return {
-          status,
           ran: taskCalls(workspace).length > calls,
           lockfile: texts.every((text) => ownOutput(output, "rust:lockfile").includes(text)),
           build: texts.every((text) => ownOutput(output, "plain:build").includes(text)),
@@ -596,14 +590,14 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
         const reset = await runNx(workspace, ["reset"]);
         const afterReset = await build();
 
-        expect(first).toEqual({ status: 0, ran: true, lockfile: true, build: true });
+        expect(first).toEqual({ ran: true, lockfile: true, build: true });
         // The accepted risk that the warning names: the key ignores the file,
         // and Nx stores nothing of a run with --skip-nx-cache.
-        expect(changed).toEqual({ status: 0, ran: false, lockfile: true, build: true });
-        expect(skipped).toEqual({ status: 0, ran: true, lockfile: true, build: true });
-        expect(afterSkipped).toEqual({ status: 0, ran: false, lockfile: true, build: true });
-        expect(reset.status).toBe(0);
-        expect(afterReset).toEqual({ status: 0, ran: true, lockfile: true, build: true });
+        expect(changed).toEqual({ ran: false, lockfile: true, build: true });
+        expect(skipped).toEqual({ ran: true, lockfile: true, build: true });
+        expect(afterSkipped).toEqual({ ran: false, lockfile: true, build: true });
+        expectStatus(reset, 0);
+        expect(afterReset).toEqual({ ran: true, lockfile: true, build: true });
       } finally {
         workspace.remove();
       }
@@ -649,7 +643,8 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
         const shown = await runNx(workspace, ["show", "projects"], env);
         const task = await runNx(workspace, ["run", "api:fmt-check"], env);
 
-        expect({ shown: shown.status, task: task.status }).toEqual({ shown: 0, task: 0 });
+        expectStatus(shown, 0);
+        expectStatus(task, 0);
         // What graph creation and a task of a crate print: the warning and
         // its remedy for [build], nothing for the others, and never the
         // remedy for an ignored file.
@@ -724,7 +719,7 @@ describe("a task's output of the warnings about targetDefaults", () => {
       const daemon: Env = { NX_DAEMON: "true" };
       try {
         const shown = await runNx(workspace, ["show", "projects"]);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         const warning = paragraph(shown.output, entryWarning);
         expect(warning).toContain("api (rust/crates/api/Cargo.toml)");
 
@@ -741,18 +736,12 @@ describe("a task's output of the warnings about targetDefaults", () => {
           daemon,
         );
 
-        expect({ status: task.status, count: occurrences(task.output, warning) }).toEqual({
-          status: 0,
-          count: 1,
-        });
-        expect({ status: inBatch.status, count: occurrences(inBatch.output, warning) }).toEqual({
-          status: 0,
-          count: 1,
-        });
-        expect({ status: other.status, warned: other.output.includes(entryWarning) }).toEqual({
-          status: 0,
-          warned: false,
-        });
+        expectStatus(task, 0);
+        expect(occurrences(task.output, warning)).toBe(1);
+        expectStatus(inBatch, 0);
+        expect(occurrences(inBatch.output, warning)).toBe(1);
+        expectStatus(other, 0);
+        expect(other.output).not.toContain(entryWarning);
         expect(workspace.daemonLog()).toContain(warning);
       } finally {
         await workspace.nx(["daemon", "--stop"], daemon);
@@ -990,13 +979,14 @@ exports.createNodes = [
         );
         const other = await runNx(workspace, ["run", "plain:fmt-check"], daemon);
 
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         for (const part of warning) {
           expect({ part, shown: occurrences(shown.output, part) }).toEqual({ part, shown: 1 });
           expect({ part, task: occurrences(task.output, part) }).toEqual({ part, task: 1 });
           expect({ part, other: occurrences(other.output, part) }).toEqual({ part, other: 0 });
         }
-        expect([task.status, other.status]).toEqual([0, 0]);
+        expectStatus(task, 0);
+        expectStatus(other, 0);
       } finally {
         await workspace.nx(["daemon", "--stop"], daemon);
         workspace.remove();

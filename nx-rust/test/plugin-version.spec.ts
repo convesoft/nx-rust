@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type CargoCall,
   type Env,
+  expectStatus,
   type FileChanges,
   HARNESS_TIMEOUT,
   inFixture,
@@ -61,13 +62,8 @@ function graphCreation(env: Env = {}) {
   /** Graph creation fails; returns the plugin's message. */
   async function failed(...files: FileChanges[]): Promise<string> {
     const { status, output } = await showProjects(...files);
-    expect({
-      status,
-      failedIn: output.includes("threw an error while creating dependencies"),
-    }).toEqual({
-      status: 1,
-      failedIn: true,
-    });
+    expectStatus({ status, output }, 1);
+    expect(output).toContain("threw an error while creating dependencies");
     return output;
   }
 
@@ -267,7 +263,7 @@ exports.createNodes = [
         }),
       });
 
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       expect(output).not.toContain("pluginVersion");
     },
     HARNESS_TIMEOUT,
@@ -285,7 +281,7 @@ describe("a pluginVersion that only the run gives", () => {
           ["run", "core-lib:check", "--pluginVersion=0.0.0", "--skip-nx-cache"],
           pluginWorkers,
         );
-        expect(failedRun.status).toBe(1);
+        expectStatus(failedRun, 1);
         expect(failedRun.output).toContain(
           'core-lib:check: this run gives the option "pluginVersion" the value "0.0.0", but only @convesoft/nx-rust sets that option, to carry its version into the cache key. The value comes from the command line, such as --pluginVersion, or from a task that forwards its options to this one: leave it out. The task does not run, so that Nx stores no result for it.',
         );
@@ -297,7 +293,7 @@ describe("a pluginVersion that only the run gives", () => {
           ["run", "core-lib:check", "--pluginVersion=0.0.0", "--skip-nx-cache", "--batch"],
           pluginWorkers,
         );
-        expect(inBatch.status).toBe(1);
+        expectStatus(inBatch, 1);
         expect(inBatch.output).toContain(
           'core-lib:check: this run gives the option "pluginVersion" the value "0.0.0", but only @convesoft/nx-rust sets that option',
         );
@@ -310,7 +306,7 @@ describe("a pluginVersion that only the run gives", () => {
           ["run", "rust:lockfile", "--pluginVersion=0.0.0"],
           pluginWorkers,
         );
-        expect(lockfileRun.status).toBe(1);
+        expectStatus(lockfileRun, 1);
         expect(lockfileRun.output).toContain(
           'rust:lockfile: this run gives the option "pluginVersion" the value "0.0.0", but only @convesoft/nx-rust sets that option',
         );
@@ -321,7 +317,7 @@ describe("a pluginVersion that only the run gives", () => {
           ["run", "core-lib:check", `--pluginVersion=${pluginVersion}`, "--skip-nx-cache"],
           pluginWorkers,
         );
-        expect(ownValue.status).toBe(0);
+        expectStatus(ownValue, 0);
         expect(taskCalls(workspace)).toEqual<CargoCall[]>([
           { cwd: "rust", args: workspaceArgs("check") },
         ]);
@@ -332,7 +328,7 @@ describe("a pluginVersion that only the run gives", () => {
           ["run", "cli:run", "--skip-nx-cache", "--", "--pluginVersion=0.0.0"],
           pluginWorkers,
         );
-        expect(forwarded.status).toBe(0);
+        expectStatus(forwarded, 0);
         expect(taskCalls(workspace)).toEqual<CargoCall[]>([
           {
             cwd: "rust",

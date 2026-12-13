@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  expectStatus,
   type FileChanges,
   type FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -142,7 +143,7 @@ describe("the check of a build's dependency files after a later cargo call of th
       }
       await inFixture("batch-groups", files, async (workspace) => {
         const { status, output } = await runNx(workspace, buildBoth);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(failedTasks(output)).toEqual(["base:build", "indep:build"]);
         for (const crate of crates) {
           expect(exists(workspace, `gen/${crate}/new.txt`)).toBe(true);
@@ -183,7 +184,7 @@ describe("the check of a build's dependency files after a later cargo call of th
           ).toContain(generated);
         }
         expect(output).not.toContain(failure);
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
       });
     },
     HARNESS_TIMEOUT,
@@ -195,7 +196,7 @@ describe("the check of a build's dependency files after a later cargo call of th
       const files = writesIntoNamedFolder("base");
       await inFixture("batch-groups", files, async (workspace) => {
         const { status, output } = await runNx(workspace, ["run", "base:build", "--batch=false"]);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(output).toContain(`base:build: ${failure}`);
         expect(listedFiles(output, "base")).toEqual(namedFolderFiles("base"));
       });
@@ -224,7 +225,7 @@ describe("the check of a build's dependency files after a later cargo call of th
           ["run", "base:build", "--batch=false", "--skip-nx-cache"],
         ]) {
           const { status, output } = await runNx(workspace, args);
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(listedFiles(output, "base")).toEqual(namedFolderFiles("base"));
         }
       });
@@ -284,7 +285,7 @@ describe.each(["--batch=false", "--batch"])("a scan that predates the build (%s)
       await inFixture("standalone-crate", generatedInput(false), async (workspace) => {
         const { first, second } = await changeInput(workspace, mode);
         for (const result of [first, second]) {
-          expect(result.status).toBe(1);
+          expectStatus(result, 1);
           expect(result.output).toContain("gen/value, in the folder gen");
         }
       });
@@ -297,11 +298,11 @@ describe.each(["--batch=false", "--batch"])("a scan that predates the build (%s)
     async () => {
       await inFixture("standalone-crate", generatedInput(true), async (workspace) => {
         const { first, second, build, binary } = await changeInput(workspace, mode);
-        expect(first.status).toBe(0);
-        expect(second.status).toBe(0);
+        expectStatus(first, 0);
+        expectStatus(second, 0);
         rmSync(binary);
         const hit = await build();
-        expect(hit.status).toBe(0);
+        expectStatus(hit, 0);
         expect(hit.output).toMatch(/xtask:build\s+\[local cache\]/);
         expect(execFileSync(binary, { encoding: "utf8" })).toBe("B");
       });
@@ -327,7 +328,7 @@ it(
     `,
       );
       const result = await runNx(workspace, ["run-many", "-t", "build", "-p", ...crates]);
-      expect(result.status).toBe(0);
+      expectStatus(result, 0);
       const scans = readFileSync(log, "utf8").trim().split("\n");
       expect(scans).toHaveLength(2);
       expect(scans[0]).toBe(scans[1]);
@@ -351,7 +352,7 @@ it.each(["TMPDIR", "a parent of TMPDIR"])(
       chmodSync(shared, 0o777);
       const build = () => runNx(workspace, ["run", "base:build"], { TMPDIR: temp });
       const rejected = await build();
-      expect(rejected.status).toBe(1);
+      expectStatus(rejected, 1);
       expect(rejected.output).toContain("Set TMPDIR to a private directory you own");
       expect(rejected.output).toContain(
         "check the ownership and permissions of its parent directories",
@@ -360,11 +361,11 @@ it.each(["TMPDIR", "a parent of TMPDIR"])(
       chmodSync(shared, 0o700);
       workspace.cargo.clear();
       const retry = await build();
-      expect(retry.status).toBe(0);
+      expectStatus(retry, 0);
       expect(taskCalls(workspace).map((call) => call.args[0])).toContain("build");
       workspace.cargo.clear();
       const repeat = await build();
-      expect(repeat.status).toBe(0);
+      expectStatus(repeat, 0);
       expect(taskCalls(workspace)).toEqual([]);
     });
   },
@@ -386,7 +387,7 @@ it.each([
       for (const mode of ["--batch", "--batch=false"]) {
         workspace.cargo.clear();
         const { status, output } = await runNx(workspace, ["run", "base:build", mode]);
-        expect(status).toBe(1);
+        expectStatus({ status, output }, 1);
         expect(output).toContain(`base:build: the build input check failed (${reason}`);
         expect(taskCalls(workspace).map((call) => call.args[0])).toContain("build");
       }

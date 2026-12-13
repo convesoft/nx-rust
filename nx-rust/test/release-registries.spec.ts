@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   allOf,
   cargoIn,
+  expectStatus,
   type FileChanges,
   git,
   HARNESS_TIMEOUT,
@@ -46,7 +47,7 @@ function entriesNaming(name: string): FileChanges {
 /** Regenerates the lockfile of `rust/` after a change of its members, before the first commit. */
 function relock(copy: PublishCopy): void {
   const { status, output } = cargoIn(copy, "rust", "generate-lockfile");
-  expect({ status, output }).toMatchObject({ status: 0 });
+  expectStatus({ status, output }, 0);
 }
 
 /** Checks that no cargo call that the wrapper logged carried `--registry crates-io`. */
@@ -73,13 +74,13 @@ describe("the registries of nx release publish", () => {
       await withPublishCopy({ registryEnv: { registryDefault: null } }, async (copy) => {
         const env = { CARGO_TERM_COLOR: "always", CARGO_TERM_HYPERLINKS: "true" };
         const dry = await nxRelease(copy, ["publish", "--dry-run"], env);
-        expect(dry.status).toBe(0);
+        expectStatus(dry, 0);
         expect(registryCalls(copy).some(isProbe)).toBe(true);
         expect(dry.output).toContain("Verifying pub-core v0.1.0");
         expect(uploadNames(copy)).toEqual([]);
 
         const published = await copy.workspace.nx(["release", "publish"], { ...copy.env, ...env });
-        expect(published.status).toBe(0);
+        expectStatus(published, 0);
         expect(published.output).toContain("Uploaded\u001b[");
         expect(uploadNames(copy)).toEqual([
           "nx-rust-test:pub-base@0.1.0",
@@ -89,7 +90,7 @@ describe("the registries of nx release publish", () => {
 
         copy.workspace.cargo.clear();
         const again = await nxRelease(copy, ["publish"], env);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(again.output).toContain("pub-base 0.1.0 is in the registry `nx-rust-test` already");
         expect(publishCalls(copy)).toEqual([]);
       });
@@ -104,7 +105,7 @@ describe("the registries of nx release publish", () => {
       await withPublishCopy({ files, registryEnv: { registryDefault: "alpha" } }, async (copy) => {
         const { status, output } = await nxRelease(copy, ["publish"]);
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(registryCalls(copy).filter(isProbe)).toEqual([]);
         expect(new Set(namedRegistries(copy))).toEqual(new Set(["alpha"]));
         expect(uploadNames(copy)).toEqual(["alpha:pub-base@0.1.0", "alpha:pub-core@0.1.0"]);
@@ -143,7 +144,7 @@ describe("the registries of nx release publish", () => {
             "--projects",
             "pub-base,pub-core,pub-private",
           ]);
-          expect(dryRun).toMatchObject({ status: 0 });
+          expectStatus(dryRun, 0);
           expect(
             registryCalls(copy)
               .filter(isProbe)
@@ -164,7 +165,7 @@ describe("the registries of nx release publish", () => {
 
           const { status, output } = await nxRelease(copy, ["publish"]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(registryCalls(copy).filter(isProbe)).toHaveLength(3);
           expect(publishCalls(copy)).toEqual([
             {
@@ -218,7 +219,7 @@ describe("the registries of nx release publish", () => {
         async (copy) => {
           const { status, output } = await nxRelease(copy, ["publish"]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(uploadNames(copy)).toEqual(["beta:pub-plain@0.1.0"]);
           expect(output).toContain(
             "The registry `beta` is not listed in the `package.publish` value in Cargo.toml.",
@@ -266,7 +267,7 @@ describe("the registries of nx release publish", () => {
             TMPDIR: temporary,
           });
 
-          expect({ status, output }).toMatchObject({ status: 0 });
+          expectStatus({ status, output }, 0);
           expect(registryCalls(copy).filter(isProbe)).toHaveLength(1);
           expect(publishCalls(copy)).toEqual([]);
           expect(output).toContain(`${base}: pub-base 0.1.0 is in the registry \`alpha\` already`);
@@ -301,7 +302,7 @@ describe("the registries of nx release publish", () => {
               "pub-base,pub-core",
             ]);
 
-            expect({ status, output }).toMatchObject({ status: 1 });
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               `${core}: pub-core depends on pub-base through the entry in rust/Cargo.toml, which points to crates.io, while pub-base is published to the registry \`alpha\`, which CARGO_REGISTRY_DEFAULT chooses in the environment of ${base}, and @convesoft/nx-rust cannot establish that these are one registry: the entry has no \`registry\` key`,
             );
@@ -369,7 +370,7 @@ describe("the registries of nx release publish", () => {
                 extra,
               );
 
-              expect({ status, output }).toMatchObject({ status: 1 });
+              expectStatus({ status, output }, 1);
               expect(publishCalls(copy)).toEqual([]);
               expect(copy.registry.allUploads()).toEqual([]);
               for (const text of [
@@ -400,7 +401,7 @@ describe("the registries of nx release publish", () => {
             "pub-base,pub-core",
           ]);
 
-          expect({ status, output }).toMatchObject({ status: 0 });
+          expectStatus({ status, output }, 0);
           expect(uploadNames(copy)).toEqual(["alpha:pub-core@0.1.0", "beta:pub-base@0.1.0"]);
           expect(publishCalls(copy).map((call) => call.flags.slice(-1)[0])).toEqual([
             "beta",
@@ -421,7 +422,7 @@ describe("the registries of nx release publish", () => {
             { NX_BATCH_MODE: "false" },
           );
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain("cannot rebuild the environment of that task");
           expect(copy.registry.allUploads()).toEqual([]);
         });
@@ -441,10 +442,10 @@ describe("the registries of nx release publish", () => {
             // a second run publishes it.
             const result = first.status === 0 ? first : await nxRelease(copy, args, extra);
 
-            expect([first.status === 0, first.output.includes("Publish pub-base first")]).toContain(
-              true,
-            );
-            expect(result).toMatchObject({ status: 0 });
+            if (!first.output.includes("Publish pub-base first")) {
+              expectStatus(first, 0);
+            }
+            expectStatus(result, 0);
             expect(uploadNames(copy).sort()).toEqual([
               "alpha:pub-base@0.1.0",
               "alpha:pub-core@0.1.0",
@@ -541,7 +542,7 @@ describe("the registries of nx release publish", () => {
             seedAlpha(copy);
             const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-core"]);
 
-            expect({ status, output }).toMatchObject({ status: 1 });
+            expectStatus({ status, output }, 1);
             expect(copy.registry.allUploads()).toEqual([]);
             expect(output).toContain(refusal);
             expect(output).toContain(
@@ -571,7 +572,7 @@ describe("the registries of nx release publish", () => {
                 "pub-base,pub-core",
               ]);
 
-              expect({ status, output }).toMatchObject({ status: 0 });
+              expectStatus({ status, output }, 0);
               expect(uploadNames(copy)).toEqual(["alpha:pub-core@0.1.0", "beta:pub-base@0.1.0"]);
             },
           );
@@ -590,16 +591,14 @@ describe("the registries of nx release publish", () => {
               registryEnv: noDefault,
             },
             async (copy) => {
-              expect(await nxRelease(copy, ["publish", "--projects", "pub-base"])).toMatchObject({
-                status: 0,
-              });
+              expectStatus(await nxRelease(copy, ["publish", "--projects", "pub-base"]), 0);
               const { status, output } = await nxRelease(copy, [
                 "publish",
                 "--projects",
                 "pub-core",
               ]);
 
-              expect({ status, output }).toMatchObject({ status: 0 });
+              expectStatus({ status, output }, 0);
               expect(uploadNames(copy)).toEqual(["beta:pub-base@0.1.0", "beta:pub-core@0.1.0"]);
             },
           );
@@ -620,7 +619,7 @@ describe("the registries of nx release publish", () => {
             CARGO_REGISTRY_TOKEN: copy.registry.named.alpha.token,
           });
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain("CARGO_REGISTRIES_ALPHA_TOKEN");
           expect(copy.registry.allUploads()).toEqual([]);
         },
@@ -643,7 +642,7 @@ describe("the registries of nx release publish", () => {
             ...args,
           ]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           for (const task of [base, core, tool]) {
             expect(output).toContain(
               `${task}: the option \`registry\` (https://npm.example.com/) was passed to \`nx release publish\`, and nx-rust does not map it to a Cargo registry.`,
@@ -676,7 +675,7 @@ describe("the registries of nx release publish", () => {
       await withPublishCopy({ files: withDefaults(npmEntry) }, async (copy) => {
         const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(output).toContain(
           `${base}: the option \`registry\` (https://npm.example.com/) comes from the workspace's configuration, and nx-rust does not map it to a Cargo registry.`,
         );
@@ -691,7 +690,7 @@ describe("the registries of nx release publish", () => {
         async (copy) => {
           const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
 
-          expect({ status, output }).toMatchObject({ status: 0 });
+          expectStatus({ status, output }, 0);
           expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
         },
       );
@@ -715,7 +714,7 @@ describe("the registries of nx release publish", () => {
 
           const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-core"]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toMatch(
             /pub-core:nx-release-publish: `cargo info pub-(core|base)@0\.1\.0 --registry alpha --locked`, run in the folder rust, showed `beta` in place of the registry `alpha`/,
           );
@@ -745,7 +744,7 @@ describe("the registries of nx release publish", () => {
 
           expect(output).toContain("Updating `alpha` index");
           expect(output).not.toContain("`alias`");
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain("multiple registries are configured with the same index url");
           expect(copy.registry.allUploads()).toEqual([]);
         },
@@ -778,7 +777,7 @@ describe("the registries of nx release publish", () => {
 
         const first = await nxRelease(copy, ["publish"], shared);
 
-        expect(first).toMatchObject({ status: 1 });
+        expectStatus(first, 1);
         // Nothing of the run is uploaded, also not the crates of rust/, whose
         // call would come first.
         expect(uploadNames(copy)).toEqual([]);
@@ -798,7 +797,7 @@ describe("the registries of nx release publish", () => {
           CARGO_REGISTRIES_SHARED_INDEX: copy.registry.spare.indexUrl,
         });
 
-        expect(second).toMatchObject({ status: 0 });
+        expectStatus(second, 0);
         expect(uploadNames(copy)).toEqual([
           "spare:pub-base@0.1.0",
           "spare:pub-core@0.1.0",
@@ -818,16 +817,14 @@ describe("the registries of nx release publish", () => {
     "fails every task offline after a run that filled the cache, because the lookups do not show which registry they asked",
     async () => {
       await withPublishCopy({}, async (copy) => {
-        expect(await nxRelease(copy, ["publish", "--projects", "pub-base"])).toMatchObject({
-          status: 0,
-        });
+        expectStatus(await nxRelease(copy, ["publish", "--projects", "pub-base"]), 0);
         copy.workspace.cargo.clear();
 
         const { status, output } = await nxRelease(copy, ["publish"], {
           CARGO_NET_OFFLINE: "true",
         });
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         for (const [task, crate] of [
           [base, "pub-base"],
           [core, "pub-core"],
@@ -853,7 +850,7 @@ describe("the registries of nx release publish", () => {
       await withPublishCopy({ registryEnv: { registryDefault: "crates-io" } }, async (copy) => {
         const { status, output } = await nxRelease(copy, ["publish"]);
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         for (const task of [base, core, tool]) {
           expect(output).toContain(`${task}: \`cargo info `);
         }

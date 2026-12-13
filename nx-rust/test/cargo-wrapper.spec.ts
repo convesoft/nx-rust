@@ -14,6 +14,7 @@ import { delimiter, join } from "node:path";
 import {
   CargoWrapper,
   cargoProbeProject,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   installProbeExecutor,
@@ -61,7 +62,7 @@ describe("cargo wrapper", () => {
         encoding: "utf8",
       });
 
-      expect(result.status).toBe(101);
+      expectStatus(result, 101);
       expect(result.stderr).toContain("no-such-command");
       expect(cargo.calls()).toHaveLength(1);
     },
@@ -97,7 +98,7 @@ describe("cargo wrapper", () => {
       });
 
       expect(result.stderr).not.toContain("decoy rustc");
-      expect(result.status).toBe(0);
+      expectStatus(result, 0);
     },
     HARNESS_TIMEOUT,
   );
@@ -269,7 +270,7 @@ describe("cargo wrapper with a stand-in for the real cargo", () => {
         encoding: "utf8",
       });
 
-      expect(result.status).not.toBe(0);
+      expectStatus(result, "nonzero");
       expect(cargo.calls()).toEqual([]);
       expect(existsSync(received)).toBe(false);
     },
@@ -362,7 +363,7 @@ describe("cargo wrapper in a fixture workspace", () => {
         "--output-style=static",
       ]);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(output).toContain(join(workspace.root, "node_modules", ".bin", "cargo"));
       expect(workspace.cargoCalls()).toContainEqual({
         cwd: "rust/crates/api",
@@ -382,7 +383,7 @@ describe("cargo wrapper in a fixture workspace", () => {
         "--output-style=static",
       ]);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(output).toMatch(/cargo \d+\.\d+\.\d+/);
       expect(workspace.cargoCalls()).toContainEqual({
         cwd: "rust/crates/api",
@@ -395,7 +396,7 @@ describe("cargo wrapper in a fixture workspace", () => {
   it(
     "logs cargo that a batched executor starts",
     async () => {
-      const { status } = await workspace.nx([
+      const { status, output } = await workspace.nx([
         "run-many",
         "-t",
         "probe-executor",
@@ -404,7 +405,7 @@ describe("cargo wrapper in a fixture workspace", () => {
         "--output-style=static",
       ]);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       const calls = workspace.cargoCalls();
       expect(calls).toContainEqual({ cwd: "rust/crates/api", args: ["-V"] });
       expect(calls).toContainEqual({ cwd: "rust/crates/model", args: ["-V"] });

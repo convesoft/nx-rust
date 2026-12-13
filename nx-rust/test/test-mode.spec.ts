@@ -25,6 +25,7 @@ import {
 import { testModeCommand } from "../src/graph/inputs";
 import {
   addCoverage,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -365,7 +366,7 @@ describeCompiled("the mode command", () => {
       env: testEnvironment(env),
       encoding: "utf8",
     });
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     return run.stdout;
   }
 
@@ -455,7 +456,7 @@ describe("NX_RUST_TEST_MODE in a run", () => {
           ["run", "a:test", "--batch=false", "--skip-nx-cache"],
           env,
         );
-        expect(alone.status).toBe(1);
+        expectStatus(alone, 1);
         expect(alone.output).toContain(message);
         expect(taskCalls(workspace)).toEqual([]);
 
@@ -465,7 +466,7 @@ describe("NX_RUST_TEST_MODE in a run", () => {
           ["run-many", "-t", "test", "-p", "a,b", "--skip-nx-cache"],
           env,
         );
-        expect(batch.status).toBe(1);
+        expectStatus(batch, 1);
         expect(taskOutput(batch.output, "a:test")).toContain(message);
         expect(taskOutput(batch.output, "b:test")).toContain(
           'b:test: NX_RUST_TEST_MODE is "sometimes"',
@@ -487,7 +488,7 @@ describe("NX_RUST_TEST_MODE in a run", () => {
           testEnvironment({ NX_RUST_TEST_MODE: "sometimes" }),
         );
         const run = await runNx(workspace, ["run", "a:test", "--batch=false"], env);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).not.toMatch(/test mode|NX_RUST_TEST_MODE/);
         expect(taskCalls(workspace).length).toBeGreaterThan(0);
       } finally {
@@ -535,7 +536,7 @@ describeWithNextest("test modes through Nx", () => {
         const run = async (mode?: string) => {
           workspace.cargo.clear();
           const result = await runNx(workspace, ["run", "a:test"], env(mode));
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           return { ran: taskCalls(workspace).length > 0, output: result.output };
         };
 
@@ -572,7 +573,7 @@ describeWithNextest("test modes through Nx", () => {
         expect(full.output).toContain("but there is no coverage baseline");
         workspace.cargo.clear();
         const fresh = await runNx(workspace, ["run", "a:test", "--skip-nx-cache"], env("full"));
-        expect(fresh.status).toBe(0);
+        expectStatus(fresh, 0);
         expect(fresh.output).toContain(
           'a:test: runs the full suite in test mode full, because NX_RUST_TEST_MODE is "full".',
         );
@@ -584,7 +585,7 @@ describeWithNextest("test modes through Nx", () => {
           ["run", "a:test", "--affectedTests=false"],
           env("affected"),
         );
-        expect(optedOut.status).toBe(0);
+        expectStatus(optedOut, 0);
         expect(taskCalls(workspace).length).toBeGreaterThan(0);
         expect(optedOut.output).toContain(
           `a:test: runs the full suite, because its option affectedTests is false; the test mode is affected:${shaA}.`,

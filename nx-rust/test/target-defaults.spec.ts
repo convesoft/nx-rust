@@ -11,6 +11,7 @@ import {
 import {
   changedFiles,
   type Env,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -160,7 +161,7 @@ async function failed(defaults: object, files: FileChanges = {}, env: Env = {}):
     files,
   );
   workspace.remove();
-  expect(status).not.toBe(0);
+  expectStatus({ status, output }, "nonzero");
   expect(output).toContain("threw an error while creating dependencies");
   return output;
 }
@@ -342,7 +343,7 @@ describe("a target default that fails graph creation", () => {
       try {
         const { status, output } = await workspace.nx(["show", "projects"]);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         const shown = withoutColours(output);
         // Every test of the workspace waits for the builds of the crates with
         // a binary and a test or bench that cargo test builds
@@ -387,7 +388,7 @@ describe("a target default that fails graph creation", () => {
       try {
         const { status, output } = await workspace.nx(["show", "projects"]);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(withoutColours(output)).toContain(
           'The targetDefaults entry "@convesoft/nx-rust:run" in nx.json changes targets that nx-rust infers:',
         );
@@ -453,7 +454,7 @@ describe("a target default that fails graph creation", () => {
       try {
         const { status, output } = await replaced.nx(["show", "projects"]);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(
           missingFromReport(
             withoutColours(output),
@@ -675,7 +676,7 @@ describe("a target default that writes out the dependency on the lockfile task",
       try {
         const { status, output } = await workspace.nx(["show", "projects"], env);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         const shown = withoutColours(output);
         expect(
           missingFromReport(
@@ -842,7 +843,7 @@ describe("a declared reference to a project that a file renames", () => {
       try {
         const { status, output } = await workspace.nx(["show", "projects"], env);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         const shown = withoutColours(output);
         expect(shown).toContain(
           'The targetDefaults entry "build" in nx.json (its element 0) changes',
@@ -890,7 +891,7 @@ describe("a declared reference to a project that a file renames", () => {
       );
       workspace.remove();
 
-      expect(status).not.toBe(0);
+      expectStatus({ status, output }, "nonzero");
       expect(output).toContain(
         `"check" of api (${crates.api}) lacks entries of its "dependsOn" that nx-rust declares: {"projects":["web"],"target":"build"}.`,
       );
@@ -1135,7 +1136,7 @@ describe("combinations", () => {
       });
       workspace.remove();
 
-      expect(status).not.toBe(0);
+      expectStatus({ status, output }, "nonzero");
       expect(
         missingFromReport(
           output,
@@ -1317,7 +1318,7 @@ describe("a change that the plugin cannot attribute", () => {
       );
       workspace.remove();
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(output).toContain(unattributedFmt);
       expect(output).not.toContain("The targetDefaults entry");
     },
@@ -1479,14 +1480,14 @@ describe("an entry that the check cannot prove does not apply", () => {
         ),
       );
       try {
-        expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus({ status, output }, 0);
         expect(output).toContain(
           'The target "check" of the Rust project api (rust/crates/api/Cargo.toml) differs from what nx-rust infers in "cache", and nx-rust cannot tell which configuration changed it',
         );
         for (const run of [1, 2]) {
           const result = await workspace.nx(["run", "api:check", "--output-style=static"], env);
 
-          expect({ run, status: result.status }).toEqual({ run, status: 1 });
+          expectStatus(result, 1, JSON.stringify({ run }));
           expect(withoutColours(result.output)).toContain(
             'api:check: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves `check` uncached in this project, because [package.metadata.nx.targets.check] in rust/crates/api/Cargo.toml sets cache = false.',
           );
@@ -1595,7 +1596,7 @@ exports.createNodes = [
       );
       workspace.remove();
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(
         missingFromReport(output, 'It adds "^check" to the dependsOn of "check"', allCrates),
       ).toEqual([]);
@@ -1660,7 +1661,7 @@ describe("an extra target that a targets table in Cargo metadata defines", () =>
       );
       workspace.remove();
 
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       expect(output).not.toContain("nx-rust");
     },
     HARNESS_TIMEOUT,
@@ -1716,7 +1717,7 @@ describe("another layer that takes away what the plugin declares", () => {
         const shown = await workspace.nx(["show", "projects"], env);
         const output = withoutColours(shown.output);
 
-        expect(shown.status).not.toBe(0);
+        expectStatus(shown, "nonzero");
         expect(output).toContain(
           "Another plugin takes away or narrows what nx-rust declares for targets that it infers, and neither a targetDefaults entry in nx.json nor the projects' own project.json or package.json does it:",
         );
@@ -1732,7 +1733,7 @@ describe("another layer that takes away what the plugin declares", () => {
 
         // What made the stale hit possible no longer runs at all.
         const run = await workspace.nx(["run", "api:check", "--output-style=static"], env);
-        expect(run.status).not.toBe(0);
+        expectStatus(run, "nonzero");
         expect(withoutColours(run.output)).toContain(lostInputs);
         expect(taskCalls(workspace)).toEqual([]);
       } finally {
@@ -1759,7 +1760,7 @@ describe("another layer that takes away what the plugin declares", () => {
       const { status, output, workspace } = await showProjects(checkPlugin(configuration));
       workspace.remove();
 
-      expect(status).not.toBe(0);
+      expectStatus({ status, output }, "nonzero");
       expect(output).toContain(line);
     },
     HARNESS_TIMEOUT,
@@ -1786,7 +1787,7 @@ exports.createNodes = [
       try {
         const { status, output } = await workspace.nx(["show", "projects"]);
 
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(withoutColours(output)).toContain(
           '"build" of app (rust/crates/app/Cargo.toml) lacks entries of its "outputs" that nx-rust declares: "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}/app',
         );
@@ -1842,7 +1843,7 @@ exports.createNodes = [
       const { status, output, workspace } = await showProjectsWith(env, ...files);
       workspace.remove();
 
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       expect(output).not.toContain("nx-rust");
     },
     HARNESS_TIMEOUT,
@@ -2016,7 +2017,7 @@ exports.createNodes = [
         const shown = await workspace.nx(["show", "projects"], env);
         const output = withoutColours(shown.output);
 
-        expect(shown.status).not.toBe(0);
+        expectStatus(shown, "nonzero");
         expect(output).toContain(line);
         expect(output).toContain(
           "Another plugin takes away or narrows what nx-rust declares for targets that it infers",
@@ -2028,7 +2029,7 @@ exports.createNodes = [
 
         // What made the stale hit possible no longer runs at all.
         const run = await workspace.nx(["run", "api:check", "--output-style=static"], env);
-        expect(run.status).not.toBe(0);
+        expectStatus(run, "nonzero");
         expect(withoutColours(run.output)).toContain(line);
         expect(taskCalls(workspace)).toEqual([]);
       } finally {
@@ -2070,7 +2071,7 @@ exports.createNodes = [
       const { status, output, workspace } = await showProjectsWith(env, ...files);
       workspace.remove();
 
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       expect(output).not.toContain("nx-rust");
     },
     HARNESS_TIMEOUT,
@@ -2097,7 +2098,7 @@ exports.createNodes = [
       const { status, output, workspace } = await showProjectsWith(env, apiPlugin(node));
       workspace.remove();
 
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       expect(output).not.toContain("nx-rust");
     },
     HARNESS_TIMEOUT,
@@ -2280,7 +2281,7 @@ describe("init", () => {
     async (_case, defaults) => {
       const { status, output, changed, nxJson } = await init(defaults);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(changed).toEqual(["nx.json"]);
       // The name-keyed entries stay as they were, ahead of the added ones.
       expect(nxJson).toEqual({ targetDefaults: { ...defaults, ...added }, plugins: [pluginName] });
@@ -2311,7 +2312,7 @@ describe("init", () => {
       };
       const { status, output, nxJson } = await init(defaults);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(nxJson).toEqual({ targetDefaults: { ...defaults, ...added }, plugins: [pluginName] });
       expect(output).toContain(addedLine(addedNames));
       expect(output).not.toContain("changes targets that nx-rust infers");
@@ -2327,7 +2328,7 @@ describe("init", () => {
         build: { cache: true },
       });
 
-      expect(status).toBe(1);
+      expectStatus({ status, output }, 1);
       expect(output).toContain(
         "nx-rust was not added to nx.json: Nx could not create the project graph with it.",
       );
@@ -2360,7 +2361,7 @@ describe("init", () => {
       };
       const { status, output, changed, nxJson } = await init(defaults);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(changed).toEqual(["nx.json"]);
       expect(nxJson).toEqual({
         targetDefaults: {
@@ -2401,7 +2402,7 @@ describe("init", () => {
       };
       const { status, output, nxJson } = await init(defaults);
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(nxJson).toEqual({ targetDefaults: defaults, plugins: [pluginName] });
       expect(Object.keys(nxJson.targetDefaults as object)).toEqual(Object.keys(defaults));
       expect(output).not.toContain(addedAny);
@@ -2428,9 +2429,9 @@ describe("init", () => {
         `Add an empty entry keyed by the executor of these targets, "${cargoOutputsExecutor}": {}.`,
       );
 
-      const { status, nxJson } = await init(before);
-      expect(status).toBe(0);
-      expect(nxJson).toEqual({
+      const result = await init(before);
+      expectStatus(result, 0);
+      expect(result.nxJson).toEqual({
         targetDefaults: { ...before, [cargoOutputsExecutor]: {}, [releasePublishExecutor]: {} },
         plugins: [pluginName],
       });
@@ -2446,7 +2447,7 @@ describe("init", () => {
         { "rust/crates/api/Cargo.toml": "[package\n" },
       );
 
-      expect(status).toBe(1);
+      expectStatus({ status, output }, 1);
       expect(output).toContain(
         "nx-rust was not added to nx.json: Nx could not create the project graph with it.",
       );
@@ -2637,7 +2638,7 @@ describe("an Nx without the parts that the check runs", () => {
 
       const { status, output } = await workspace.nx(["show", "projects"]);
 
-      expect(status).not.toBe(0);
+      expectStatus({ status, output }, "nonzero");
       expect(withoutColours(output)).toContain(
         `nx-rust cannot check what the targetDefaults in nx.json do to Rust targets with the installed Nx ${nxVersion}: createTargetDefaultsResults from nx/src/devkit-internals is not a function.`,
       );
@@ -2664,7 +2665,8 @@ describe("an Nx without the parts that the check runs", () => {
         source.replace(/^Object\.defineProperty\(exports, "createTargetDefaultsResults".*\n/m, ""),
       );
 
-      expect((await workspace.nx(["show", "projects"])).status).toBe(0);
+      const { status, output } = await workspace.nx(["show", "projects"]);
+      expect({ status, output: status === 0 ? "" : output }).toEqual({ status: 0, output: "" });
     } finally {
       workspace.remove();
     }

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import {
   CompilerLinks,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -106,14 +107,8 @@ describe("a run with the plugin's executor", () => {
             "core-lib",
           ]);
           const doc = await nx(workspace, ["run", "rust:doc"]);
-          expect({ status: crates.status, output: crates.output }).toEqual({
-            status: 0,
-            output: expect.any(String),
-          });
-          expect({ status: doc.status, output: doc.output }).toEqual({
-            status: 0,
-            output: expect.any(String),
-          });
+          expectStatus(crates, 0);
+          expectStatus(doc, 0);
           return `${crates.output}\n${doc.output}`;
         };
 
@@ -175,8 +170,8 @@ describe("a run with the plugin's executor", () => {
         const first = await nx(workspace, ["run", "cli:build"]);
         const second = await nx(workspace, ["run", "cli:build"]);
 
-        expect(first.status).toBe(0);
-        expect(second.status).toBe(0);
+        expectStatus(first, 0);
+        expectStatus(second, 0);
         expect(second.output).toMatch(new RegExp(hit));
         expect(second.output).not.toContain('sets "cache": true');
         expect(taskCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
@@ -199,7 +194,7 @@ describe("a run with the plugin's executor", () => {
         // Positive control: with the toolchain installed, the second run is restored.
         await nx(workspace, ["run", "cli:check"], env);
         const restored = await nx(workspace, ["run", "cli:check"], env);
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(restored.output).toMatch(new RegExp(hit));
 
         // A toolchain that rustup cannot have; the harness sets RUSTUP_AUTO_INSTALL=0.
@@ -211,8 +206,8 @@ describe("a run with the plugin's executor", () => {
         const first = await nx(workspace, ["run", "cli:check"], env);
         const second = await nx(workspace, ["run", "cli:check"], env);
 
-        expect(first.status).toBe(1);
-        expect(second.status).toBe(1);
+        expectStatus(first, 1);
+        expectStatus(second, 1);
         expect(second.output).not.toMatch(new RegExp(hit));
         // Each run's first cargo call, which asks for the crate's package ID
         // specification before its command, meets the
@@ -234,7 +229,7 @@ describe("a run with the plugin's executor", () => {
 
         // In a batch, the group's report of the members fails the task alike.
         const batched = await nx(workspace, ["run", "cli:check", "--batch"], env);
-        expect(batched.status).toBe(1);
+        expectStatus(batched, 1);
         expect(batched.output).toContain(
           "cli:check: `cargo metadata` could not list the members of the Cargo workspace for this task",
         );
@@ -270,7 +265,7 @@ describe("a run with the plugin's executor", () => {
       });
       try {
         const result = await nx(workspace, ["run", task], env(workspace.root));
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         // The task's own output starts after its header; graph creation prints before it.
         const ownOutput = taskOutput(result.output, task);
         expect(ownOutput).toContain(warning);
@@ -282,7 +277,7 @@ describe("a run with the plugin's executor", () => {
             task === "scaffold:fmt-check" ? '[build]\ntarget-dir = "target"\n' : "# none\n",
         });
         const init = await nx(workspace, ["g", "@convesoft/nx-rust:init"], env(workspace.root));
-        expect(init.status).toBe(0);
+        expectStatus(init, 0);
         expect(init.output).toContain(warning);
       } finally {
         workspace.remove();
@@ -302,7 +297,7 @@ describe("a run with the plugin's executor", () => {
         const env = { CARGO_TARGET_DIR: join(workspace.root, "..", "target-outside") };
         const result = await nx(workspace, ["run", "cli:build"], env);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           'The targetDefaults entry "build" in nx.json changes targets that nx-rust infers:',
         );
@@ -313,7 +308,7 @@ describe("a run with the plugin's executor", () => {
         expect(result.output).toContain('"@convesoft/nx-rust:cargo-outputs": {}');
         expect(taskCalls(workspace)).toEqual([]);
         // Where the plugin caches build, the same entry fails nothing.
-        expect((await nx(workspace, ["run", "cli:build"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
       } finally {
         workspace.remove();
       }
@@ -331,7 +326,7 @@ describe("a run with the plugin's executor", () => {
         const env = { CARGO_TARGET_DIR: join(workspace.root, "..", "target-outside") };
         const result = await nx(workspace, ["run", "cli:build"], env);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           'cli:build: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves `build` uncached in this project, because its workspace\'s artifact directory lies outside the repository',
         );
@@ -340,7 +335,7 @@ describe("a run with the plugin's executor", () => {
         );
         expect(taskCalls(workspace)).toEqual([]);
         // Where the plugin caches build, the same file fails nothing.
-        expect((await nx(workspace, ["run", "cli:build"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
       } finally {
         workspace.remove();
       }
@@ -382,7 +377,7 @@ describe("a run with the plugin's executor", () => {
         ] as [string, string[]][]) {
           const failed = await nx(workspace, ["run", task, ...flags]);
           const target = task.split(":")[1];
-          expect(failed.status).toBe(1);
+          expectStatus(failed, 1);
           expect(failed.output).toContain(
             `${task}: cargo builds this run of the cached ${target} for the triple ${hostTriple()}, as CARGO_BUILD_TARGET picks, but its outputs name the artifact directory itself, for no triple, as Cargo's configuration and the environment picked them when Nx created the graph.`,
           );
@@ -392,10 +387,10 @@ describe("a run with the plugin's executor", () => {
         }
         expect(taskCalls(workspace)).toEqual([]);
         // Other targets run as before.
-        expect((await nx(workspace, ["run", "cli:check"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:check"]), 0);
 
         const option = ["run", "cli:build", `--targetTriple=${hostTriple()}`];
-        expect((await nx(workspace, option)).status).toBe(0);
+        expectStatus(await nx(workspace, option), 0);
         const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
         const built = contents(artifact);
         rmSync(artifact);
@@ -419,7 +414,7 @@ describe("a run with the plugin's executor", () => {
         for (const flags of [[], ["--batch"]]) {
           const failed = await nx(workspace, ["run", "cli:build", ...flags]);
 
-          expect(failed.status).toBe(1);
+          expectStatus(failed, 1);
           expect(failed.output).toContain(
             'cli:build: CARGO_BUILD_TARGET picks the target triple "host-tuple", whose folder @convesoft/nx-rust cannot name',
           );
@@ -454,14 +449,14 @@ describe("a run with the plugin's executor", () => {
             `--profile=${profile}`,
             ...(batch === "" ? [] : [batch]),
           ]);
-          expect({ task, profile, status: result.status }).toEqual({ task, profile, status: 1 });
+          expectStatus(result, 1, JSON.stringify({ task, profile }));
           expect(result.output).toContain(
             `${task}: the profile ${profile} puts cargo's artifacts in the folder of another profile`,
           );
           expect(result.output).toContain(instead);
         }
         expect(taskCalls(workspace)).toEqual([]);
-        expect((await nx(workspace, ["run", "cli:build", "--profile=release"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build", "--profile=release"]), 0);
       } finally {
         workspace.remove();
       }
@@ -531,13 +526,13 @@ describe("a run with the plugin's executor", () => {
         "rust/crates/cli/Cargo.toml": (manifest) => `${manifest}${table(hostTriple())}`,
       });
       try {
-        expect((await nx(workspace, ["run", "cli:build"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
         const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
         const built = contents(artifact);
         rmSync(artifact);
         const second = await nx(workspace, ["run", "cli:build"]);
 
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         expect(second.output).toMatch(new RegExp(hit));
         expect(contents(artifact)).toEqual(built);
         expect(taskCalls(workspace)).toHaveLength(1);
@@ -555,9 +550,9 @@ describe("a run with the plugin's executor", () => {
         "rust/.cargo/config.toml": '[build]\ntarget = "host-tuple"\n',
       });
       try {
-        expect((await nx(workspace, ["run", "cli:build"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
         const second = await nx(workspace, ["run", "cli:build"]);
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         expect(second.output).not.toMatch(new RegExp(hit));
         expect(second.output).toContain(
           'build.target in rust/.cargo/config.toml picks the target triple "host-tuple"',
@@ -574,7 +569,7 @@ describe("a run with the plugin's executor", () => {
           JSON.stringify({ targets: { build: { cache: true } } }),
         );
         const cached = await nx(workspace, ["run", "cli:build"]);
-        expect(cached.status).toBe(1);
+        expectStatus(cached, 1);
         expect(cached.output).toContain(
           'leaves `build` uncached in this project, because build.target in rust/.cargo/config.toml picks the target triple "host-tuple"',
         );
@@ -600,13 +595,13 @@ describe("a run with the plugin's executor", () => {
         }),
       });
       try {
-        expect((await nx(workspace, ["run", "cli:build"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
         const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
         const built = contents(artifact);
         rmSync(artifact);
         const restored = await nx(workspace, ["run", "cli:build"]);
 
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(restored.output).toMatch(new RegExp(hit));
         expect(contents(artifact)).toEqual(built);
 
@@ -618,7 +613,7 @@ describe("a run with the plugin's executor", () => {
             ...flags,
           ]);
 
-          expect(cleared.status).toBe(1);
+          expectStatus(cleared, 1);
           expect(cleared.output).toContain(
             `cli:build: build.target in rust/.cargo/config.toml picks the target triple "host-tuple", whose folder @convesoft/nx-rust cannot name: cargo replaces it with the host's triple, and this run of the cached build names no triple in the targetTriple option.`,
           );
@@ -671,10 +666,7 @@ describe("a run with the plugin's executor", () => {
           ["run-many", "-t", "build", "doc", "-p", "cli", "rust"],
           env,
         );
-        expect({ status: first.status, output: first.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(first, 0);
         expect(existsSync(join(workspace.root, "rust/target", hostTriple(), "debug/cli"))).toBe(
           true,
         );
@@ -688,7 +680,7 @@ describe("a run with the plugin's executor", () => {
 
         for (const task of ["cli:build", "rust:doc"]) {
           const stale = await nx(workspace, ["run", task], env);
-          expect({ task, status: stale.status }).toEqual({ task, status: 1 });
+          expectStatus(stale, 1, task);
           expect(stale.output).not.toMatch(new RegExp(hit));
           expect(stale.output).toContain(
             `${task}: Cargo's configuration has changed since Nx created the project graph:`,
@@ -730,16 +722,13 @@ describe("a run with the plugin's executor", () => {
         symlinkSync("../deep/child", join(workspace.root, "tools", "link"));
         const binary = join(workspace.root, "deep", "target", "debug", "tools");
         const built = await nx(workspace, ["run", "tools:build"]);
-        expect({ status: built.status, output: built.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(built, 0);
         expect(existsSync(binary)).toBe(true);
         rmSync(binary);
 
         const restored = await nx(workspace, ["run", "tools:build"]);
 
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(restored.output).toMatch(new RegExp(`nx run tools:build\\s+${hit}`));
         expect(existsSync(binary)).toBe(true);
         expect(existsSync(join(workspace.root, "tools", "target"))).toBe(false);
@@ -795,10 +784,7 @@ async function expectRestored(
 ): Promise<void> {
   const tasks = ["run-many", "-t", "build", "doc", "-p", "cli", "rust"];
   const first = await nx(workspace, tasks, env);
-  expect({ status: first.status, output: first.output }).toEqual({
-    status: 0,
-    output: expect.any(String),
-  });
+  expectStatus(first, 0);
   const paths = triples.flatMap((triple) => [
     join(workspace.root, "rust/target", triple, "debug/cli"),
     join(workspace.root, "rust/target", triple, "doc"),
@@ -811,7 +797,7 @@ async function expectRestored(
   const calls = taskCalls(workspace).length;
   const second = await nx(workspace, tasks, env);
 
-  expect(second.status).toBe(0);
+  expectStatus(second, 0);
   for (const task of ["cli:build", "rust:doc"]) {
     expect(second.output).toMatch(new RegExp(`nx run ${task}\\s+${hit}`));
   }
@@ -875,20 +861,15 @@ if (!pinnedToolchainBesideDefault()) {
       expected: () => string,
     ): Promise<void> {
       const first = await nx(workspace, ["run", "tools:build"], env);
-      expect({ status: first.status, output: first.output }).toEqual({
-        status: 0,
-        output: expect.any(String),
-      });
+      expectStatus(first, 0);
       expect(builtBy(workspace)).toBe(old);
       change();
       rmSync(binary(workspace));
 
       const second = await nx(workspace, ["run", "tools:build"], env);
 
-      expect({ status: second.status, output: second.output }).toEqual({
-        status: 0,
-        output: expect.not.stringMatching(new RegExp(`nx run tools:build\\s+${hit}`)),
-      });
+      expectStatus(second, 0);
+      expect(second.output).not.toMatch(new RegExp(`nx run tools:build\\s+${hit}`));
       expect(builtBy(workspace)).toBe(expected());
     }
 

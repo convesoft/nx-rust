@@ -20,6 +20,7 @@ import {
 } from "../src/executors/task";
 import { cargoExecutor } from "../src/graph/targets";
 import {
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -588,7 +589,7 @@ describe("test under workspace-build through Nx", () => {
         }
         workspace.cargo.clear();
         const again = await runNx(workspace, ["run-many", "-t", "test", "-p", "a", "b"], env);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(taskCalls(workspace)).toEqual([]);
       } finally {
         workspace.remove();
@@ -730,7 +731,7 @@ describe("groups of one crate under workspace-build", () => {
           );
           workspace.cargo.clear();
           const onHost = await runNx(workspace, ["run-many", "-t", "check", "-p", "a", "b"]);
-          expect(onHost.status).toBe(0);
+          expectStatus(onHost, 0);
           expect(taskCalls(workspace).map((call) => call.args)).toEqual([workspaceArgs("check")]);
         } finally {
           workspace.remove();
@@ -950,7 +951,7 @@ describe("the files that a batch stores", () => {
     for (const name of ["pa", "pb"]) {
       rmSync(join(workspace.root, "rust", "target", "debug", name));
       const again = await runNx(workspace, ["run", `${name}:build`]);
-      expect({ name, status: again.status }).toEqual({ name, status: 0 });
+      expectStatus(again, 0, name);
       restored[name] = prints(workspace, name);
     }
     return restored;
@@ -1003,7 +1004,7 @@ describe("the files that a batch stores", () => {
           "pb",
           "--skip-nx-cache",
         ]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         // One batch, as Nx reports it, with each group's own status line, one
         // staged whole-workspace build each.
         expect(

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type CargoCall,
   type Env,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -111,7 +112,7 @@ describe("the binary of a run task", () => {
             workspace.cargo.clear();
             const result = await runNx(workspace, args, env);
 
-            expect({ args, status: result.status }).toEqual({ args, status: 0 });
+            expectStatus(result, 0, args.join(" "));
             expect({ args, calls: taskCalls(workspace) }).toEqual({ args, calls: [call] });
             expect({ args, words: received(result.output, binary) }).toEqual({ args, words });
             expect({ args, lines: linesWith(result.output, "ignoring") }).toEqual({
@@ -124,7 +125,7 @@ describe("the binary of a run task", () => {
           // options as that option.
           workspace.cargo.clear();
           const profile = await runNx(workspace, ["run", "cli:run", "--", "--profile"], env);
-          expect(profile.status).toBe(1);
+          expectStatus(profile, 1);
           expect(profile.output).toContain("Property 'profile' does not match the schema");
           expect(taskCalls(workspace)).toEqual([]);
           expect(workspace.daemonLog() !== "").toBe(env.NX_DAEMON === "true");
@@ -171,7 +172,7 @@ describe("the binary of a run task", () => {
           try {
             const result = await runNx(workspace, ["run", "cli:run", "--", "--port", "3000"], env);
 
-            expect(result.status).toBe(0);
+            expectStatus(result, 0);
             expect(sortedCalls(taskCalls(workspace))).toEqual([
               run(workspace, "cli", "--", "--port", "3000"),
               run(workspace, "server"),
@@ -194,7 +195,7 @@ describe("the binary of a run task", () => {
       inFixture("crate-shapes", binaries, async (workspace) => {
         const result = await runNx(workspace, ["run", "cli:run", "--coverage"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(received(result.output, "cli")).toEqual([]);
         expect(linesWith(result.output, "ignoring")).toEqual([
           "cli:run: ignoring option `coverage`, passed on the command line. Remove it or check its spelling, or pass it to the binary after `--` or with `--args`.",
@@ -203,7 +204,7 @@ describe("the binary of a run task", () => {
         // Words without --, which Nx hands the task as positional arguments.
         const words = await runNx(workspace, ["run", "cli:run", "serve"]);
 
-        expect(words.status).toBe(0);
+        expectStatus(words, 0);
         expect(received(words.output, "cli")).toEqual([]);
         expect(linesWith(words.output, "ignoring")).toEqual([
           'cli:run: ignoring the positional arguments ["serve"] (option `_`), passed on the command line. Remove them, or pass them to the binary after `--` or with `--args`.',
@@ -233,7 +234,7 @@ describe("the binary of a run task", () => {
           workspace.cargo.clear();
           const result = await runNx(workspace, ["run", ...args]);
 
-          expect({ args, status: result.status }).toEqual({ args, status: 0 });
+          expectStatus(result, 0, args.join(" "));
           expect({ args, words: received(result.output, "cli") }).toEqual({ args, words });
           expect({ args, calls: taskCalls(workspace) }).toEqual({
             args,
@@ -258,7 +259,7 @@ describe("the binary of a run task", () => {
         async (workspace) => {
           const result = await runNx(workspace, ["run", "cli:run", "--", "--verbose"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(received(result.output, "cli")).toEqual(["--name", "a b", "--verbose"]);
           expect(taskCalls(workspace)).toEqual([
             run(workspace, "cli", "--", "--name", "a b", "--verbose"),
@@ -277,7 +278,7 @@ describe("the binary of a run task", () => {
       inFixture("crate-shapes", binaries, async (workspace) => {
         const result = await runNx(workspace, ["run", "cli:run", option]);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           `cli:run: the value of the \`args\` option, ${JSON.stringify(option.slice("--args=".length))}, ${problem}`,
         );
@@ -292,7 +293,7 @@ describe("the binary of a run task", () => {
       inFixture("crate-shapes", binaries, async (workspace) => {
         const result = await runNx(workspace, ["run", "cli:run", "--args=3000"]);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain("Property 'args' does not match the schema");
         expect(taskCalls(workspace)).toEqual([]);
       }),
@@ -343,7 +344,7 @@ args = "--name 'a b'"
           );
 
           const ran = await runNx(workspace, ["run", "cli:run", "--", "--verbose"]);
-          expect(ran.status).toBe(0);
+          expectStatus(ran, 0);
           expect(received(ran.output, "cli")).toEqual(["--name", "a b", "--verbose"]);
           expect(sortedCalls(taskCalls(workspace))).toEqual([
             run(workspace, "cli", "--", "--name", "a b", "--verbose"),
@@ -355,7 +356,7 @@ args = "--name 'a b'"
           // where it came from.
           workspace.cargo.clear();
           const built = await runNx(workspace, ["run", "cli:build"]);
-          expect(built.status).toBe(0);
+          expectStatus(built, 0);
           expect(taskCalls(workspace)).toEqual([{ cwd: "rust", args: workspaceArgs("build") }]);
           expect(linesWith(built.output, "ignoring")).toEqual([
             'cli:build: ignoring option `allTargets`, which this target does not take. It comes from the workspace\'s configuration: run `nx show target cli:build --json` and look under `sourceMap` for the file and entry. If it is a `targetDefaults` entry in nx.json, add a `filter` to it or add an empty entry keyed by "@convesoft/nx-rust:cargo-outputs".',
