@@ -172,13 +172,15 @@ export async function cacheContext(
   for (const workspace of discovery.workspaces) {
     const unseen = new Set<string>();
     for (const file of ignored.get(workspace) ?? []) {
-      unseen.add(dirname(file));
+      const folder = dirname(file);
+      unseen.add(folder);
       const message = [
         `nx-rust: Nx cannot see the member manifest ${file} of ${describeWorkspace(workspace)}.`,
         "Changes to the features it requests can leave stale results for any member or the workspace's doc target.",
+        "Edits to its source files can also leave stale results for crates that depend on it and for workspace docs.",
         workspace.members.length === 0
-          ? `Stop ignoring ${file}, or add a runtime input to the workspace's doc target in ${workspace.rootManifest} that changes with the manifest.`
-          : `Stop ignoring ${file}, or add a command whose output changes with the member's files to runtimeInputs in [workspace.metadata.nx] of ${workspace.rootManifest}.`,
+          ? `Stop ignoring ${folder}, or add a runtime input to the workspace's doc target in ${workspace.rootManifest} that changes with the member's files.`
+          : `Stop ignoring ${folder}, or add a command whose output changes with the member's files to runtimeInputs in [workspace.metadata.nx] of ${workspace.rootManifest}.`,
       ].join(" ");
       for (const manifest of workspaceManifests(workspace)) {
         warn(manifest, message);

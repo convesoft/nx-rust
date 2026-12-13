@@ -42,10 +42,20 @@ dependencies alone do not affect `fmt-check`.
 Excluding a member in the plugin entry keeps its manifest visible to Nx.
 If you ignore the manifest in `.gitignore` or `.nxignore`, changing a feature
 it requests can leave Nx restoring an old sibling executable, even when Nx
-sees the dependency. Remove the ignore rule or declare a workspace command
-that covers the manifest, such as `runtimeInputs = ["cksum rust/crates/lib/Cargo.toml"]`
-in `[workspace.metadata.nx]`. The warning remains because nx-rust cannot tell
-which files a command reads.
+sees the dependency. If another crate depends on the ignored member, edits
+to the member's source files can also leave that crate's results stale.
+
+Remove the ignore rule for the whole member folder or declare a workspace
+command that covers the manifest and every source input. For a member with
+only `Cargo.toml` and `src/lib.rs`, use the following command.
+
+```toml
+[workspace.metadata.nx]
+runtimeInputs = ["cksum rust/crates/lib/Cargo.toml rust/crates/lib/src/lib.rs"]
+```
+
+Hashing only `Cargo.toml` covers feature edits but misses source edits.
+The warning remains because nx-rust cannot tell which files a command reads.
 
 If only ignored or excluded members reach a path dependency, Cargo can
 build it even when its own workspace lists a missing member. Without its

@@ -341,16 +341,19 @@ it(
 );
 
 // @mara verifies REQ-DIAGNOSTICS
-it(
-  "groups the warning even when a project depends directly on the ignored member",
-  () =>
-    inFixture("vendored-crate", { ".nxignore": memberManifest + "\n" }, async (fixture) => {
+it.each([memberManifest, "rust/crates/lib/"])(
+  "groups source and feature risks for a path dependency when Nx ignores %s",
+  (ignored) =>
+    inFixture("vendored-crate", { ".nxignore": ignored + "\n" }, async (fixture) => {
       const {
         graph: { projects },
         output,
       } = await fixture.graphWithOutput();
       const warnings = projects.app.metadata.cargo.warnings;
       expect(warnings).toEqual([expect.stringContaining(memberManifest)]);
+      expect(warnings[0]).toContain("features");
+      expect(warnings[0]).toContain("source files");
+      expect(warnings[0]).toContain("Stop ignoring rust/crates/lib,");
       expect(projects.rust.metadata.cargo.warnings).toEqual(warnings);
       expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
     }),
@@ -468,6 +471,24 @@ describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strate
 
   // @mara verifies REQ-DIAGNOSTICS
   describeCacheKeyMatrix("files Nx cannot see", [
+    ...[false, true].map((includeSource): CacheKeyRow => ({
+      change: includeSource
+        ? "the command covers the member's source too"
+        : "the command covers only the member manifest",
+      fixture: "vendored-crate",
+      base: {
+        files: {
+          ...hiddenMembers.ignored,
+          "rust/Cargo.toml": (text) =>
+            `${text}\n[workspace.metadata.nx]\nfeatureUnification = "${strategy}"\nruntimeInputs = ["cksum ${memberManifest}${includeSource ? " rust/crates/lib/src/lib.rs" : ""}"]\n`,
+        },
+      },
+      after: { files: { "rust/crates/lib/src/lib.rs": "// changed\n" } },
+      keys: {
+        "app:build": includeSource ? "must differ" : "must not differ",
+        "app:test": includeSource ? "must differ" : "must not differ",
+      },
+    })),
     row(
       "the ignored fork alone",
       { ...workspace(strategy, "[patch]", "excluded"), ...ignored },
@@ -517,7 +538,7 @@ it(
       expect(Object.keys(projects)).toEqual(["rust"]);
       expect(projects.rust.metadata.cargo.warnings).toContainEqual(
         expect.stringContaining(
-          `Stop ignoring ${memberManifest}, or add a runtime input to the workspace's doc target`,
+          "Stop ignoring rust/crates/lib, or add a runtime input to the workspace's doc target",
         ),
       );
       expect(projects.rust.metadata.cargo.warnings).toContainEqual(
