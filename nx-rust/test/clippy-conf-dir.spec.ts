@@ -24,6 +24,56 @@ describe("CLIPPY_CONF_DIR", () => {
     `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`;
 
   // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it.each([".gitignore", ".nxignore"])(
+    "warns when %s hides the nearer Clippy file and a hit restores a passing lint",
+    async (ignore) => {
+      const file = "rust/crates/api/.clippy.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        [ignore]: `target/\n${file}\n`,
+        "rust/crates/api/src/lib.rs": threeArguments,
+        "rust/clippy.toml": threshold(5),
+        [file]: threshold(5),
+      });
+      const env = { CLIPPY_CONF_DIR: undefined };
+      const task = "api:lint";
+      const warning = `nx-rust: Clippy takes its configuration from ${file} for`;
+      const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
+      try {
+        const first = await runNx(workspace, ["run", task], env);
+        expect(first.status).toBe(0);
+        const before = await key();
+        writeFileSync(join(workspace.root, file), threshold(2));
+        expect(await key()).toBe(before);
+        const calls = taskCalls(workspace).length;
+        const hit = await runNx(workspace, ["run", task], env);
+        expect(hit.status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
+        expect(fresh.status).toBe(1);
+        const output = taskOutput(fresh.output, task);
+        expect(output).toContain("too many arguments");
+        const graph = await runNx(workspace, ["show", "projects"], env);
+        expect(graph.status).toBe(0);
+        expect(graph.output).toContain(warning);
+        expect(taskOutput(first.output, task)).toContain(warning);
+        expect(taskOutput(hit.output, task)).toContain(warning);
+        expect(output).toContain(warning);
+        expect(output).toContain("Nx can restore a stale lint result");
+        expect(output).toContain("nx reset");
+        const override = await runNx(workspace, ["show", "projects"], {
+          CLIPPY_CONF_DIR: join(workspace.root, "rust/crates/api"),
+        });
+        expect(override.status).toBe(0);
+        expect(override.output).not.toContain(warning);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
   it(
     "qualifies the ancestor warning when only the lint task sets CLIPPY_CONF_DIR",
     async () => {

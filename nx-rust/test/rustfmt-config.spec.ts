@@ -8,7 +8,7 @@ import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } 
 // and the fmt-check and fmt tasks of the crates warn, no other task does,
 // and no key holds the file or the warning (nxr-rpcfg4).
 
-describe("the warning about a rustfmt configuration outside the repository", () => {
+describe("unhashed rustfmt configuration", () => {
   /** A home folder and a configuration folder of their own, outside the repository. */
   let home: string;
   let xdg: string;
@@ -147,6 +147,91 @@ describe("the warning about a rustfmt configuration outside the repository", () 
             ),
           },
         }).toEqual({ model: { status: 1, warned: true }, api: { status: 0, warned: false } });
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it.each([".gitignore", ".nxignore"])(
+    "warns when %s hides a nearer rustfmt file and a hit restores a passing check",
+    async (ignore) => {
+      const file = "rust/crates/model/src/.rustfmt.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        [ignore]: `target/\n${file}\n`,
+        "rustfmt.toml": "tab_spaces = 4\n",
+      });
+      const env = environment();
+      const task = "model:fmt-check";
+      const warning = `nx-rust: rustfmt takes its configuration from ${file} for`;
+      const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
+      try {
+        const first = await runNx(workspace, ["run", task], env);
+        expect(first.status).toBe(0);
+        expect(first.output).not.toContain("nx-rust: rustfmt takes");
+        const before = await key();
+        writeFileSync(join(workspace.root, file), "tab_spaces = 2\n");
+        expect(await key()).toBe(before);
+        const calls = taskCalls(workspace).length;
+        const hit = await runNx(workspace, ["run", task], env);
+        expect(hit.status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(taskOutput(hit.output, task)).not.toContain(warning);
+        const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
+        expect(fresh.status).toBe(1);
+        const output = taskOutput(fresh.output, task);
+        expect(output).toContain("Diff in");
+        expect(hit.output).toContain(warning);
+        expect(output).toContain(warning);
+        expect(output).toContain("Nx ignores this file");
+        expect(output).toContain("nx reset");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "warns the outer crate but skips the nested owner and its dependent",
+    async () => {
+      const folder = "rust/crates/model/inner";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/Cargo.toml":
+          '[workspace]\nmembers = ["crates/*", "crates/model/inner"]\nresolver = "3"\n',
+        "rust/crates/api/Cargo.toml": (manifest) =>
+          `${manifest}\ninner = { path = "../model/inner" }\n`,
+        [`${folder}/Cargo.toml`]:
+          '[package]\nname = "inner"\nversion = "0.1.0"\nedition = "2024"\n',
+        [`${folder}/src/lib.rs`]: "pub fn inner() {}\n",
+      });
+      const env = { ...environment(), HOME: join(workspace.root, folder) };
+      const outer = "model:fmt-check";
+      const inner = "inner:fmt-check";
+      const consumer = "api:fmt-check";
+      const tasks = [outer, inner, consumer];
+      try {
+        const before = await workspace.hashTasks(tasks, { env });
+        writeFileSync(join(env.HOME, ".rustfmt.toml"), "tab_spaces = 2\n");
+        const after = await workspace.hashTasks(tasks, { env });
+        expect(after[inner].value).not.toBe(before[inner].value);
+        expect(after[consumer].value).not.toBe(before[consumer].value);
+        expect(after[outer].value).toBe(before[outer].value);
+        const model = await runNx(workspace, ["run", outer], env);
+        expect(model.status).toBe(1);
+        const nested = await runNx(workspace, ["run", inner], env);
+        expect(nested.status).toBe(0);
+        const message = warning(`${folder}/.rustfmt.toml`);
+        const api = await runNx(workspace, ["run", consumer], env);
+        expect(api.status).toBe(1);
+        expect(taskOutput(api.output, consumer)).not.toContain(message);
+        expect(taskOutput(nested.output, inner)).not.toContain(message);
+        expect(taskOutput(model.output, outer)).toContain(message);
       } finally {
         workspace.remove();
       }
