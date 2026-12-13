@@ -144,7 +144,10 @@ each upload to appear in the index.
 - Every call uses `--locked`. For a stale lockfile, run `nx release version`.
   Keep tracked files out of Cargo's build directory, where Cargo writes
   packaged crates.
-- Leave caching off. A cache hit would skip the upload.
+- Leave `nx-release-publish` uncached. A cache hit can skip an upload even
+  when you switch registries. If graph creation fails, remove `"cache": true`
+  from the target in `project.json` or `package.json`, or remove `cache = true`
+  from its Cargo metadata table.
 - npm flags `--tag`, `--access`, and `--otp` produce warnings. The
   `--registry` flag stops crate tasks before Cargo runs.
 
@@ -293,6 +296,11 @@ dependents, affected requirements across workspaces, and existing lockfiles.
 It keeps inherited versions together and unrelated locked packages fixed.
 A failed preflight check or a dry run writes nothing. If a lockfile update
 fails after manifest writes, the command explains how to recover.
+
+The inferred `nx-release-publish` target has `cache: false`. If an override
+enables caching for the Rust publish executor, graph creation fails before
+Nx can look up a cached result or upload a crate. The error names the target
+and explains how to remove the override.
 
 `nx release publish` uses Cargo's registry for each crate. It skips versions
 already present, private crates, and cargo-hakari hack crates. An ambiguous

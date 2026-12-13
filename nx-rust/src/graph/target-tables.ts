@@ -9,6 +9,8 @@ import {
   cargoExecutor,
   type InferredTargetName,
   inferredTargetNames,
+  releasePublishExecutor,
+  releasePublishTarget,
   type TargetCargoMetadata,
   targetCargoMetadataKey,
 } from "./targets";
@@ -371,4 +373,31 @@ function isInferredTest(target: TargetConfiguration): boolean {
     target.executor === cargoExecutor &&
     target.metadata?.[targetCargoMetadataKey]?.target === "test"
   );
+}
+
+// Check the merged targets during graph creation. A cache hit bypasses both
+// the individual and batch publish executors.
+// @mara implements REQ-RELEASE
+export function failOnCachedPublish(
+  graph: CargoGraph,
+  projects: CreateDependenciesContext["projects"],
+): void {
+  const roots = new Set(graph.projects.map((project) => project.root));
+  const problems: string[] = [];
+  for (const [name, project] of Object.entries(projects)) {
+    const target = project.targets?.[releasePublishTarget];
+    if (
+      target?.executor === releasePublishExecutor &&
+      target.cache === true &&
+      roots.has(project.root)
+    ) {
+      const folder = project.root === "." ? "" : `${project.root}/`;
+      problems.push(
+        `${name}:${releasePublishTarget} cannot use caching. A cache hit would skip the upload even if you changed registries. Remove "cache": true from the target in ${folder}project.json or ${folder}package.json, or remove cache = true from its Cargo metadata table.`,
+      );
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
+  }
 }
