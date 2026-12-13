@@ -13,7 +13,8 @@ export const pluginPackageName = "@convesoft/nx-rust";
 // source and in the published package alike.
 const packageFolder = join(__dirname, "..", "..");
 
-/** Whether an entry names this plugin or resolves to its entry point. */
+/** Whether an entry names this plugin or resolves to the entry point of any installed copy. */
+// @mara implements REQ-MULTI-WORKSPACE
 export function isThisPlugin(entry: PluginConfiguration, workspaceRoot: string): boolean {
   const plugin = typeof entry === "string" ? entry : entry?.plugin;
   if (plugin === pluginPackageName) {
@@ -23,25 +24,22 @@ export function isThisPlugin(entry: PluginConfiguration, workspaceRoot: string):
     return false;
   }
   try {
-    const resolved = require.resolve(plugin, { paths: nxRequirePaths(workspaceRoot) });
-    return ownEntryPoints().has(realpathSync(resolved));
+    const resolved = realpathSync(
+      require.resolve(plugin, { paths: nxRequirePaths(workspaceRoot) }),
+    );
+    const folder = dirname(dirname(resolved));
+    // The entry point is src/index.js in the built package and src/index.ts in the source tree.
+    if (resolved !== join(folder, "src/index.js") && resolved !== join(folder, "src/index.ts")) {
+      return false;
+    }
+    if (folder === packageFolder) {
+      return true;
+    }
+    const name: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"))?.name;
+    return name === pluginPackageName;
   } catch {
     return false;
   }
-}
-
-let entryPoints: Set<string> | undefined;
-
-// The plugin's entry point, `src/index.js` in the built package and
-// `src/index.ts` in the source tree.
-function ownEntryPoints(): Set<string> {
-  entryPoints ??= new Set(
-    ["index.js", "index.ts"]
-      .map((file) => join(__dirname, "..", file))
-      .filter((path) => existsSync(path))
-      .map((path) => realpathSync(path)),
-  );
-  return entryPoints;
 }
 
 function packageVersion(manifest: string): string | undefined {
