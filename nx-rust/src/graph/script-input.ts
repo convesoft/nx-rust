@@ -1,4 +1,32 @@
+import { createHash } from "node:crypto";
 import { shellQuote } from "./artifact-kinds";
+import { commandIdVariable } from "./lockfile-task";
+import type { InferredTargetName } from "./targets";
+
+export const inputRecordRoot = ".nx/workspace-data/nx-rust/inputs";
+
+// Nx hashes stdout and stderr even if sh dies before running the command.
+// Write a nonempty trailer before recording completion, including for probes
+// such as Clippy's that legitimately produce no output. Save the path before cd.
+const recordPrefix = `nx_rust_input="$PWD/${inputRecordRoot}/$${commandIdVariable}/`;
+const recordSuffix = `; printf '%s\\n' 'nx-rust input complete' >&2 && if [ -n "$${commandIdVariable}" ]; then printf x >> "$nx_rust_input"; fi`;
+
+// @mara implements ADR-DECLARED-INPUTS
+// @mara implements REQ-TOOLCHAIN-KEY
+export function recordedInput(root: string, target: InferredTargetName, command: string): string {
+  const key = createHash("sha256")
+    .update(JSON.stringify([root, target, command]))
+    .digest("hex");
+  return `${recordPrefix}${key}"; ${command}${recordSuffix}`;
+}
+
+/** Recover the shared command for diagnostics and baseline comparisons, without writing another record. */
+export function recordedProbe(runtime: string): { key: string; command: string } | undefined {
+  if (!runtime.startsWith(recordPrefix) || !runtime.endsWith(recordSuffix)) return undefined;
+  const body = runtime.slice(recordPrefix.length, -recordSuffix.length);
+  const match = /^([a-f0-9]{64})"; /.exec(body);
+  return match ? { key: match[1], command: body.slice(match[0].length) } : undefined;
+}
 
 /**
  * The line that the command of a runtime input running one of the plugin's
@@ -26,19 +54,17 @@ export const inputErrorsVariable = "NX_RUST_INPUT_ERRORS";
  * covers, it reads them from `/dev/urandom` with the shell's own `read` and
  * prints each as two hexadecimal digits with its own `printf`, in a
  * subshell with `LC_ALL=C`, so that it needs no program besides the shell.
- * Where `/dev/urandom` cannot be read either, it prints the process ids of
- * the shell and of its parent and, where `date` exists, the time; without
- * `date`, two such runs in fresh process namespaces can repeat it
- * (nxr-ntvnds). It writes nothing to standard error, which
- * Nx would hash as well.
+ * Without the device, use the random command id from preTasksExecution.
+ * Outside task execution, ask Node for a UUID. Process IDs can repeat in
+ * fresh namespaces.
  */
 export const unrepeatableValue = [
-  "{ od -An -N16 -tx1 /dev/urandom 2>/dev/null ||",
+  '{ bytes=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null) && [ "${#bytes}" -eq 48 ] && echo "$bytes" ||',
   "( LC_ALL=C; n=0; i=0;",
   "while [ $i -lt 16 ] && [ $n -lt 64 ]; do n=$((n + 1)); IFS= read -r c </dev/urandom;",
   `while [ -n "$c" ] && [ $i -lt 16 ]; do printf %02x "'$c"; c=\${c#?}; i=$((i + 1)); done; done;`,
   "[ $i -eq 16 ] && echo ) 2>/dev/null ||",
-  'echo "process $$ $PPID $(date +%s.%N 2>/dev/null)"; }',
+  `if [ -n "$${commandIdVariable}" ]; then echo "$${commandIdVariable}"; else ${shellQuote(process.execPath)} -p 'require("node:crypto").randomUUID()' || exit 1; fi; }`,
 ].join(" ");
 
 /**

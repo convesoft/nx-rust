@@ -115,6 +115,11 @@ updates can invalidate cache entries without selecting a task. After such a
 change, use `nx run-many` to check every project's key. To make toolchain
 changes visible to `nx affected`, pin the version in `rust-toolchain.toml`.
 
+If a task reports `a runtime input did not finish`, check that `sh` can run
+and write to `.nx/workspace-data`. The plugin checks for a completion record
+from each of its runtime inputs before it allows a cacheable task to run.
+Use `--skip-nx-cache` to run the task without reading or writing the cache.
+
 ## Files outside the crate
 
 A build script can name files outside its crate's folder with
@@ -719,6 +724,8 @@ Each key includes the [listed variables](#environment-variables) for its target,
 plus the variables and command outputs the repository declares. Unrelated
 environment changes leave the key unchanged.
 
+Names outside the shell's identifier syntax count too. Environment values use Node's UTF-8 conversion. Invalid UTF-8 on a runtime command's output or error stream stops Nx hashing.
+
 ---
 
 <a id="01M78FHG7FRC3KSSDACETE745J"></a>
@@ -735,6 +742,8 @@ environment changes leave the key unchanged.
 Each cache key identifies the Rust toolchain and compiler that Cargo uses in the
 workspace root with the task's environment. `doc` and `test` also identify
 rustdoc. A toolchain update invalidates only the tasks that use it.
+
+If a plugin probe fails, its key must miss or the task must fail before it can store a success. This includes a shell that exits before it prints anything.
 
 ---
 

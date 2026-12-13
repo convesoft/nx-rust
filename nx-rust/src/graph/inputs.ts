@@ -1,4 +1,5 @@
 import type { TargetConfiguration } from "@nx/devkit";
+import { createHash } from "node:crypto";
 import { join, posix, relative } from "node:path";
 import { ConfiguredTools, noConfiguredTools } from "../cargo/configured-tools";
 import type { CargoPackage } from "../cargo/metadata";
@@ -6,7 +7,7 @@ import { clippyConfigurationCommand } from "./clippy-input";
 import type { CargoWorkspace } from "./discovery";
 import { digestFile, digestFolder, runIdVariable } from "./lockfile-task";
 import { napiAddon, napiOutputFiles, producesNodeAddon } from "./napi";
-import { scriptInputCommand, unrepeatableValue } from "./script-input";
+import { recordedInput, scriptInputCommand, unrepeatableValue } from "./script-input";
 import type { ArtifactKind } from "./settings";
 import type { InferredTargetName } from "./targets";
 import { producesWasmPackage, wasmPackageFolder } from "./wasm";
@@ -120,6 +121,8 @@ export interface InputContext {
    * own keeps ({@link repositoryDefaultInputs}).
    */
   repositoryDefault: readonly Input[];
+  /** Allowed environment names that sh can drop before starting awk, sorted by name. */
+  nonShellNames: readonly string[];
   /**
    * The inputs for the crates without a project that each crate reaches, by
    * the crate's manifest path: each one's folder, the root manifest of its
@@ -407,6 +410,11 @@ export function targetInputs(
           ...redirected,
         ])
       : [];
+  const nextest = target === "test" && settings.testRunner === "nextest";
+  const nonShellNames = context.nonShellNames.filter(
+    (name) => nextest || !name.startsWith("NEXTEST_"),
+  );
+  const probe = (command: string) => ({ runtime: recordedInput(subject.root, target, command) });
   const after: Input[] = [
     ...(settings.featureUnification === "hakari"
       ? hackCrateInputs(settings, readsDigest)
@@ -417,23 +425,21 @@ export function targetInputs(
       ? []
       : externalDependencyInputs(target, subject, workspaceRoot, readsDigest, settings)),
     ...environmentInputs(target),
+    ...nonShellNames.map((env) => ({ env })),
     ...(target === "lint"
-      ? [
-          {
-            runtime: clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders),
-          },
-        ]
+      ? [probe(clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders))]
       : []),
-    {
-      runtime: toolchainCommand(
+    probe(
+      toolchainCommand(
         workspaceRoot,
         subject.workspace.configuredTools ?? noConfiguredTools,
         rustdocTargets.has(target),
-        target === "test" && settings.testRunner === "nextest",
+        nextest,
+        nonShellNames,
       ),
-    },
+    ),
     ...(target === "test" && settings.affectedTests === true
-      ? [{ runtime: testModeCommand(workspaceRoot) }]
+      ? [probe(testModeCommand(workspaceRoot))]
       : []),
     pluginVersionInput(context.plugin),
   ];
@@ -654,8 +660,7 @@ export function lockfileInputs(subject: InputSubject, context: InputContext): In
  * `CLIPPY_CONF_DIR` on `lint`, whose value alone this hashes: the
  * configuration file in its folder, and in each folder that Cargo's `[env]`
  * names for it, reaches the key through {@link clippyConfigurationCommand}. The variables whose names start with
- * `CARGO_PROFILE_` or `CARGO_TARGET_` are in the toolchain command instead
- * ({@link toolchainCommand}).
+ * `CARGO_PROFILE_` or `CARGO_TARGET_` are covered separately in {@link targetInputs}.
  */
 export function environmentInputs(target: InferredTargetName): InputDefinition[] {
   const names: string[] = [...environmentVariables];
@@ -717,13 +722,17 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
  * @param tools What `build.rustc` and `build.rustdoc` name in the workspace root.
  * @param rustdoc Whether the target's cargo command runs rustdoc.
  * @param nextest Whether nextest runs the target's tests; without it the
- *   command is the one it has always been, so that no other key changes.
+ *   command omits nextest's variables and version.
+ * @param nonShellNames Names that dash can drop. Nx hashes each `env` value
+ *   but a rename with the same value also matters to Cargo. Include a digest
+ *   of the sorted names without interpolating them into the shell script.
  */
 export function toolchainCommand(
   workspaceRoot: string,
   tools: ConfiguredTools = noConfiguredTools,
   rustdoc = false,
   nextest = false,
+  nonShellNames: readonly string[] = [],
 ): string {
   const folder = workspaceRoot === "." ? "." : `./${workspaceRoot}`;
   const versions = [
@@ -740,6 +749,9 @@ export function toolchainCommand(
         ]
       : []),
     `{ cd ${shellQuote(folder)} && ${versions.join(" && ")} || ${unrepeatableValue}; }`,
+    ...(nonShellNames.length === 0
+      ? []
+      : [`echo names ${createHash("sha256").update(JSON.stringify(nonShellNames)).digest("hex")}`]),
     variablesCommand(nextest ? "^(CARGO_(PROFILE|TARGET)_|NEXTEST_)" : "^CARGO_(PROFILE|TARGET)_"),
     "true",
   ].join("; ");

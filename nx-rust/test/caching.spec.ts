@@ -10,7 +10,8 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { noConfiguredTools } from "../src/cargo/configured-tools";
-import { toolchainCommand, variablesEnd } from "../src/graph/inputs";
+import { type Input, toolchainCommand, variablesEnd } from "../src/graph/inputs";
+import { recordedProbe } from "../src/graph/script-input";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
   FileChanges,
@@ -305,15 +306,22 @@ describe("caching", () => {
         };
         expect(target.cache).toBe(false);
         expect(target.dependsOn).toBeUndefined();
-        expect(target.inputs).toEqual(
-          graph.projects[project].targets.build.inputs?.flatMap((input) =>
-            JSON.stringify(input) === JSON.stringify(digest)
-              ? [{ fileset: "{workspaceRoot}/rust/Cargo.lock", includeIgnored: true }]
-              : JSON.stringify(input) === JSON.stringify({ env: "NX_RUST_RUN_ID" }) ||
-                  JSON.stringify(input).includes("print-artifact-folders.js")
-                ? []
-                : [input],
-          ),
+        // Each target records its own completion of the same probes.
+        const comparable = (input: Input) =>
+          typeof input !== "string" && "runtime" in input
+            ? { runtime: recordedProbe(input.runtime)?.command ?? input.runtime }
+            : input;
+        expect(target.inputs?.map(comparable)).toEqual(
+          graph.projects[project].targets.build.inputs
+            ?.map(comparable)
+            .flatMap((input) =>
+              JSON.stringify(input) === JSON.stringify(digest)
+                ? [{ fileset: "{workspaceRoot}/rust/Cargo.lock", includeIgnored: true }]
+                : JSON.stringify(input) === JSON.stringify({ env: "NX_RUST_RUN_ID" }) ||
+                    JSON.stringify(input).includes("print-artifact-folders.js")
+                  ? []
+                  : [input],
+            ),
         );
         expect(envInputs(target)).toContain("CARGO_BUILD_WARNINGS");
       }

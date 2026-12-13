@@ -1,6 +1,6 @@
 import type { PostTasksExecutionContext, PreTasksExecutionContext } from "@nx/devkit";
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { loadNxYargsParser } from "../compatibility/nx-bridge";
 import {
@@ -9,6 +9,7 @@ import {
   digestRoot,
   runIdVariable,
 } from "../graph/lockfile-task";
+import { inputRecordRoot } from "../graph/script-input";
 import { testModeRecordRoot } from "./test-mode";
 
 /**
@@ -101,9 +102,11 @@ export function excludesTaskDependencies(argv: readonly string[], workspaceRoot?
  */
 // @mara implements REQ-UNKNOWN-OPTIONS
 export function preTasksExecution(_options: unknown, context: PreTasksExecutionContext): void {
-  for (const [name, value] of Object.entries(
-    commandRecords(context.argv ?? [], context.id ?? "", context.workspaceRoot),
-  )) {
+  const records = commandRecords(context.argv ?? [], context.id ?? "", context.workspaceRoot);
+  mkdirSync(join(context.workspaceRoot, inputRecordRoot, records[commandIdVariable]), {
+    recursive: true,
+  });
+  for (const [name, value] of Object.entries(records)) {
     process.env[name] = value;
   }
 }
@@ -113,7 +116,7 @@ export function preTasksExecution(_options: unknown, context: PreTasksExecutionC
  * the plugin after a command has run its tasks, with the `id` that the
  * command's `preTasksExecution` got. It removes the private copies of the
  * digests that the command's lockfile tasks wrote,
- * and the command's record of test modes with those that stopped commands
+ * and the command's test mode and input records with those that stopped commands
  * left more than a day ago. It removes what it can and
  * never fails the command.
  * A command that does not get here, because it was stopped, leaves its
@@ -125,14 +128,14 @@ export function postTasksExecution(_options: unknown, context: PostTasksExecutio
   if (prefix === "-") {
     return;
   }
-  // The records of the test mode: this command's, and
-  // those that a stopped command left more than a day ago.
-  const records = join(context.workspaceRoot, testModeRecordRoot);
   const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  for (const command of entries(records)) {
-    const folder = join(records, command);
-    if (command.startsWith(prefix) || modifiedBefore(folder, dayAgo)) {
-      removeQuietly(folder);
+  for (const recordRoot of [testModeRecordRoot, inputRecordRoot]) {
+    const records = join(context.workspaceRoot, recordRoot);
+    for (const command of entries(records)) {
+      const folder = join(records, command);
+      if (command.startsWith(prefix) || modifiedBefore(folder, dayAgo)) {
+        removeQuietly(folder);
+      }
     }
   }
   const root = join(context.workspaceRoot, digestRoot);

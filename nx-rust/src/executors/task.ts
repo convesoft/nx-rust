@@ -28,7 +28,7 @@ import { type PlannedGroup, planGroups } from "./groups";
 import { type NapiTask, NapiTaskError, prepareNapiTask } from "./napi-build";
 import { recordedNxCommand } from "./nx-command";
 import { resetNxWorkspaceContext } from "./nx-task-files";
-import { failedInputWarnings } from "./runtime-input-check";
+import { failedInputWarnings, incompleteProbe } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
 import { sharedBuildFolders } from "./stage";
 import { runTargetGroup } from "./staged-run";
@@ -692,6 +692,15 @@ export function prepareTask(
     } catch (error) {
       throw error instanceof MissingToolError ? new TaskError(`${task}: ${error.message}`) : error;
     }
+  }
+  if (
+    context.target?.cache === true &&
+    env.NX_SKIP_NX_CACHE !== "true" &&
+    incompleteProbe(context, commandId)
+  ) {
+    throw new TaskError(
+      `${task}: a runtime input did not finish while Nx computed the cache key. Check that sh can run and write to .nx/workspace-data, or retry with --skip-nx-cache.`,
+    );
   }
   return {
     task,
