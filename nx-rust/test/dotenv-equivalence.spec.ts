@@ -617,6 +617,41 @@ it("compares cycles, indirection and command overrides against Nx's real loader"
       expectPass: false,
     },
     {
+      name: "a command override revisits a cycle that supplies an escaped copy of $A",
+      files: {
+        "crates/indep/.env.test":
+          "V=${W}\nW=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x$NX_FORKED_TASK_\n",
+      },
+      command: { W: "$Y $A" },
+      expectPass: false,
+    },
+    {
+      name: "an empty override selects a default that revisits the cycle",
+      files: {
+        "crates/indep/.env.test":
+          "V=${R:-$Y $A}\nR=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x$NX_FORKED_TASK_\n",
+      },
+      command: { R: "" },
+      expectPass: false,
+    },
+    {
+      name: "a second override supplies an escaped copy inside the cycle",
+      files: {
+        "crates/indep/.env.test": "V=${Z}\nZ=${R}\nY=${R}\nR=${Y}\nA=x$NX_FORKED_TASK_\n",
+      },
+      command: { Z: "${Y} $A", R: "\\$AEXECUTOR" },
+      expectPass: false,
+    },
+    {
+      name: "braces keep the name separate after a cyclic substitution",
+      files: {
+        "crates/indep/.env.test":
+          "V=${W}\nW=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x${NX_FORKED_TASK_}\n",
+      },
+      command: { W: "$Y $A" },
+      expectPass: true,
+    },
+    {
       name: "terminating mutual cycle",
       files: { "crates/indep/.env.test": "A=${B}\nB=${A}\n" },
       command: {},

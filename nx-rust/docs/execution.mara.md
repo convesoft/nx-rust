@@ -177,6 +177,11 @@ from the escaped one. For command overrides, a batch can reject an
 ambiguity that a single task accepts because Nx removes the backslash
 before the single executor checks the override.
 
+If a reference leads back to a variable still being checked, the plugin
+assumes the cycle can supply an escaped dollar. It can refuse a later
+unbraced reference even when the cycle produces no escape. Break the
+cycle or brace the reference that could join the following text.
+
 ## Feature unification
 
 Cargo merges the features of shared dependencies across whichever crates are
