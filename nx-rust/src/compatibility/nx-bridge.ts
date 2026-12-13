@@ -562,7 +562,6 @@ export function loadTaskHasher(workspaceRoot: string, options?: BridgeLoadOption
 
 /** The exports of `nx/src/tasks-runner/task-env` used by the plugin. */
 export interface NxTaskEnv {
-  loadAndExpandDotEnvFile(files: string[], env: NodeJS.ProcessEnv): unknown;
   getEnvVariablesForTask(
     task: Task,
     taskSpecificEnv: NodeJS.ProcessEnv,
@@ -572,7 +571,6 @@ export interface NxTaskEnv {
     outputPath: string | null,
     streamOutput: boolean | null,
   ): unknown;
-  unloadDotEnvFile(file: string, env: NodeJS.ProcessEnv): unknown;
   getEnvFilesForTask(
     task: Pick<Task, "id" | "projectRoot"> & {
       target: { project: string; target: string; configuration?: string };

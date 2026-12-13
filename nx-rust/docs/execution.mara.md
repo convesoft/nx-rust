@@ -341,6 +341,12 @@ fails dependent tasks and every test task it prevents from running. When Cargo
 denies warnings, a reported warning fails the entire step if Cargo cannot
 attribute the failure.
 
+Before the plugin expands a task's dotenv files in a batch, it checks the
+same definitions it will expand against the command's environment. A
+reference to a variable that depends on how Nx runs the task fails that
+task before Cargo runs. The same check applies to single tasks and coverage
+collection. Nx itself expands files before it starts a single executor.
+
 ---
 
 <a id="01M78FHG7FNYQZJD8HRKA23YRY"></a>
