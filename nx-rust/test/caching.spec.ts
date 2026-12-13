@@ -783,10 +783,15 @@ describe("caching", () => {
         const folder =
           "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}";
 
-        expect(graph.projects.cli.targets.build.outputs).toEqual([`${folder}/cli`]);
+        expect(graph.projects.cli.targets.build.outputs).toEqual([
+          `${folder}/cli`,
+          `${folder}/cli.wasm`,
+        ]);
         expect([...graph.projects.server.targets.build.outputs].sort()).toEqual([
           `${folder}/migrate`,
+          `${folder}/migrate.wasm`,
           `${folder}/server`,
+          `${folder}/server.wasm`,
         ]);
         expect(graph.projects["core-lib"].targets.build.outputs).toEqual([
           `${folder}/libcore_lib.so`,
@@ -960,7 +965,10 @@ describe("caching", () => {
 
         expect(cli.targets.build).toMatchObject({
           cache: true,
-          outputs: folders.map((folder) => `${folder}/{options.profile ?? debug}/cli`),
+          outputs: folders.flatMap((folder) => [
+            `${folder}/{options.profile ?? debug}/cli`,
+            `${folder}/{options.profile ?? debug}/cli.wasm`,
+          ]),
         });
         expect(rust.targets.doc).toMatchObject({
           cache: true,
@@ -982,6 +990,7 @@ describe("caching", () => {
           cache: true,
           outputs: [
             "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli",
+            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli.wasm",
           ],
         });
         expect(rust.targets.doc.outputs).toEqual([
@@ -1027,6 +1036,7 @@ describe("caching", () => {
           options: { targetTriple: "x86_64-unknown-linux-gnu" },
           outputs: [
             "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli",
+            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli.wasm",
           ],
         });
         expect(named.projects["core-lib"].targets.build.cache).toBe(false);
@@ -1135,12 +1145,15 @@ describe("caching", () => {
             outputs: [],
           });
           const folder = `{workspaceRoot}/${rootDirectory}/{options.targetTriple ?? .}/{options.profile ?? debug}`;
-          expect(graph.projects.app.targets.build.outputs).toEqual([`${folder}/app`]);
+          expect(graph.projects.app.targets.build.outputs).toEqual([
+            `${folder}/app`,
+            `${folder}/app.wasm`,
+          ]);
           // Where cargo writes the binary of tools, whichever way its
           // configuration spells the directory.
           expect(graph.projects.tools.targets.build).toMatchObject({
             cache: true,
-            outputs: [`${folder}/tools`],
+            outputs: [`${folder}/tools`, `${folder}/tools.wasm`],
           });
           expect(graph.projects.app.targets.test.cache).toBe(true);
           expectArtifactInputAgrees(workspace, graph);
@@ -1203,6 +1216,7 @@ describe("caching", () => {
             cache: true,
             outputs: [
               "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools",
+              "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools.wasm",
             ],
           });
           expect(tools.targets.doc).toMatchObject({

@@ -13,53 +13,101 @@ import {
 
 const wasm = "wasm32-unknown-unknown";
 
-describe("ordinary build of a cdylib", () => {
+describe("ordinary build outputs", () => {
+  const nativeLibrary = process.platform === "darwin" ? "libcore_lib.dylib" : "libcore_lib.so";
+  const library: FileChanges = {
+    "rust/crates/core/Cargo.toml": (manifest) =>
+      `${manifest}\n[lib]\ncrate-type = ["cdylib", "rlib"]\n`,
+  };
+  const binary: FileChanges = {
+    "rust/crates/cli/Cargo.toml": (manifest) =>
+      `${manifest}\n[[bin]]\nname = "my-cli"\npath = "src/main.rs"\n`,
+  };
+
   // @mara verifies REQ-CACHE-OUTPUTS
   // @mara verifies ADR-RESULTS-ONLY-CACHE
   it.each([
-    ["", process.platform === "darwin" ? "libcore_lib.dylib" : "libcore_lib.so", "libcore_lib.d"],
-    ...(wasmTargetInstalled() ? [[wasm, "core_lib.wasm", "core_lib.d"]] : []),
+    {
+      project: "core-lib",
+      files: library,
+      triple: "",
+      file: nativeLibrary,
+      record: "libcore_lib.d",
+    },
+    { project: "cli", files: binary, triple: "", file: "my-cli", record: "my-cli.d" },
+    ...(wasmTargetInstalled()
+      ? [
+          {
+            project: "core-lib",
+            files: library,
+            triple: wasm,
+            file: "core_lib.wasm",
+            record: "core_lib.d",
+          },
+          { project: "cli", files: binary, triple: wasm, file: "my-cli.wasm", record: "my-cli.d" },
+        ]
+      : []),
   ])(
-    "restores the deleted library in target/%s without its dependency record",
-    async (triple, file, record) => {
+    "restores $file without its dependency record",
+    async ({ project, files, triple, file, record }) => {
+      await inFixture("crate-shapes", files, async (workspace) => {
+        const args = ["run", `${project}:build`];
+        if (triple) {
+          args.push(`--targetTriple=${triple}`);
+        }
+        expectStatus(await runNx(workspace, args), 0);
+        const folder = join(workspace.root, "rust/target", triple, "debug");
+        const artifact = join(folder, file);
+        const before = readFileSync(artifact);
+        rmSync(artifact);
+        const dependency = join(folder, record);
+        rmSync(dependency);
+        workspace.cargo.clear();
+
+        const hit = await runNx(workspace, args);
+        expectStatus(hit, 0);
+        expect(taskCalls(workspace)).toEqual([]);
+        expect(hit.output).toMatch(new RegExp(`nx run ${project}:build.*\\s+\\[local cache\\]`));
+        expect(readFileSync(artifact).equals(before)).toBe(true);
+        expect(existsSync(dependency)).toBe(false);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  const sharedLibrary: FileChanges = {
+    "rust/crates/internal/Cargo.toml": (manifest) =>
+      `${manifest}\n[lib]\nname = "cli"\ncrate-type = ["cdylib", "rlib"]\n\n[package.metadata.nx]\nartifacts = ["wasm"]\n`,
+  };
+  const collision: FileChanges = {
+    ...sharedLibrary,
+    "shared/input.txt": "undeclared",
+    "rust/crates/cli/src/main.rs":
+      'fn main() { println!("{}", include_str!("../../../../shared/input.txt")); }',
+  };
+
+  // @mara verifies ADR-TEST-AFTER-BUILD
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it(
+    "runs native integration tests when only the wasm executable is shared",
+    async () => {
       await inFixture(
         "crate-shapes",
         {
-          "rust/crates/core/Cargo.toml": (manifest) =>
-            `${manifest}\n[lib]\ncrate-type = ["cdylib", "rlib"]\n`,
+          ...sharedLibrary,
+          "rust/crates/cli/tests/run.rs":
+            '#[test] fn runs() { assert!(std::process::Command::new(env!("CARGO_BIN_EXE_cli")).status().unwrap().success()); }',
         },
         async (workspace) => {
-          const args = ["run", "core-lib:build"];
-          if (triple) {
-            args.push(`--targetTriple=${triple}`);
-          }
-          expectStatus(await runNx(workspace, args), 0);
-          const folder = join(workspace.root, "rust/target", triple, "debug");
-          const library = join(folder, file);
-          const before = readFileSync(library);
-          rmSync(library);
-          rmSync(join(folder, record));
-          workspace.cargo.clear();
-
-          const hit = await runNx(workspace, args);
-          expectStatus(hit, 0);
-          expect(taskCalls(workspace)).toEqual([]);
-          expect(readFileSync(library).equals(before)).toBe(true);
-          expect(hit.output).toMatch(/nx run core-lib:build.*\s+\[local cache\]/);
-          expect(existsSync(join(folder, record))).toBe(false);
+          const { projects } = await workspace.graph();
+          expect(projects.cli.targets.test.cache).toBe(true);
+          expect(projects.cli.targets.test.dependsOn).toContainEqual({ target: "build" });
+          expectStatus(await runNx(workspace, ["run", "cli:test"]), 0);
         },
       );
     },
     HARNESS_TIMEOUT,
   );
-
-  const collision: FileChanges = {
-    "shared/input.txt": "undeclared",
-    "rust/crates/cli/src/main.rs":
-      'fn main() { println!("{}", include_str!("../../../../shared/input.txt")); }',
-    "rust/crates/internal/Cargo.toml": (manifest) =>
-      `${manifest}\n[lib]\nname = "cli"\ncrate-type = ["cdylib", "rlib"]\n\n[package.metadata.nx]\nartifacts = ["wasm"]\n`,
-  };
 
   // @mara verifies REQ-BUILD-INPUT-CHECK
   // @mara verifies REQ-CACHE-OUTPUTS

@@ -123,8 +123,8 @@ export function uncachedReason(
  * - `build`: the executable of each binary target, and the `cdylib` and
  *   `staticlib` files of the library, in the artifact directory's folder
  *   for each triple that the task builds for and its profile
- *   ({@link tripleFolders}). A cdylib is named for Linux, macOS and
- *   wasm, and Nx stores what exists.
+ *   ({@link tripleFolders}). Binaries and cdylibs have native and wasm
+ *   names, and Nx stores what exists.
  * - `doc`: the whole `doc` folder of the artifact directory, or of each
  *   triple's folder where the task builds for a triple.
  *

@@ -502,8 +502,9 @@ an empty file works. Otherwise, run `nx reset` after each change.
 
 A cache hit on `test` means "these tests passed for exactly these inputs", and
 nothing is copied. A cache hit on `build` restores the declared final files.
-For example, building a `cdylib` named `core_lib` for `wasm32-unknown-unknown`
-stores `core_lib.wasm`. Nx leaves Cargo's dependency records (`.d` files),
+For `wasm32-unknown-unknown`, a `cdylib` named `core_lib` produces
+`core_lib.wasm`. A binary named `my-cli` keeps its hyphen, so a cache hit
+restores `my-cli.wasm`. Nx leaves Cargo's dependency records (`.d` files),
 `rlib` files and other intermediate files untouched.
 
 `cargo test` writes binaries too: for a crate with a binary and an integration

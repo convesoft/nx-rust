@@ -1,5 +1,5 @@
 import type { ProjectConfiguration } from "@nx/devkit";
-import { foldedFileName } from "../graph/artifact-names";
+import { foldedFileName, isWasmArtifact } from "../graph/artifact-names";
 import { type TargetCargoMetadata, targetCargoMetadataKey } from "../graph/targets";
 
 /** What a task of the plugin is about to cache, as far as the check needs it. */
@@ -33,7 +33,7 @@ export interface SharedArtifact {
  * holds it, and which shares a declared file or a wasm binary with it, the
  * names compared as graph creation compares them ({@link foldedFileName});
  * for `doc`, another `doc` target with such an artifact directory. For a
- * `test`, the files are the executables of the crate's `build`, which its
+ * `test`, the files are the native executables of the crate's `build`, which its
  * integration tests and benches run. `undefined` where there is none.
  *
  * Graph creation leaves every such target uncached among the projects that
@@ -59,8 +59,8 @@ export function sharedArtifact(
   const files =
     cached.target === "doc"
       ? []
-      : artifactFiles(source).filter((file) =>
-          cached.target === "test" ? file.binary && file.declared : file.declared || file.binary,
+      : artifactFiles(source).filter(({ file, binary, declared }) =>
+          cached.target === "test" ? binary && !isWasmArtifact(file) : declared || binary,
         );
   const names = new Map(files.map((file) => [foldedFileName(file.file), file.file]));
   if (cached.target !== "doc" && names.size === 0) {
