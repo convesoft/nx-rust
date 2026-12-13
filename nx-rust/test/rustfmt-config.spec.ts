@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  lutimesSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
@@ -44,7 +52,11 @@ describe("unhashed rustfmt configuration", () => {
       try {
         const target = join(home, "format.toml");
         writeFileSync(target, "tab_spaces = 4\n");
-        symlinkSync(target, join(workspace.root, "rust/crates/model/rustfmt.toml"));
+        const link = join(workspace.root, "rust/crates/model/rustfmt.toml");
+        symlinkSync(target, link);
+        // Nx can reread a newly created link. Use the timestamp of an older checkout.
+        const minuteAgo = Date.now() / 1000 - 60;
+        lutimesSync(link, minuteAgo, minuteAgo);
         expect((await check()).status).toBe(0);
         const calls = taskCalls(workspace).length;
         expect((await check()).status).toBe(0);

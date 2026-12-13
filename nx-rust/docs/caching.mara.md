@@ -486,11 +486,12 @@ The warning uses the environment at graph creation. If only a task's
 dotenv file sets `CLIPPY_CONF_DIR`, the warning can name a different file.
 The `lint` key still includes the configuration the task selects.
 
-If `.clippy.toml` or `clippy.toml` is a symlink, the Nx 24.0.6 daemon
-can miss an edit to its target even when Nx sees both paths. A cached
-`lint` can then pass without a warning. Use a regular file or run
-`nx reset` after editing the target. For a fresh check, pass
-`--skip-nx-cache`.
+When Nx sees a selected Clippy symlink in the crate's inputs, `lint`
+reads through the link on each cache lookup. This covers edits to ignored
+and external targets too. Run `lint` directly for those edits because
+`nx affected` cannot see them. If Nx ignores the link itself, the crate
+still gets a warning unless it hashes the target through its own files or
+a dependency. Run `nx reset` if you redirect an ignored link.
 
 ### Unhashed rustfmt configuration
 
@@ -505,6 +506,10 @@ even when it sits beside a source file. They also warn about files above
 the repository and user files outside the crate's inputs. For example, if
 `HOME` points into a nested crate, Nx can hash `~/.rustfmt.toml` for that
 crate and omit it for the outer crate. The outer crate gets the warning.
+
+Like `lint`, `fmt-check` reads through selected symlinks in the crate's
+inputs on each cache lookup. If a user file links into a crate, the owner
+and its dependents already hash the visible target and get no warning.
 
 Changing an unhashed file can leave a stale `fmt-check` result in the cache.
 A hit can [replay an outdated warning](setup.mara.md#error-messages-and-warnings).
@@ -797,7 +802,10 @@ When creating the graph, the plugin warns about build or check settings in
 It also warns when Nx ignores the selected [Clippy](#unhashed-clippy-configuration)
 or [rustfmt](#unhashed-rustfmt-configuration) file, when either tool finds
 a file above the repository, or when rustfmt selects a user file outside
-the crate's inputs. An explicit `CLIPPY_CONF_DIR` at graph creation suppresses
+the crate's inputs. Skip the warning if the crate hashes the symlink's
+target through its own files or a dependency. A selected symlink in the
+crate's inputs must track edits to its target even with a warm Nx daemon.
+An explicit `CLIPPY_CONF_DIR` at graph creation suppresses
 the Clippy warning because the runtime input hashes the selection.
 The affected crates repeat the warning on `lint` for Clippy and on
 `fmt-check` and `fmt` for rustfmt.
