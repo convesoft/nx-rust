@@ -32,6 +32,33 @@ describe("unhashed rustfmt configuration", () => {
     `nx-rust: rustfmt takes its configuration from ${file} for source files in the Cargo workspace in rust with no nearer .rustfmt.toml or rustfmt.toml.`;
   const remedy = "Add a rustfmt.toml to the repository root or run `nx reset` after each change.";
 
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "stays quiet when Nx hashes a rustfmt symlink to a file outside the repository",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace");
+      const env = environment();
+      const task = "model:fmt-check";
+      const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
+      try {
+        const target = join(home, "format.toml");
+        writeFileSync(target, "tab_spaces = 4\n");
+        symlinkSync(target, join(workspace.root, "rust/crates/model/rustfmt.toml"));
+        const before = await key();
+        writeFileSync(target, "tab_spaces = 2\n");
+        expect(await key()).not.toBe(before);
+        const result = await runNx(workspace, ["run", task], env);
+        expect(result.status).toBe(1);
+        expect(taskOutput(result.output, task)).toContain("Diff in");
+        expect(result.output).not.toContain("rustfmt takes its configuration");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   // rustfmt takes `Library/Application Support` in the home folder for the
   // configuration folder on macOS, where XDG_CONFIG_HOME does not count.
   const cases: [string, () => string][] = [
@@ -326,7 +353,7 @@ describe("unhashed rustfmt configuration", () => {
             expect({
               shown: shown.output.includes(inside),
               visible: shown.output.includes(
-                inside + "\nThis user file lies outside the folders of those crates.",
+                inside + "\nThis file lies outside the folders of those crates.",
               ),
               model: taskOutput(model.output, "model:fmt-check").includes(inside),
               api: taskOutput(api.output, "api:fmt-check").includes(

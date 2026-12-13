@@ -25,6 +25,42 @@ describe("CLIPPY_CONF_DIR", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
+  it.each(["link", "target"])(
+    "follows the lint key when Git ignores the Clippy configuration %s",
+    async (ignored) => {
+      const link = "rust/crates/api/.clippy.toml";
+      const target = "config/threshold.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ".gitignore": `target/\n${ignored === "link" ? link : target}\n`,
+        "rust/crates/api/src/lib.rs": threeArguments,
+        [target]: threshold(5),
+      });
+      const env = { CLIPPY_CONF_DIR: undefined };
+      const task = "api:lint";
+      const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
+      try {
+        const file = join(workspace.root, target);
+        symlinkSync(file, join(workspace.root, link));
+        const before = await key();
+        writeFileSync(file, threshold(2));
+        expect((await key()) === before).toBe(ignored === "link");
+        const result = await runNx(workspace, ["run", task], env);
+        expect(result.status).toBe(1);
+        const output = taskOutput(result.output, task);
+        expect(output).toContain("too many arguments");
+        expect(result.output.includes("Clippy takes its configuration")).toBe(ignored === "link");
+        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(
+          ignored === "link",
+        );
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
   it.each([".gitignore", ".nxignore"])(
     "warns when %s hides the nearer Clippy file and a hit restores a passing lint",
     async (ignore) => {

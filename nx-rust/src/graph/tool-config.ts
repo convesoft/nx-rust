@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
 import { CargoWorkspace, describeWorkspaces } from "./discovery";
 import { leavesFolder, realPath } from "./real-path";
@@ -106,7 +106,8 @@ function selectedFiles(workspaces: CargoWorkspace[], root: string, tool: Tool) {
         if (file === undefined) {
           continue;
         }
-        const inside = relative(root, realPath(file));
+        // Resolve linked folders, but keep the name Nx uses to hash a file symlink.
+        const inside = relative(root, join(realPath(dirname(file)), basename(file)));
         const shown = leavesFolder(inside) ? file : inside;
         const crates = selected.get(shown) ?? new Map<CargoPackage, CargoWorkspace>();
         crates.set(pkg, workspace);
@@ -169,7 +170,7 @@ async function warnCrates(
       continue;
     } else {
       const real = join(root, file);
-      reason = "This user file lies outside the folders of those crates.";
+      reason = "This file lies outside the folders of those crates.";
       let covered: Set<string> | undefined;
       for (const pkg of crates.keys()) {
         const folder = realPath(dirname(pkg.manifest_path));
