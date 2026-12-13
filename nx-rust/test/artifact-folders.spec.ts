@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import {
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   packageSpec,
@@ -88,10 +89,7 @@ async function expectRestored(
 ): Promise<void> {
   const tasks = ["run-many", "-t", "build", "doc", "-p", "cli", "rust"];
   const first = await runNx(workspace, tasks, env);
-  expect({ status: first.status, output: first.output }).toEqual({
-    status: 0,
-    output: expect.any(String),
-  });
+  expectStatus(first, 0);
   const paths = [
     join(workspace.root, directory, "debug/cli"),
     join(workspace.root, directory, "doc"),
@@ -104,7 +102,7 @@ async function expectRestored(
   const calls = taskCalls(workspace).length;
   const second = await runNx(workspace, tasks, env);
 
-  expect(second.status).toBe(0);
+  expectStatus(second, 0);
   for (const task of ["cli:build", "rust:doc"]) {
     expect(second.output).toMatch(new RegExp(`nx run ${task}\\s+${hit}`));
   }
@@ -154,10 +152,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
           ["run-many", "-t", "build", "doc", "-p", "cli", "rust"],
           env,
         );
-        expect({ status: first.status, output: first.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(first, 0);
         expect(existsSync(join(workspace.root, "rust/target/a/debug/cli"))).toBe(true);
         expect(existsSync(join(workspace.root, "rust/target/a/doc"))).toBe(true);
         if (changed === undefined) {
@@ -173,7 +168,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
           ["rust:doc", "doc"],
         ]) {
           const stale = await runNx(workspace, ["run", task], env);
-          expect({ task, status: stale.status }).toEqual({ task, status: 1 });
+          expectStatus(stale, 1, task);
           expect(stale.output).not.toMatch(new RegExp(hit));
           expect(stale.output).toContain(
             `${task}: Cargo's configuration has changed since Nx created the project graph: cargo now puts the artifacts of this run in ${changed ?? "rust/target"}, while the outputs of the cached ${target} name the artifact directory rust/target/a.`,
@@ -212,17 +207,14 @@ describe("a cached build or doc whose artifact directory moves after graph creat
       try {
         // 1. Without the dotenv file, the build is stored.
         const first = await runNx(workspace, ["run", "cli:build"]);
-        expect({ status: first.status, output: first.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(first, 0);
         expect(runs()).toMatch(/^v1 /);
 
         // 2. A dotenv file that Nx loads only for the task sends cargo
         // elsewhere: the key changes, and the task fails before cargo builds.
         writeFileSync(join(workspace.root, "rust/crates/cli/.env"), "CARGO_TARGET_DIR=out\n");
         const moved = await runNx(workspace, ["run", "cli:build"]);
-        expect(moved.status).toBe(1);
+        expectStatus(moved, 1);
         expect(moved.output).not.toMatch(new RegExp(hit));
         expect(moved.output).toContain(
           `cli:build: cargo puts the artifacts of this run of the cached build in rust/out, but its outputs name the artifact directory rust/target: CARGO_TARGET_DIR is "out" in the task's environment and was unset when Nx created the graph.`,
@@ -232,14 +224,14 @@ describe("a cached build or doc whose artifact directory moves after graph creat
         );
         // A batch asks cargo once for the group's directories, and fails alike.
         const movedInBatch = await runNx(workspace, ["run", "cli:build", "--batch"]);
-        expect(movedInBatch.status).toBe(1);
+        expectStatus(movedInBatch, 1);
         expect(movedInBatch.output).toContain(
           `cli:build: cargo puts the artifacts of this run of the cached build in rust/out, but its outputs name the artifact directory rust/target: CARGO_TARGET_DIR is "out" in the task's environment and was unset when Nx created the graph.`,
         );
 
         // 3. A new source under the dotenv file fails as well.
         writeFileSync(join(workspace.root, "rust/crates/cli/src/main.rs"), cliPrinting("v2"));
-        expect((await runNx(workspace, ["run", "cli:build"])).status).toBe(1);
+        expectStatus(await runNx(workspace, ["run", "cli:build"]), 1);
         expect(taskCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
         expect(existsSync(join(workspace.root, "rust/out"))).toBe(false);
 
@@ -247,7 +239,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
         rmSync(join(workspace.root, "rust/crates/cli/.env"));
         rmSync(join(workspace.root, "rust/target"), { recursive: true });
         const last = await runNx(workspace, ["run", "cli:build"]);
-        expect(last.status).toBe(0);
+        expectStatus(last, 0);
         expect(last.output).not.toMatch(new RegExp(hit));
         expect(runs()).toMatch(/^v2 /);
       } finally {
@@ -312,12 +304,10 @@ describe("a cached build or doc whose artifact directory moves after graph creat
         const [project, target] = task.split(":");
         const run = await runNx(workspace, ["run", task]);
 
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 1,
-          output: expect.stringContaining(
-            `${project}:${target}: cargo puts the artifacts of this run of the cached ${target} in rust/out, but its outputs name the artifact directory rust/target: ${variable}`,
-          ),
-        });
+        expectStatus(run, 1);
+        expect(run.output).toContain(
+          `${project}:${target}: cargo puts the artifacts of this run of the cached ${target} in rust/out, but its outputs name the artifact directory rust/target: ${variable}`,
+        );
         expect(run.output).toContain(
           "A variable that only a dotenv file of the task sets, such as a .env file in the crate's or the workspace's folder or a root .env.build, .env.doc or .env.<configuration>, is unknown when Nx creates the graph.",
         );
@@ -329,7 +319,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
 
         // Positive control: without the file, cargo runs and is logged.
         rmSync(join(workspace.root, dotenv));
-        expect((await runNx(workspace, ["run", task])).status).toBe(0);
+        expectStatus(await runNx(workspace, ["run", task]), 0);
         expect(taskCalls(workspace)).toHaveLength(1);
       } finally {
         workspace.remove();
@@ -352,13 +342,10 @@ describe("a cached build or doc whose artifact directory moves after graph creat
         for (const flags of [[], ["--batch"]]) {
           const run = await runNx(workspace, ["run", "cli:build", ...flags]);
 
-          expect({ flags, status: run.status, output: run.output }).toEqual({
-            flags,
-            status: 1,
-            output: expect.stringContaining(
-              "cli:build: `cargo metadata` could not report Cargo's directories for this task, so @convesoft/nx-rust cannot tell where cargo puts its files: cargo exited with status 101.",
-            ),
-          });
+          expectStatus(run, 1, JSON.stringify({ flags }));
+          expect(run.output).toContain(
+            "cli:build: `cargo metadata` could not report Cargo's directories for this task, so @convesoft/nx-rust cannot tell where cargo puts its files: cargo exited with status 101.",
+          );
           expect(run.output).toContain("could not load Cargo configuration");
           expect(run.output).toContain(
             `${notRun} Correct what cargo reports, such as a manifest or a configuration file that it cannot read, and run the task again.`,
@@ -401,18 +388,15 @@ describe("a cached build or doc whose targetTriple option cargo names another fo
         for (const flags of [[], ["--batch"]]) {
           const run = await runNx(workspace, ["run", task, "--targetTriple=host-tuple", ...flags]);
 
-          expect({ flags, status: run.status, output: run.output }).toEqual({
-            flags,
-            status: 1,
-            output: expect.stringContaining(
-              `${task}: the targetTriple option of this run of the cached ${target} is "host-tuple", and @convesoft/nx-rust cannot name the folder that cargo writes to for this value: cargo replaces it with the host's triple. ${notRun} Pass the host's triple itself in place of host-tuple: --targetTriple=${host}.`,
-            ),
-          });
+          expectStatus(run, 1, JSON.stringify({ flags }));
+          expect(run.output).toContain(
+            `${task}: the targetTriple option of this run of the cached ${target} is "host-tuple", and @convesoft/nx-rust cannot name the folder that cargo writes to for this value: cargo replaces it with the host's triple. ${notRun} Pass the host's triple itself in place of host-tuple: --targetTriple=${host}.`,
+          );
         }
         expect(taskCalls(workspace)).toEqual([]);
 
         const named = await runNx(workspace, ["run", task, `--targetTriple=${host}`]);
-        expect(named.status).toBe(0);
+        expectStatus(named, 0);
         expect(taskCalls(workspace)).toHaveLength(1);
       } finally {
         workspace.remove();
@@ -432,12 +416,10 @@ describe("a cached build or doc whose targetTriple option cargo names another fo
           "--targetTriple=specs/custom.json",
         ]);
 
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 1,
-          output: expect.stringContaining(
-            `cli:build: the targetTriple option of this run of the cached build is "specs/custom.json", and @convesoft/nx-rust cannot name the folder that cargo writes to for this value: it names a target specification file. ${notRun} Build with a built-in triple, or run the target uncached: set cache = false in [package.metadata.nx.targets.build] of the crate's Cargo.toml, or in the target's configuration in a project.json.`,
-          ),
-        });
+        expectStatus(run, 1);
+        expect(run.output).toContain(
+          `cli:build: the targetTriple option of this run of the cached build is "specs/custom.json", and @convesoft/nx-rust cannot name the folder that cargo writes to for this value: it names a target specification file. ${notRun} Build with a built-in triple, or run the target uncached: set cache = false in [package.metadata.nx.targets.build] of the crate's Cargo.toml, or in the target's configuration in a project.json.`,
+        );
         expect(taskCalls(workspace)).toEqual([]);
       } finally {
         workspace.remove();
@@ -451,10 +433,7 @@ describe("a cached build or doc whose targetTriple option cargo names another fo
       });
       try {
         const run = await runNx(uncached, ["run", "cli:build", "--targetTriple=host-tuple"]);
-        expect({ status: run.status, output: run.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(run, 0);
         expect(taskCalls(uncached)).toEqual([
           `build -p ${packageSpec(uncached.root, "rust", "cli")} --target host-tuple`,
         ]);

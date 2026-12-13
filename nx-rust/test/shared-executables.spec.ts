@@ -718,7 +718,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         expect(calls(workspace)).toEqual([]);
         // A task of a batch runs the same check before any cargo call.
         const batched = await nx(workspace, ["run", "alpha:build", "--batch"]);
-        expect(batched.status).toBe(1);
+        expectStatus(batched, 1);
         expect(batched.output).toContain(
           "alpha:build: tools:build writes cli into the same artifact directory, target, where cargo keeps one file for both crates",
         );

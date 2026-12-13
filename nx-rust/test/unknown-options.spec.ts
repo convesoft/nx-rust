@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type Env,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
@@ -123,7 +124,7 @@ describe("an option that the executor does not know", () => {
     () =>
       inFixture("crate-shapes", undefined, async (workspace) => {
         const command = ["run-many", "-t", "test", "build", "-p", "core-lib", "cli"];
-        expect((await runNx(workspace, command)).status).toBe(0);
+        expectStatus(await runNx(workspace, command), 0);
         const plain = sortedCalls(calls(workspace));
         // Each target's two tasks share their commands.
         expect(plain).toEqual(sortedCalls([buildCall, ...testCalls]));
@@ -133,7 +134,7 @@ describe("an option that the executor does not know", () => {
           workspace.cargo.clear();
           const result = await runNx(workspace, [...command, "--coverage", ...extra]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           // Run on its own, each task runs its group's steps itself: cli has
           // no library and so no doctest step.
           expect(sortedCalls(calls(workspace))).toEqual(
@@ -171,13 +172,13 @@ describe("an option that the executor does not know", () => {
           .sort();
         const cached = [...command, "--coverage"];
         const stored = await runNxWithCache(workspace, cached);
-        expect(stored.status).toBe(0);
+        expectStatus(stored, 0);
         expect(linesWith(stored.output, "ignoring").sort()).toEqual(lines);
 
         workspace.cargo.clear();
         const restored = await runNxWithCache(workspace, cached);
 
-        expect(restored.status).toBe(0);
+        expectStatus(restored, 0);
         expect(restoredTasks(restored.output)).toEqual([
           "cli:build",
           "cli:test",
@@ -195,7 +196,7 @@ describe("an option that the executor does not know", () => {
         workspace.cargo.clear();
         const changed = await runNxWithCache(workspace, cached);
 
-        expect(changed.status).toBe(0);
+        expectStatus(changed, 0);
         expect(restoredTasks(changed.output)).toEqual([]);
         expect(sortedCalls(calls(workspace))).toEqual(plain);
       }),
@@ -214,7 +215,7 @@ describe("an option that the executor does not know", () => {
       inFixture("crate-shapes", { "nx.json": withTargetDefaults(defaults) }, async (workspace) => {
         const result = await runNx(workspace, ["run", "core-lib:test", "--coverage"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(linesWith(result.output, "ignoring")).toEqual([
           fromCommandLine("core-lib:test", "coverage"),
         ]);
@@ -275,7 +276,7 @@ describe("an option that the executor does not know", () => {
           arrange();
           const result = await runNx(workspace, args);
 
-          expect({ source, status: result.status }).toEqual({ source, status: 0 });
+          expectStatus(result, 0, source);
           expect({ source, lines: linesWith(result.output, "ignoring") }).toEqual({
             source,
             lines: [configured],
@@ -306,7 +307,7 @@ describe("an option that the executor does not know", () => {
         async (workspace) => {
           const result = await runNx(workspace, ["run", "core-lib:test"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(linesWith(result.output, "ignoring")).toEqual([
             fromConfiguration("core-lib:test", "passWithNoTests"),
           ]);
@@ -324,7 +325,7 @@ describe("an option that the executor does not know", () => {
         async (workspace) => {
           const result = await runNx(workspace, ["run-many", "-t", "run"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(linesWith(result.output, "ignoring").sort()).toEqual([
             fromConfiguration("cli:run", "watch", "run"),
             fromConfiguration("server:run", "watch", "run"),
@@ -399,7 +400,7 @@ describe("an option passed on the command line", () => {
           for (const [args, lines] of runs) {
             const result = await runNx(workspace, args, env);
 
-            expect({ args, status: result.status }).toEqual({ args, status: 0 });
+            expectStatus(result, 0, args.join(" "));
             expect({ args, lines: linesWith(result.output, "ignoring") }).toEqual({ args, lines });
           }
           expect(calls(workspace)).toEqual(
@@ -422,7 +423,7 @@ describe("an option passed on the command line", () => {
       inFixture("crate-shapes", dependsOnBuild({ params: "forward" }), async (workspace) => {
         const result = await runNx(workspace, ["run", "core-lib:test", "--coverage"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(linesWith(result.output, "ignoring").sort()).toEqual([
           fromCommandLine("core-lib:build", "coverage"),
           fromCommandLine("core-lib:test", "coverage"),
@@ -430,7 +431,7 @@ describe("an option passed on the command line", () => {
 
         workspace.reset(dependsOnBuild({}));
         const ignored = await runNx(workspace, ["run", "core-lib:test", "--coverage"]);
-        expect(ignored.status).toBe(0);
+        expectStatus(ignored, 0);
         expect(linesWith(ignored.output, "ignoring")).toEqual([
           fromCommandLine("core-lib:test", "coverage"),
         ]);
@@ -451,7 +452,7 @@ describe("an option passed on the command line", () => {
         async (workspace) => {
           const result = await runNx(workspace, ["run", "core-lib:test"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(linesWith(result.output, "ignoring").sort()).toEqual([
             fromConfiguration("core-lib:build", "passWithNoTests", "cargo-outputs"),
             fromConfiguration("core-lib:test", "passWithNoTests"),
@@ -474,7 +475,7 @@ describe("an option passed on the command line", () => {
         async (workspace) => {
           const result = await runNx(workspace, ["run", "core-lib:test", "--", "--", "--coverage"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(linesWith(result.output, "ignoring").sort()).toEqual([
             fromConfiguration("core-lib:test", "coverage"),
             wordsFromCommandLine("core-lib:test", ["--coverage"]),
@@ -503,9 +504,9 @@ describe("an option passed on the command line", () => {
             { cwd: workspace.root, encoding: "utf8" },
           );
         write(workspace, ".gitignore", "node_modules/\n.nx/\ntarget/\n");
-        expect(git("init", "--quiet").status).toBe(0);
-        expect(git("add", "--all").status).toBe(0);
-        expect(git("commit", "--quiet", "--message", "The fixture").status).toBe(0);
+        expectStatus(git("init", "--quiet"), 0);
+        expectStatus(git("add", "--all"), 0);
+        expectStatus(git("commit", "--quiet", "--message", "The fixture"), 0);
         write(workspace, "rust/crates/internal/src/lib.rs", "pub fn changed() {}\n");
 
         const result = await runNx(workspace, [
@@ -516,7 +517,7 @@ describe("an option passed on the command line", () => {
           "--coverage",
         ]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(linesWith(result.output, "ignoring")).toEqual([
           fromCommandLine("internal:check", "coverage"),
         ]);
@@ -538,11 +539,11 @@ describe("an option that the target does not take", () => {
         ]);
         const allTargets = await runNx(workspace, ["run", "core-lib:build", "--allTargets"]);
 
-        expect(triple.status).toBe(0);
+        expectStatus(triple, 0);
         expect(linesWith(triple.output, "ignoring")).toEqual([
           notTakenFromCommandLine("core-lib:test", "targetTriple"),
         ]);
-        expect(allTargets.status).toBe(0);
+        expectStatus(allTargets, 0);
         expect(linesWith(allTargets.output, "ignoring")).toEqual([
           notTakenFromCommandLine("core-lib:build", "allTargets"),
         ]);
@@ -619,7 +620,7 @@ describe("an option of a target that another executor starts in code", () => {
               ...(batch ? ["--batch"] : []),
             ]);
 
-            expect({ batch, status: result.status }).toEqual({ batch, status: 0 });
+            expectStatus(result, 0, JSON.stringify({ batch }));
             expect(result.output.includes("the caller runs in a batch")).toBe(batch);
             expect({ batch, lines: linesFor(result.output, "core-lib:build", "fromCode") }).toEqual(
               {
@@ -650,7 +651,7 @@ describe("a command whose arguments are too long to record", () => {
         const long = names.map((name) => `--${name}=${"x".repeat(50_000)}`);
         const result = await runNx(workspace, ["run", "core-lib:check", ...long]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(taskCalls(workspace)).toEqual([checkCall]);
         expect(linesWith(result.output, "ignoring")).toEqual(
           names.map((name) => fromConfiguration("core-lib:check", name)),

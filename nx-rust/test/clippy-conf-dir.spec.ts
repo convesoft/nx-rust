@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { clippyConfigurationCommand, configuredClippyFolders } from "../src/graph/clippy-input";
-import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
+import {
+  expectStatus,
+  FixtureWorkspace,
+  HARNESS_TIMEOUT,
+  runNx,
+  taskCalls,
+  taskOutput,
+} from "./harness";
 
 // Cache keys for CLIPPY_CONF_DIR, with the real Nx hasher and a real cargo clippy:
 // the key of lint follows the file that clippy takes in the folder that the
@@ -37,14 +44,14 @@ describe("CLIPPY_CONF_DIR", () => {
       try {
         const file = join(workspace.root, "config/threshold.toml");
         symlinkSync(file, join(workspace.root, "rust/crates/api/.clippy.toml"));
-        expect((await lint()).status).toBe(0);
+        expectStatus(await lint(), 0);
         const calls = taskCalls(workspace).length;
-        expect((await lint()).status).toBe(0);
+        expectStatus(await lint(), 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
         expect(workspace.daemonLog()).not.toBe("");
         writeFileSync(file, threshold(2));
         const result = await lint();
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(taskOutput(result.output, task)).toContain("too many arguments");
         expect(result.output).not.toContain("Clippy takes its configuration");
         const affected = await runNx(
@@ -52,7 +59,7 @@ describe("CLIPPY_CONF_DIR", () => {
           ["show", "projects", "--affected", "--files=config/threshold.toml"],
           env,
         );
-        expect(affected.status).toBe(0);
+        expectStatus(affected, 0);
         expect(affected.output.split("\n")).toContain("api");
       } finally {
         await workspace.nx(["daemon", "--stop"], env);
@@ -88,7 +95,7 @@ describe("CLIPPY_CONF_DIR", () => {
         writeFileSync(file, threshold(2));
         expect((await key()) === before).toBe(warned);
         const result = await runNx(workspace, ["run", task], env);
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         const output = taskOutput(result.output, task);
         expect(output).toContain("too many arguments");
         expect(result.output.includes("Clippy takes its configuration")).toBe(warned);
@@ -118,20 +125,20 @@ describe("CLIPPY_CONF_DIR", () => {
       const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
       try {
         const first = await runNx(workspace, ["run", task], env);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         const before = await key();
         writeFileSync(join(workspace.root, file), threshold(2));
         expect(await key()).toBe(before);
         const calls = taskCalls(workspace).length;
         const hit = await runNx(workspace, ["run", task], env);
-        expect(hit.status).toBe(0);
+        expectStatus(hit, 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
         const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
-        expect(fresh.status).toBe(1);
+        expectStatus(fresh, 1);
         const output = taskOutput(fresh.output, task);
         expect(output).toContain("too many arguments");
         const graph = await runNx(workspace, ["show", "projects"], env);
-        expect(graph.status).toBe(0);
+        expectStatus(graph, 0);
         expect(graph.output).toContain(warning);
         expect(taskOutput(first.output, task)).toContain(warning);
         expect(taskOutput(hit.output, task)).toContain(warning);
@@ -141,7 +148,7 @@ describe("CLIPPY_CONF_DIR", () => {
         const override = await runNx(workspace, ["show", "projects"], {
           CLIPPY_CONF_DIR: join(workspace.root, "rust/crates/api"),
         });
-        expect(override.status).toBe(0);
+        expectStatus(override, 0);
         expect(override.output).not.toContain(warning);
       } finally {
         workspace.remove();
@@ -163,13 +170,13 @@ describe("CLIPPY_CONF_DIR", () => {
         writeFileSync(file, threshold(2));
         write("clippy.toml", threshold(5));
         const lint = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
-        expect(lint.status).toBe(0);
+        expectStatus(lint, 0);
         const output = taskOutput(lint.output, "api:lint");
         expect(output).toContain(`Clippy takes its configuration from ${file}`);
         expect(output).toContain("unless the task sets CLIPPY_CONF_DIR");
         write("clippy.toml", threshold(2));
         const changed = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
-        expect(changed.status).toBe(1);
+        expectStatus(changed, 1);
         expect(changed.output).toContain("too many arguments");
       } finally {
         workspace.remove();
@@ -190,7 +197,7 @@ describe("CLIPPY_CONF_DIR", () => {
         writeFileSync(file, threshold(2));
         symlinkSync("clippy.toml", join(workspace.root, "rust/crates/api/clippy.toml"));
         const lint = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
-        expect(lint.status).toBe(1);
+        expectStatus(lint, 1);
         const output = taskOutput(lint.output, "api:lint");
         expect(output).toContain("too many arguments");
         expect(output).toContain(`nx-rust: Clippy takes its configuration from ${file} for`);
@@ -221,18 +228,18 @@ describe("CLIPPY_CONF_DIR", () => {
         expect(graph.output).toContain(warning);
         expect(graph.output).toContain("Nx can restore a stale lint result");
         const lint = await runNx(workspace, ["run", "api:lint"], env);
-        expect(lint.status).toBe(0);
+        expectStatus(lint, 0);
         expect(taskOutput(lint.output, "api:lint")).toContain(warning);
         for (const task of ["model:lint", "api:check"]) {
           const result = await runNx(workspace, ["run", task], env);
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(taskOutput(result.output, task)).not.toContain(warning);
         }
 
         rmSync(file);
         const calls = taskCalls(workspace).length;
         const hit = await runNx(workspace, ["run", "api:lint"], env);
-        expect(hit.status).toBe(0);
+        expectStatus(hit, 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
         expect(taskOutput(hit.output, "api:lint")).toContain(warning);
         expect((await runNx(workspace, ["show", "projects"], env)).output).not.toContain(warning);
@@ -251,7 +258,7 @@ describe("CLIPPY_CONF_DIR", () => {
       const parent = dirname(workspace.root);
       const show = async (directory?: string) => {
         const result = await runNx(workspace, ["show", "projects"], { CLIPPY_CONF_DIR: directory });
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         return result.output;
       };
       const warning = "nx-rust: Clippy takes its configuration from ";
@@ -499,22 +506,22 @@ describe("CLIPPY_CONF_DIR", () => {
       const file = inside === undefined ? join(conf, "clippy.toml") : join(workspace.root, inside);
       mkdirSync(dirname(file), { recursive: true });
       // Runs api:lint and says whether cargo ran.
-      const lint = async () => {
+      const lint = async (expected: number) => {
         const calls = taskCalls(workspace).length;
-        const { status } = await runNx(workspace, ["run", "api:lint"], env);
-        return { status, ran: taskCalls(workspace).length > calls };
+        expectStatus(await runNx(workspace, ["run", "api:lint"], env), expected);
+        return taskCalls(workspace).length > calls;
       };
       try {
         writeFileSync(file, threshold(5));
-        const first = await lint();
-        const again = await lint();
+        const first = await lint(0);
+        const again = await lint(0);
         writeFileSync(file, threshold(2));
-        const lowered = await lint();
+        const lowered = await lint(1);
 
         expect({ first, again, lowered }).toEqual({
-          first: { status: 0, ran: true },
-          again: { status: 0, ran: false },
-          lowered: { status: 1, ran: true },
+          first: true,
+          again: false,
+          lowered: true,
         });
       } finally {
         workspace.remove();

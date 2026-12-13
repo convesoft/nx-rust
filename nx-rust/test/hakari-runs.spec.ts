@@ -14,6 +14,7 @@ import {
   cargoHakariFolder,
   composed,
   type Env,
+  expectStatus,
   type FileChanges,
   findExecutable,
   FixtureWorkspace,
@@ -170,7 +171,7 @@ describe("the hakari strategy in runs", () => {
       const workspace = hakariCopy();
       try {
         const first = await nx(workspace, ["run-many", "-t", "build", "-p", "a"]);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(first.output).toContain("stub cargo-hakari hakari generate --diff");
         expect(first.output).toContain("stub cargo-hakari hakari manage-deps --dry-run");
         expect(ran(workspace)).toEqual(["build -p a"]);
@@ -191,7 +192,7 @@ describe("the hakari strategy in runs", () => {
           "a,b",
           "--skip-nx-cache",
         ]);
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         expect(ran(workspace)).toEqual(["build --keep-going --message-format=json -p a -p b"]);
         expect(unitTimes(workspace)).toEqual(times);
         expect(features(workspace)).toBe("f1 f2");
@@ -210,10 +211,10 @@ describe("the hakari strategy in runs", () => {
       const workspace = hakariCopy();
       try {
         const run = await nx(workspace, ["run-many", "-t", "test", "-p", "a,b"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(ran(workspace)).toEqual(["test --no-fail-fast -p a -p b"]);
         const again = await nx(workspace, ["run-many", "-t", "test", "-p", "a,b"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restored(again.output, "a:test") && restored(again.output, "b:test")).toBe(true);
         expect(ran(workspace)).toEqual([]);
       } finally {
@@ -267,7 +268,7 @@ describe("the hakari strategy in runs", () => {
             "--skip-nx-cache",
             ...flags,
           ]);
-          expect(run.status).toBe(0);
+          expectStatus(run, 0);
           expect(ran(workspace).sort()).toEqual([...expected].sort());
         }
       } finally {
@@ -291,7 +292,7 @@ describe("the hakari strategy in runs", () => {
             "a,b",
             `--targetTriple=${musl}`,
           ]);
-          expect(unlisted.status).toBe(0);
+          expectStatus(unlisted, 0);
           expect(ran(workspace).sort()).toEqual([
             `check --all-targets -p a --target ${musl}`,
             `check --all-targets -p b --target ${musl}`,
@@ -310,7 +311,7 @@ describe("the hakari strategy in runs", () => {
             `--targetTriple=${musl}`,
             "--skip-nx-cache",
           ]);
-          expect(listed.status).toBe(0);
+          expectStatus(listed, 0);
           expect(ran(workspace)).toEqual([
             `check --all-targets --keep-going --message-format=json -p a -p b --target ${musl}`,
           ]);
@@ -329,12 +330,12 @@ describe("the hakari strategy in runs", () => {
       const config = join(workspace.root, "hakari", ".config", "hakari.toml");
       try {
         // The lockfile task writes the digests that the keys read.
-        expect((await nx(workspace, ["run", "a:check"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "a:check"]), 0);
         const hakariKey = (await workspace.hashTasks(["a:check"]))["a:check"].value;
         const passing = readFileSync(config, "utf8");
         writeFileSync(config, hakariConfiguration("workspace-hack", []));
         const fallback = await nx(workspace, ["run", "a:check"]);
-        expect(fallback.status).toBe(0);
+        expectStatus(fallback, 0);
         expect(fallback.output).toContain(
           "the Cargo workspace in hakari uses the feature strategy workspace-build in place of hakari, because platforms does not list the host's triple",
         );
@@ -364,7 +365,7 @@ describe("the hakari strategy in runs", () => {
       });
       try {
         const run = await nx(workspace, ["run", "a:check"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "a:check: this task does not depend on the hakari-check task of its Cargo workspace, in hakari",
         );
@@ -447,7 +448,7 @@ describe("the hakari strategy in runs", () => {
               `${name}:build: the locked dependencies of b had the digest`,
             );
           }
-          expect(run.status).toBe(failing.length === 0 ? 0 : 1);
+          expectStatus(run, failing.length === 0 ? 0 : 1);
         }
       } finally {
         workspace.remove();
@@ -494,15 +495,15 @@ if (hakari === undefined) {
 
         const build = ["run-many", "-t", "build", "-p"];
         const single = await nx(workspace, [...build, "a"], real);
-        expect(single.status).toBe(0);
+        expectStatus(single, 0);
         const alone = features(workspace);
         const combined = await nx(workspace, [...build, "a,b", "--skip-nx-cache"], real);
-        expect(combined.status).toBe(0);
+        expectStatus(combined, 0);
         const together = features(workspace);
 
         unlinkSync(join(cwd, "target", "debug", "a"));
         const again = await nx(workspace, [...build, "a"], real);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restored(again.output, "a:build")).toBe(true);
         expect([alone, together, features(workspace)]).toEqual(["f1 f2", "f1 f2", "f1 f2"]);
         expect(single.output).toContain("member a in hakari/a/Cargo.toml");
@@ -542,7 +543,7 @@ if (hakari === undefined) {
       const workspace = hakariCopy();
       try {
         const passing = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"], real);
-        expect(passing.status).toBe(0);
+        expectStatus(passing, 0);
         const hashes = await workspace.hashTasks(["a:check", "b:check"]);
         for (const [file, change] of Object.entries(changes)) {
           const path = join(workspace.root, file);
@@ -555,7 +556,7 @@ if (hakari === undefined) {
         }
         cargo(workspace, "update", "--workspace", "--offline");
         const stale = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"], real);
-        expect(stale.status).toBe(1);
+        expectStatus(stale, 1);
         expect(stale.output).toContain("hakari-check: `cargo hakari");
         expect(stale.output).toContain(
           "Run `cargo hakari generate` and `cargo hakari manage-deps`",
@@ -573,7 +574,7 @@ if (hakari === undefined) {
         const after = await workspace.hashTasks(["a:check", "b:check"]);
         expect(after["a:check"].value).not.toBe(hashes["a:check"].value);
         const fixed = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"], real);
-        expect(fixed.status).toBe(0);
+        expectStatus(fixed, 0);
         expect(ran(workspace)).toEqual([
           "check --all-targets --keep-going --message-format=json -p a -p b",
         ]);
@@ -598,7 +599,7 @@ if (hakari === undefined) {
             CARGO_NET_OFFLINE: "true",
           },
         );
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain("hakari:hakari-check: `cargo hakari generate --diff` failed");
       } finally {
         workspace.remove();
@@ -612,8 +613,8 @@ if (hakari === undefined) {
     async () => {
       const workspace = hakariCopy();
       try {
-        const run = await nx(workspace, ["run", "hakari:hakari-check"], real);
-        expect(run.status).toBe(0);
+        const { status, output } = await nx(workspace, ["run", "hakari:hakari-check"], real);
+        expect({ status, output: status === 0 ? "" : output }).toEqual({ status: 0, output: "" });
       } finally {
         workspace.remove();
       }
@@ -652,7 +653,7 @@ describe("hakari-check without cargo-hakari", () => {
       try {
         expect(tool.installed(context)).toBe(false);
         const missing = await nx(workspace, args, tools.env());
-        expect(missing.status).toBe(1);
+        expectStatus(missing, 1);
         expect(missing.output).toContain(
           `hakari:hakari-check: ${missingToolMessage(tool, ["the hakari-check target of the Cargo workspace in hakari"])}`,
         );
@@ -665,7 +666,7 @@ describe("hakari-check without cargo-hakari", () => {
         tools.install(tools.path, "cargo-hakari", "the stand-in ran");
         expect(tool.installed(context)).toBe(true);
         const present = await nx(workspace, args, tools.env());
-        expect(present.status).toBe(0);
+        expectStatus(present, 0);
         expect(present.output).toContain("the stand-in ran");
       } finally {
         workspace.remove();
@@ -690,7 +691,7 @@ describe("the cargo strategy", () => {
         expect(ran(workspace)).toEqual([
           `check --all-targets --keep-going --message-format=json -p a -p b ${unification}`,
         ]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toMatch(/-Z.*nightly/);
         expect(run.output).not.toContain("hakari-check");
         const again = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"]);

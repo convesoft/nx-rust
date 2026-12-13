@@ -23,6 +23,7 @@ import {
 import { contextRecordFile, readContextRecord } from "../src/executors/baseline-context";
 import {
   affectedReport,
+  expectStatus,
   FixtureWorkspace,
   GraphCreationError,
   HARNESS_TIMEOUT,
@@ -510,7 +511,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
     async () => {
       fixture.report("miss-no-coverage");
       const run = await fixture.collect();
-      expect(run.status).toBe(0);
+      expectStatus(run, 0);
       expect(run.output).toContain(
         "rust:coverage-baseline: collects the coverage of every test into an empty database with cargo affected collect, because the baseline has no record of the context of its last collection, as on the first run or after a collection that failed or was stopped, so the coverage it holds cannot be kept.",
       );
@@ -552,7 +553,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       await fixture.earlierBaseline(fixture.env(), { cargo: { features: ["extra"] } });
       fixture.report("hit-with-divergence", 2);
       const run = await fixture.collect(["--features=extra"]);
-      expect(run.status).toBe(0);
+      expectStatus(run, 0);
       expect(run.output).toContain(
         "re-collects the coverage of the affected and new tests with cargo affected collect --diff, because the baseline holds usable data, whose oldest collection is 2 commits behind HEAD, within fullCollectThreshold (100).",
       );
@@ -593,7 +594,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       writeFileSync(join(fixture.rust, "target/affected/coverage.db-shm"), "");
       fixture.report("hit-with-divergence", 5);
       const run = await fixture.collect(["--fullCollectThreshold=4"]);
-      expect(run.status).toBe(0);
+      expectStatus(run, 0);
       expect(run.output).toContain(
         "because the oldest collection of the baseline is 5 commits behind HEAD, more than fullCollectThreshold (4).",
       );
@@ -604,7 +605,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       expect("context" in fixture.record()).toBe(true);
 
       const forced = await fixture.collect(["--fullCollect"]);
-      expect(forced.status).toBe(0);
+      expectStatus(forced, 0);
       expect(forced.output).toContain("because the option fullCollect asks for it.");
       // No status: the option decides.
       expect(fixture.stub.calls().map((args) => args[1])).toEqual(["status", "collect", "collect"]);
@@ -620,7 +621,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       const before = readFileSync(join(fixture.rust, contextRecordFile), "utf8");
       fixture.report("miss-fingerprint");
       const run = await fixture.collect(["--diffOnly"]);
-      expect(run.status).toBe(0);
+      expectStatus(run, 0);
       expect(run.output).toContain(
         "rust:coverage-baseline: collects nothing, because the report shows no usable data: its cache status is miss-fingerprint, which needs a full collection, and the option diffOnly leaves that to a run with --fullCollect.",
       );
@@ -634,7 +635,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
     "sets a build directory of its own only with separateBuildDir",
     async () => {
       fixture.report("miss-no-coverage");
-      expect((await fixture.collect(["--separateBuildDir"])).status).toBe(0);
+      expectStatus(await fixture.collect(["--separateBuildDir"]), 0);
       expect(fixture.stub.collections()[0].env.CARGO_BUILD_BUILD_DIR).toBe(
         join(fixture.rust, "target", "affected", "build"),
       );
@@ -699,7 +700,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         const before = existsSync(recordFile) ? readFileSync(recordFile, "utf8") : undefined;
         const calls = fixture.stub.calls().length;
         const skipped = await fixture.collect(["--diffOnly"]);
-        expect({ name, status: skipped.status }).toEqual({ name, status: 0 });
+        expectStatus(skipped, 0, name);
         expect(skipped.output).toContain(
           `rust:coverage-baseline: collects nothing, ${reason.replace(/\.$/, "")}, which needs a full collection`,
         );
@@ -711,7 +712,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         expect(fixture.stub.calls().length).toBe(calls);
 
         const full = await fixture.collect();
-        expect({ name, status: full.status }).toEqual({ name, status: 0 });
+        expectStatus(full, 0, name);
         expect(full.output).toContain(
           `rust:coverage-baseline: collects the coverage of every test into an empty database with cargo affected collect, ${reason}`,
         );
@@ -747,7 +748,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         const env = fixture.env({ NX_RUST_STUB_COLLECT_STATUS: "100" });
         const run = await fixture.collect(kind === "full" ? ["--features=extra"] : [], env);
         expect(fixture.stub.collections()[0].args.includes("--diff")).toBe(kind === "--diff");
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "rust:coverage-baseline: cargo affected collect failed or was stopped, as its output above says, so the baseline has no record of its context",
         );
@@ -760,7 +761,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
           ["run", "basics:test", "--skip-nx-cache"],
           fixture.env(),
         );
-        expect(tests.status).toBe(0);
+        expectStatus(tests, 0);
         expect(taskOutput(tests.output, "basics:test")).toContain(
           "basics:test: runs the full suite, because the baseline has no record of the context it was collected in",
         );
@@ -786,7 +787,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       }
       process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
       const run = await running;
-      expect(run.status).toBe(1);
+      expectStatus(run, 1);
       expect(fixture.exists(contextRecordFile)).toBe(false);
       expect(fixture.exists(collectionLockFile)).toBe(false);
     },
@@ -802,7 +803,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       writeFileSync(join(fixture.rust, collectionLockFile), `${process.pid}\n`);
       fixture.report("hit-exact");
       const run = await fixture.collect();
-      expect(run.status).toBe(1);
+      expectStatus(run, 1);
       expect(run.output).toContain(
         `rust:coverage-baseline: another collection of the coverage baseline runs in this checkout (process ${process.pid})`,
       );
@@ -822,7 +823,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         ["run", "basics:test", "--skip-nx-cache"],
         fixture.env({ NX_RUST_STUB_STATUS_CHANGES_RECORD: "1" }),
       );
-      expect(tests.status).toBe(0);
+      expectStatus(tests, 0);
       expect(taskOutput(tests.output, "basics:test")).toContain(
         "basics:test: runs the full suite, because the record of the baseline's context changed while the task ran",
       );
@@ -847,7 +848,7 @@ describeWithNextest("the coverage baseline target without its tools", () => {
       try {
         const env = hidden.env(fixture.env());
         const run = await fixture.collect([], env);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "rust:coverage-baseline: cargo-affected is not installed, but the coverage-baseline target of the Cargo workspace in rust needs it. Install it as https://github.com/max-sixty/cargo-affected describes.",
         );
@@ -864,7 +865,7 @@ describeWithNextest("the coverage baseline target without its tools", () => {
       const hidden = new HiddenCargoAffected(["cargo-nextest"]);
       try {
         const run = await fixture.collect([], hidden.env(fixture.env()));
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "rust:coverage-baseline: cargo-nextest is not installed, but the coverage collection of the coverage-baseline target of the Cargo workspace in rust needs it. Install it as https://nexte.st/docs/installation/ describes.",
         );
@@ -902,7 +903,7 @@ describeWithNextest("the coverage baseline target without its tools", () => {
               !existsSync(join(entry, "llvm-cov")) && !existsSync(join(entry, "llvm-profdata")),
           );
         const run = await fixture.collect([], { ...env, PATH: [folder, ...path].join(delimiter) });
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "rust:coverage-baseline: The llvm-tools component (llvm-cov and llvm-profdata) is not installed, but the coverage collection of the coverage-baseline target of the Cargo workspace in rust needs it. Install it with `rustup component add llvm-tools`",
         );

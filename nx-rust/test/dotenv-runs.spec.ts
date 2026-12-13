@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   nxRelease,
@@ -58,7 +59,7 @@ it(
           ["run", "indep:test", mode, "--skip-nx-cache"],
           preload(workspace),
         );
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           `indep:test: ${file} makes Nx look up NX_FORKED_TASK_EXECUTOR where it expands VALUE`,
         );
@@ -82,7 +83,7 @@ it(
     });
     try {
       const result = await runNx(workspace, ["run", "rust:coverage-baseline"], preload(workspace));
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toContain(
         `rust:coverage-baseline: ${file} makes Nx look up NX_FORKED_TASK_EXECUTOR where it expands VALUE`,
       );
@@ -105,7 +106,7 @@ it(
         ["publish", "--dry-run", "--projects", "pub-base"],
         preload(copy.workspace),
       );
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toContain(
         `pub-base:nx-release-publish: ${file} makes Nx look up NX_FORKED_TASK_EXECUTOR where it expands VALUE`,
       );
@@ -124,7 +125,7 @@ it(
     const workspace = FixtureWorkspace.create("batch-groups", files);
     try {
       const result = await runNx(workspace, ["run", "indep:test", "--batch"], preload(workspace));
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toContain("Run the tasks with --batch=false");
       expect(result.output).not.toContain("NX_BATCH_MODE=false");
     } finally {
@@ -136,11 +137,38 @@ it(
         ["publish", "--dry-run", "--projects", "pub-base"],
         preload(copy.workspace),
       );
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toContain("Run the tasks with NX_BATCH_MODE=false");
       expect(result.output).not.toContain("--batch=false");
       expect(registryCalls(copy)).toEqual([]);
     });
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-BATCHING
+it(
+  "refuses a nested escaped reference before Cargo runs alone or in a batch",
+  async () => {
+    const file = "rust/crates/indep/.env.test";
+    const workspace = FixtureWorkspace.create("batch-groups", {
+      [file]: "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n",
+    });
+    try {
+      for (const mode of ["--batch=false", "--batch"]) {
+        const result = await runNx(workspace, ["run", "indep:test", mode], {
+          A: undefined,
+          B: undefined,
+          K: undefined,
+          V: undefined,
+        });
+        expect(result.status).toBe(1);
+        expect(result.output).toContain(`indep:test: ${file} expands V`);
+        expect(taskCalls(workspace)).toEqual([]);
+      }
+    } finally {
+      workspace.remove();
+    }
   },
   HARNESS_TIMEOUT,
 );

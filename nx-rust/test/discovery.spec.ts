@@ -7,6 +7,7 @@ import { registrationOf } from "../src/graph/registration";
 import {
   CargoCall,
   discoveryProbeEntry,
+  expectStatus,
   FileChanges,
   pluginEntry as fixturePlugin,
   FixtureName,
@@ -210,7 +211,7 @@ describe("workspace discovery through Nx", () => {
           env: testEnvironment(env),
           encoding: "utf8",
         });
-        expect(full.status).not.toBe(0);
+        expectStatus(full, "nonzero");
         expect(full.stderr).toContain("serde");
       } finally {
         workspace.remove();
@@ -377,15 +378,10 @@ describe("failed discovery", () => {
           const ofTask = task.output.slice(task.output.indexOf("> nx run server:check"));
           const first =
             "nx-rust: `cargo metadata` failed for shared/crates/model/Cargo.toml, a path dependency of backend/crates/server/Cargo.toml that has no project of its own";
-          expect(shown.status).toBe(0);
+          expectStatus(shown, 0);
           expect(printed.split(first)).toHaveLength(2);
-          expect({
-            status: task.status,
-            header: task.output.includes("> nx run server:check"),
-          }).toEqual({
-            status: 0,
-            header: true,
-          });
+          expectStatus(task, 0);
+          expect(task.output).toContain("> nx run server:check");
           for (const text of [
             first,
             message,

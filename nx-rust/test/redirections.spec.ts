@@ -15,6 +15,7 @@ import { readRedirections } from "../src/cargo/redirections";
 import { cargoMetadataOf } from "../src/graph/collisions";
 import {
   applyFileChanges,
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureWorkspace,
@@ -208,9 +209,10 @@ async function printedByTask(
   task: string,
   text: string,
   env: Record<string, string> = {},
-): Promise<{ task: string; status: number | null; warned: boolean }> {
+): Promise<{ task: string; warned: boolean }> {
   const { status, output } = await runNx(workspace, ["run", task], env);
-  return { task, status, warned: taskOutput(output, task).includes(text) };
+  expectStatus({ status, output }, 0, task);
+  return { task, warned: taskOutput(output, task).includes(text) };
 }
 
 /**
@@ -500,7 +502,7 @@ describe("edges to redirected crates", () => {
 
         expect(edges(graph)).toEqual(committed);
         expect(before.output).not.toContain("outside the repository");
-        expect(after.status).toBe(0);
+        expectStatus(after, 0);
         // The Cargo home applies to both workspaces; shared has no member
         // with a registry dependency, so it gets no edge.
         for (const text of [
@@ -514,7 +516,6 @@ describe("edges to redirected crates", () => {
         for (const task of ["api:fmt-check", "types:fmt-check", "rust:lockfile"]) {
           expect(await printedByTask(workspace, task, `nx-rust: ${config} sets`, env)).toEqual({
             task,
-            status: 0,
             warned: true,
           });
         }
@@ -569,9 +570,9 @@ describe("edges to redirected crates", () => {
         expect(edges(graph)).toEqual(
           committed.filter(([source, target]) => config || ![source, target].includes("rust")),
         );
-        expect(seen.status).toBe(0);
+        expectStatus(seen, 0);
         expect(seen.output).not.toContain(start);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         for (const text of texts) {
           expect(shown.output).toContain(text);
         }
@@ -580,7 +581,7 @@ describe("edges to redirected crates", () => {
           ["api:fmt-check", true],
           ["types:fmt-check", false],
         ] as const) {
-          expect(await printedByTask(workspace, task, start)).toEqual({ task, status: 0, warned });
+          expect(await printedByTask(workspace, task, start)).toEqual({ task, warned });
         }
       } finally {
         workspace.remove();
@@ -608,7 +609,6 @@ describe("edges to redirected crates", () => {
         for (const task of ["types:fmt-check", "api:fmt-check"]) {
           expect(await printedByTask(workspace, task, warning, env)).toEqual({
             task,
-            status: 0,
             warned: true,
           });
         }
@@ -718,7 +718,7 @@ describe("edges to redirected crates", () => {
           "--json",
         ]);
 
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         // util has no edge to model, which depends on it, but its targets
         // hash model's folder; plain has no
         // registry dependency.
@@ -831,7 +831,7 @@ describe("edges to redirected crates", () => {
         const shown = await workspace.nx(["show", "projects"]);
 
         expect(edges(graph)).toEqual(committed);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         expect(shown.output).toContain("`cargo metadata` failed for rust/local/Cargo.toml");
         expect(shown.output).toContain("believes it's in a workspace");
         expect(shown.output).toContain(
@@ -873,7 +873,7 @@ describe("edges to redirected crates", () => {
             (a, b) => compare(a[0], b[0]) || compare(a[1], b[1]),
           ),
         );
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         expect(shown.output).toContain("`cargo metadata` failed for other/stray/Cargo.toml");
       } finally {
         workspace.remove();
@@ -919,7 +919,7 @@ describe("edges to redirected crates", () => {
         ]);
 
         expect(edges(graph).filter(([source]) => source !== "backend")).toEqual([["server", "b"]]);
-        expect(affected.status).toBe(0);
+        expectStatus(affected, 0);
         // The JSON is the last line, after any warning of graph creation.
         expect(JSON.parse(affected.output.trim().split("\n").pop()).sort()).toEqual([
           "b",
@@ -983,7 +983,7 @@ describe("edges to redirected crates", () => {
         ]);
 
         expect(edges(graph).filter(([source]) => source !== "backend")).toEqual([["server", "b"]]);
-        expect(affected.status).toBe(0);
+        expectStatus(affected, 0);
         // The JSON is the last line, after any warning of graph creation.
         expect(JSON.parse(affected.output.trim().split("\n").pop()).sort()).toEqual([
           "b",
@@ -1017,7 +1017,7 @@ describe("edges to redirected crates", () => {
           const shown = await workspace.nx(["show", "projects"]);
 
           expect(edges(graph)).toEqual(committed);
-          expect(shown.status).toBe(0);
+          expectStatus(shown, 0);
           expect(shown.output).toContain("rust/.cargo/broken.toml, which");
           expect(warnedProjects(graph, "rust/.cargo/broken.toml, which")).toEqual(rustProjects);
         } finally {
@@ -1049,7 +1049,7 @@ describe("edges to redirected crates", () => {
         const shown = await workspace.nx(["show", "projects"]);
 
         expect(edges(graph)).toEqual(withModelPathDependencies(committed));
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
       } finally {
         workspace.remove();
       }
@@ -1189,7 +1189,7 @@ describe("crates with a project behind a redirected crate without one", () => {
         `--files=${plainSource}`,
         "--json",
       ]);
-      expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+      expectStatus({ status, output }, 0);
       return {
         graph,
         keysDiffer: Object.fromEntries(
@@ -1456,7 +1456,7 @@ describe("crates with a project behind a redirected crate without one", () => {
           ["rust", "{workspaceRoot}/third_party/out/package/copy/Cargo.toml"],
         ]);
         expect(edges(graph)).toContainEqual(["api", "plain"]);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         expect(shown.output).toContain("`cargo metadata` failed for third_party/broken/Cargo.toml");
         expect(shown.output).toContain(failed("third_party/broken/Cargo.toml"));
         // A crate that cargo refuses to report keeps its folder and loses
@@ -1506,7 +1506,7 @@ describe("crates with a project behind a redirected crate without one", () => {
           ["show", "projects", "--affected", `--files=${plainSource}`, "--json"],
           daemon,
         );
-        expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus({ status, output }, 0);
         // The JSON is the last line, after any warning of graph creation.
         return JSON.parse(output.trim().split("\n").pop()).sort();
       };
@@ -1655,7 +1655,7 @@ describe("the crates that cargo builds with a crate whose edge is left out", () 
           "b:test": true,
           "d:test": false,
         });
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         // The JSON is the last line, after any warning of graph creation.
         expect(JSON.parse(output.trim().split("\n").pop()).sort()).toEqual(["a", "b", "c", "rust"]);
       } finally {

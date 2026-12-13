@@ -14,6 +14,7 @@ import { baselineCommits } from "../src/executors/test-mode";
 import {
   cargoAffectedFolder,
   commitAll,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   gitIn,
@@ -471,7 +472,7 @@ describeReal("affected runs and a runtime input that git cannot see", () => {
           ["run", "basics:test", "--skip-nx-cache"],
           env,
         );
-        expect(affected.status).toBe(1);
+        expectStatus(affected, 1);
         expect(affected.output).toContain("basics:test: runs the full suite, because the baseline");
         expect(affected.output).toContain(
           "the output of the runtime input `cat ../outside-data.txt` differs",
@@ -481,7 +482,7 @@ describeReal("affected runs and a runtime input that git cannot see", () => {
           ...env,
           NX_RUST_TEST_MODE: "full",
         });
-        expect(full.status).toBe(1);
+        expectStatus(full, 1);
       } finally {
         rmSync(outside, { force: true });
         fixture.remove();
@@ -510,7 +511,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           ...testEnv,
           AFFECTED_FIXTURE_MODE: mode,
         });
-        expect(collected.status).toBe(0);
+        expectStatus(collected, 0);
         fixture.edit("rust/crates/basics/src/math.rs", (text) =>
           text.replace("x * 3", "x + x + x"),
         );
@@ -557,7 +558,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
       try {
         writeFileSync(outside, "one\n");
         const collected = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
-        expect(collected.status).toBe(0);
+        expectStatus(collected, 0);
         expect(collected.output).toContain(
           "rust:coverage-baseline: collects the coverage of every test into an empty database with cargo affected collect, because the baseline has no record of the context of its last collection, as on the first run or after a collection that failed or was stopped, so the coverage it holds cannot be kept.",
         );
@@ -593,7 +594,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           ["run", "basics:test", "--features=extra", "--skip-nx-cache"],
           env(),
         );
-        expect(features.status).toBe(0);
+        expectStatus(features, 0);
         expect(features.output).toContain("basics:test: runs the full suite, because the baseline");
         expect(features.output).toContain("--features (none at the collection, extra now) differs");
 
@@ -610,7 +611,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         // is written again.
         commitAll(fixture.top, "change triple");
         const again = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(again.output).toContain(
           "rust:coverage-baseline: re-collects the coverage of the affected and new tests with cargo affected collect --diff",
         );
@@ -629,7 +630,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         );
         commitAll(fixture.top, "break a test");
         const failed = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
-        expect(failed.status).toBe(1);
+        expectStatus(failed, 1);
         expect(failed.output).toContain(
           "rust:coverage-baseline: cargo affected collect failed or was stopped",
         );
@@ -639,7 +640,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           ["run", "basics:test", "--skip-nx-cache"],
           env(),
         );
-        expect(afterFailure.status).toBe(0);
+        expectStatus(afterFailure, 0);
         expect(afterFailure.output).toContain(
           "basics:test: runs the full suite, because the baseline has no record of the context it was collected in",
         );
@@ -668,21 +669,21 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         fixture.workspace.cargo.environment(realEnv({ REVIEW_MODE: mode }));
       try {
         const first = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env("a"));
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
 
         const second = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env("b"));
         expect(second.output).toContain(
           "rust:coverage-baseline: collects the coverage of every test into an empty database with cargo affected collect, because the last collection ran in another context, so the coverage it holds cannot be kept: the variable REVIEW_MODE differs.",
         );
         // The full collection runs double_works, which fails with b.
-        expect(second.status).toBe(1);
+        expectStatus(second, 1);
 
         const affected = await runNx(
           fixture.workspace,
           ["run", "basics:test", "--skip-nx-cache"],
           env("b"),
         );
-        expect(affected.status).toBe(1);
+        expectStatus(affected, 1);
         expect(affected.output).toContain(
           "basics:test: runs the full suite, because the baseline has no record of the context it was collected in",
         );

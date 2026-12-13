@@ -178,6 +178,13 @@ describe("the check of a task's dotenv files", () => {
         ".env": "NAME=x$NX_FORKED_TASK_\nVALUE=\\$NAMEEXECUTOR $NAME\n",
       }),
     ).toContain("an unbraced $ reference that can join adjacent text");
+    // A later literal dollar does not clear an earlier replacement site.
+    expect(
+      freshCheck(
+        { ".env": "K=plain\nV=${K}\nA=x$NX_FORKED_TASK_\n" },
+        { K: "\\$AEXECUTOR \\$ $A" },
+      ),
+    ).toContain("an unbraced $ reference that can join adjacent text");
     expect(
       freshCheck({
         ".env": "A=x$NX_FORKED_TASK_\nB=$A\nVALUE=\\$AEXECUTOR ${B}\n",

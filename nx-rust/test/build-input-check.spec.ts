@@ -13,6 +13,7 @@ import type { BuildRecordSource } from "../src/graph/build-records";
 import {
   applyFileChanges,
   Env,
+  expectStatus,
   FileChanges,
   FixtureName,
   fixtureNames,
@@ -163,7 +164,7 @@ describe("the check of a build's dependency files", () => {
           fixture === "publish-crates" ? offlineRegistryKeyEnv : {},
         );
         expect(output).not.toContain(failure);
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
       });
     },
     HARNESS_TIMEOUT,
@@ -181,7 +182,7 @@ describe("the check of a build's dependency files", () => {
         const line =
           'fileInputs = ["../../../shared/assets/logo.txt", "../../../shared/banner.txt", "../../../shared/proto.txt"]';
         const first = await nx(workspace, ["run", "reader:build"]);
-        expect(first.status).not.toBe(0);
+        expectStatus(first, "nonzero");
         expect(first.output).toContain(`reader:build: ${failure}`);
         expect(listedFiles(first.output, "reader")).toEqual(files);
         expect(first.output).toContain(
@@ -194,13 +195,13 @@ describe("the check of a build's dependency files", () => {
 
         // A batch runs the check after its group's command, and fails alike.
         const inBatch = await nx(workspace, ["run", "reader:build", "--batch"]);
-        expect(inBatch.status).not.toBe(0);
+        expectStatus(inBatch, "nonzero");
         expect(inBatch.output).toContain(`reader:build: ${failure}`);
         expect(listedFiles(inBatch.output, "reader")).toEqual(files);
 
         // Nothing is stored, so the next run builds again, compiling nothing.
         const second = await nx(workspace, ["run", "reader:build"]);
-        expect(second.status).not.toBe(0);
+        expectStatus(second, "nonzero");
         expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
         expect(second.output).not.toContain("Compiling");
         expect(listedFiles(second.output, "reader")).toEqual(files);
@@ -208,10 +209,10 @@ describe("the check of a build's dependency files", () => {
         // With NX_CACHE_FAILURES, Nx stores the failure and replays it.
         const env = { NX_CACHE_FAILURES: "true" };
         const stored = await nx(workspace, ["run", "reader:build"], env);
-        expect(stored.status).not.toBe(0);
+        expectStatus(stored, "nonzero");
         expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
         const replayed = await nx(workspace, ["run", "reader:build"], env);
-        expect(replayed.status).not.toBe(0);
+        expectStatus(replayed, "nonzero");
         // Nx 24 marks no replayed failure as restored: cargo did not run.
         expect(cargoCalls(workspace)).toEqual([]);
         expect(listedFiles(replayed.output, "reader")).toEqual(files);
@@ -220,10 +221,10 @@ describe("the check of a build's dependency files", () => {
         applyFileChanges(workspace.root, { "rust/crates/reader/Cargo.toml": crateTable(line) });
         const declared = await nx(workspace, ["run", "reader:build"], env);
         expect(declared.output).not.toContain(failure);
-        expect(declared.status).toBe(0);
+        expectStatus(declared, 0);
         expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
         const next = await nx(workspace, ["run", "reader:build"]);
-        expect(next.status).toBe(0);
+        expectStatus(next, 0);
         expect(restored(next.output, "reader:build")).toBe(true);
         expect(cargoCalls(workspace)).toEqual([]);
       });
@@ -245,7 +246,7 @@ describe("the check of a build's dependency files", () => {
         await inFixture("undeclared-files", declaration, async (workspace) => {
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
           expect(output).not.toContain(failure);
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
         });
       }
     },
@@ -269,7 +270,7 @@ describe("the check of a build's dependency files", () => {
         async (workspace) => {
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
           expect(output).not.toContain(failure);
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
         },
       );
@@ -292,7 +293,7 @@ describe("the check of a build's dependency files", () => {
         },
         async (workspace) => {
           const first = await nx(workspace, ["run", "reader:build"]);
-          expect(first.status).not.toBe(0);
+          expectStatus(first, "nonzero");
           expect(listedFiles(first.output, "reader")).toContain(
             "rust/crates/plain/src/lib.rs, in the folder rust/crates, which cargo records as a whole",
           );
@@ -309,7 +310,7 @@ describe("the check of a build's dependency files", () => {
           });
           const declared = await nx(workspace, ["run", "reader:build"]);
           expect(declared.output).not.toContain(failure);
-          expect(declared.status).toBe(0);
+          expectStatus(declared, 0);
         },
       );
     },
@@ -331,7 +332,7 @@ describe("the check of a build's dependency files", () => {
         },
         async (workspace) => {
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
-          expect(status).not.toBe(0);
+          expectStatus({ status, output }, "nonzero");
           expect(read(workspace, "rust/target/debug/libreader.d")).toContain(
             "shared/with\\ space.txt",
           );
@@ -352,7 +353,7 @@ describe("the check of a build's dependency files", () => {
         },
         async (workspace) => {
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
-          expect(status).not.toBe(0);
+          expectStatus({ status, output }, "nonzero");
           expect(read(workspace, "rust/target/debug/libreader.d")).toMatch(/ notes\.txt( |$)/m);
           expect(listedFiles(output, "reader")).toEqual(["rust/crates/notes.txt"]);
           expect(shownLine(output)).toBe('fileInputs = ["../notes.txt"]');
@@ -380,7 +381,7 @@ describe("the check of a build's dependency files", () => {
         async (workspace) => {
           linked(workspace);
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
-          expect(status).not.toBe(0);
+          expectStatus({ status, output }, "nonzero");
           expect(listedFiles(output, "reader")).toEqual([
             "shared/linked.txt, through the symbolic link shared/alias.txt",
           ]);
@@ -392,7 +393,7 @@ describe("the check of a build's dependency files", () => {
           linked(workspace);
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
           expect(output).not.toContain(failure);
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
         });
       }
     },
@@ -404,10 +405,10 @@ describe("the check of a build's dependency files", () => {
     async () => {
       await inFixture("undeclared-files", undefined, async (workspace) => {
         const plain = await nx(workspace, ["run", "plain:build"]);
-        expect(plain.status).not.toBe(0);
+        expectStatus(plain, "nonzero");
         expect(listedFiles(plain.output, "plain")).toEqual(["shared/plain.txt"]);
         const multi = await nx(workspace, ["run", "multi:build"]);
-        expect(multi.status).not.toBe(0);
+        expectStatus(multi, "nonzero");
         expect(listedFiles(multi.output, "multi")).toEqual(["shared/tool.txt"]);
       });
     },
@@ -422,21 +423,21 @@ describe("the check of a build's dependency files", () => {
         { "rust/crates/multi/Cargo.toml": crateTable('fileInputs = ["../../../shared/tool.txt"]') },
         async (workspace) => {
           const extra = await nx(workspace, ["run", "multi:build", "--features=extra"]);
-          expect(extra.status).not.toBe(0);
+          expectStatus(extra, "nonzero");
           expect(listedFiles(extra.output, "multi")).toEqual(["shared/extra.txt"]);
           const without = await nx(workspace, ["run", "multi:build"]);
           expect(without.output).not.toContain(failure);
-          expect(without.status).toBe(0);
+          expectStatus(without, 0);
           expect(read(workspace, "rust/target/debug/three.d")).toContain("shared/extra.txt");
           // full turns extra on through the crate's features.
           const full = await nx(workspace, ["run", "multi:build", "--features=full"]);
-          expect(full.status).not.toBe(0);
+          expectStatus(full, "nonzero");
           expect(listedFiles(full.output, "multi")).toEqual(["shared/extra.txt"]);
         },
       );
       await inFixture("undeclared-files", undefined, async (workspace) => {
         const debug = await nx(workspace, ["run", "plain:build"]);
-        expect(debug.status).not.toBe(0);
+        expectStatus(debug, "nonzero");
         // plain now reads a file of its own folder only.
         applyFileChanges(workspace.root, {
           "rust/crates/plain/src/data.txt": "data\n",
@@ -446,7 +447,7 @@ describe("the check of a build's dependency files", () => {
         for (const option of ["--profile=release", `--targetTriple=${hostTriple()}`]) {
           const { status, output } = await nx(workspace, ["run", "plain:build", option]);
           expect(output).not.toContain(failure);
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
         }
         expect(read(workspace, "rust/target/debug/libplain.d")).toContain("shared/plain.txt");
       });
@@ -492,7 +493,7 @@ describe("the check of a build's dependency files", () => {
             features,
             "--skip-nx-cache",
           ]);
-          expect({ features, status }).toEqual({ features, status: 1 });
+          expectStatus({ status, output }, 1, JSON.stringify({ features }));
           expect({ features, files: listedFiles(output, "plain") }).toEqual({
             features,
             files: ["shared/plain.txt"],
@@ -506,7 +507,7 @@ describe("the check of a build's dependency files", () => {
           "--skip-nx-cache",
         ]);
         expect(weak.output).not.toContain(failure);
-        expect(weak.status).toBe(0);
+        expectStatus(weak, 0);
         expect(read(workspace, "rust/target/debug/feature-bin.d")).toContain("shared/plain.txt");
       });
     },
@@ -562,14 +563,14 @@ describe("the check of a build's dependency files", () => {
       await inFixture("undeclared-files", undefined, async (workspace) => {
         for (const args of [[], [`--targetTriple=${host}`]]) {
           const { status, output } = await nx(workspace, ["run", "macros:build", ...args]);
-          expect(status).not.toBe(0);
+          expectStatus({ status, output }, "nonzero");
           expect(listedFiles(output, "macros")).toEqual(["shared/macro.txt"]);
         }
         applyFileChanges(workspace.root, {
           "rust/.cargo/config.toml": `[build]\ntarget = ${JSON.stringify(host)}\n`,
         });
         const configured = await nx(workspace, ["run", "macros:build"]);
-        expect(configured.status).not.toBe(0);
+        expectStatus(configured, "nonzero");
         expect(listedFiles(configured.output, "macros")).toEqual(["shared/macro.txt"]);
         expect(
           existsSync(join(workspace.root, "rust", "target", host, "debug", "libmacros.d")),
@@ -589,7 +590,7 @@ describe("the check of a build's dependency files", () => {
             "plain:build",
             `--profile=${profile}`,
           ]);
-          expect(status).not.toBe(0);
+          expectStatus({ status, output }, "nonzero");
           expect(listedFiles(output, "plain")).toEqual(["shared/plain.txt"]);
           expect(existsSync(join(workspace.root, "rust", "target", profile, "libplain.d"))).toBe(
             true,
@@ -635,7 +636,7 @@ describe("the check of a build's dependency files", () => {
       const host = hostTriple();
       await inFixture("undeclared-files", undefined, async (workspace) => {
         const rlib = await nx(workspace, ["run", "plain:build", `--targetTriple=${host}`]);
-        expect(rlib.status).not.toBe(0);
+        expectStatus(rlib, "nonzero");
         expect(listedFiles(rlib.output, "plain")).toEqual(["shared/plain.txt"]);
         applyFileChanges(workspace.root, {
           "rust/crates/plain/Cargo.toml": (manifest = "") =>
@@ -655,7 +656,7 @@ describe("the check of a build's dependency files", () => {
         });
         const procMacro = await nx(workspace, ["run", "plain:build", `--targetTriple=${host}`]);
         expect(procMacro.output).not.toContain(failure);
-        expect(procMacro.status).toBe(0);
+        expectStatus(procMacro, 0);
         expect(read(workspace, `rust/target/${host}/debug/libplain.d`)).toContain(
           "shared/plain.txt",
         );
@@ -682,7 +683,7 @@ describe("the check of a build's dependency files", () => {
         const graph = await workspace.graph(env);
         expect(graph.projects.plain.targets?.build?.cache).toBe(true);
         const { status, output } = await nx(workspace, ["run", "plain:build"], env);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(listedFiles(output, "plain")).toEqual(["shared/plain.txt"]);
         expect(
           existsSync(join(workspace.root, "rust", "target", host, "debug", "libplain.d")),
@@ -705,14 +706,14 @@ describe("the check of a build's dependency files", () => {
         async (workspace) => {
           const configured = await nx(workspace, ["run", "plain:build"]);
           expect(configured.output).not.toContain(failure);
-          expect(configured.status).toBe(0);
+          expectStatus(configured, 0);
           expect(
             existsSync(join(workspace.root, "rust", "target", host, "debug", "libplain.d")),
           ).toBe(true);
           rmSync(join(workspace.root, "rust", ".cargo"), { recursive: true });
           rmSync(join(workspace.root, "rust", "target", host), { recursive: true });
           const plain = await nx(workspace, ["run", "plain:build"]);
-          expect(plain.status).not.toBe(0);
+          expectStatus(plain, "nonzero");
           expect(listedFiles(plain.output, "plain")).toEqual(["shared/plain.txt"]);
         },
       );
@@ -726,18 +727,18 @@ describe("the check of a build's dependency files", () => {
       await inFixture("undeclared-files", undefined, async (workspace) => {
         const both = await nx(workspace, ["run-many", "-t", "build", "-p", "cola", "colb"]);
         expect(both.output).not.toContain(failure);
-        expect(both.status).toBe(0);
+        expectStatus(both, 0);
         applyFileChanges(workspace.root, {
           "shared/cola.txt": "cola\n",
           "rust/crates/cola/src/lib.rs":
             'pub fn name() -> &\'static str {\n    include_str!("../../../../shared/cola.txt").trim_end()\n}\n',
         });
         const cola = await nx(workspace, ["run", "cola:build"]);
-        expect(cola.status).not.toBe(0);
+        expectStatus(cola, "nonzero");
         expect(listedFiles(cola.output, "cola")).toEqual(["shared/cola.txt"]);
         const colb = await nx(workspace, ["run", "colb:build"]);
         expect(colb.output).not.toContain(failure);
-        expect(colb.status).toBe(0);
+        expectStatus(colb, 0);
       });
     },
     HARNESS_TIMEOUT,
@@ -782,7 +783,7 @@ describe("the check of a build's dependency files", () => {
             applyFileChanges(workspace.root, { "rust/.cargo/config.toml": tables });
             const { status, output } = await nx(workspace, ["run", "reader:build"], env);
             expect(output).not.toContain(failure);
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             const record = read(workspace, "rust/target/debug/libreader.d");
             expect(record).toContain("outside.txt");
             expect(record).toMatch(/\/out\/lines\.rs/);
@@ -822,7 +823,7 @@ describe("the check of a build's dependency files", () => {
         async (workspace) => {
           const { status, output } = await nx(workspace, ["run", "reader:build"]);
           expect(output).not.toContain(failure);
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(cargoCalls(workspace)).toEqual([
             workspaceArgs(
               "build",
@@ -871,13 +872,13 @@ describe("the check of a build's dependency files", () => {
         async (workspace) => {
           const clean = await nx(workspace, ["run", "reader:build"]);
           expect(clean.output).not.toContain(failure);
-          expect(clean.status).toBe(0);
+          expectStatus(clean, 0);
           expect(read(workspace, "rust/target/debug/libreader.d")).toContain("crates/reader/../..");
           // The new file is no input, so the key stays the same and Nx would
           // restore the result: the folder's pattern is what covers it.
           writeFileSync(join(workspace.root, "rust", "notes.txt"), "notes\n");
           const notes = await nx(workspace, ["run", "reader:build", "--skip-nx-cache"]);
-          expect(notes.status).not.toBe(0);
+          expectStatus(notes, "nonzero");
           expect(listedFiles(notes.output, "reader")).toEqual([
             "rust/notes.txt, in the folder rust, which cargo records as a whole",
           ]);
@@ -912,18 +913,18 @@ describe("the check of a build's dependency files", () => {
           ["run", "reader:build", "--batch", "--skip-nx-cache"],
           allowed,
         );
-        expect(inBatch.status).toBe(0);
+        expectStatus(inBatch, 0);
         expect(
           linesWith(inBatch.output, "the build input check did not run").map((line) => line.trim()),
         ).toEqual([skipped]);
         const first = await nx(workspace, ["run", "reader:build"], allowed);
         expect(first.output).not.toContain(failure);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(
           linesWith(first.output, "the build input check did not run").map((line) => line.trim()),
         ).toEqual([skipped]);
         const next = await nx(workspace, ["run", "reader:build"], allowed);
-        expect(next.status).toBe(0);
+        expectStatus(next, 0);
         expect(restored(next.output, "reader:build")).toBe(true);
         expect(cargoCalls(workspace)).toEqual([]);
       });
@@ -945,7 +946,7 @@ describe("the check of a build's dependency files", () => {
           "reader",
         ]);
         expect(output).not.toContain(failure);
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
       });
     },
     HARNESS_TIMEOUT,
@@ -1026,7 +1027,7 @@ describe("the check of a build's dependency files in a group of several crates",
       await inFixture("undeclared-files", files, async (workspace) => {
         const args = ["run-many", "-t", "build", "-p", "reader", "base", "plain"];
         const first = await nx(workspace, args);
-        expect(first.status).not.toBe(0);
+        expectStatus(first, "nonzero");
         expect(cargoCalls(workspace)).toEqual([buildAll]);
         expect(failedTasks(first.output)).toEqual(["reader:build"]);
         expect(first.output).toContain(`reader:build: ${failure}`);
@@ -1040,7 +1041,7 @@ describe("the check of a build's dependency files in a group of several crates",
 
         // base and plain were cached; reader runs and fails again.
         const second = await nx(workspace, args);
-        expect(second.status).not.toBe(0);
+        expectStatus(second, "nonzero");
         expect(restoredTasks(second.output)).toEqual(["base:build", "plain:build"]);
         expect(failedTasks(second.output)).toEqual(["reader:build"]);
         expect(cargoCalls(workspace)).toEqual([buildAll]);
@@ -1083,7 +1084,7 @@ describe("the check of a build's dependency files in a group of several crates",
           "left",
           "right",
         ]);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(cargoCalls(workspace)).toEqual([buildAll]);
         expect(failedTasks(output)).toEqual(["right:build"]);
         expect(listedFiles(output, "right")).toEqual(["shared/proto.txt"]);
@@ -1118,7 +1119,7 @@ describe("the check of a build's dependency files in a group of several crates",
           "multi",
           "wants",
         ]);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(cargoCalls(workspace)).toEqual([buildAll]);
         expect(failedTasks(output)).toEqual(["wants:build"]);
         expect(listedFiles(output, "wants")).toEqual(["shared/plain.txt"]);
@@ -1162,7 +1163,7 @@ describe("the check of a build's dependency files in a group of several crates",
           "plain",
         ]);
         expect(cargoCalls(workspace)).toEqual([buildAll]);
-        expect(status).not.toBe(0);
+        expectStatus({ status, output }, "nonzero");
         expect(failedTasks(output)).toEqual(["plain:build"]);
         expect(listedFiles(output, "plain")).toEqual([
           "gen/plain/new.txt, in the folder gen/plain, which cargo records as a whole",

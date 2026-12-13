@@ -5,6 +5,7 @@ import { commandEnd, type OutputCrate, type OutputScope } from "../src/executors
 import { nextestEnd, readNextestStep } from "../src/executors/nextest";
 import { readTestStep, readTestsBuildStep } from "../src/executors/test-steps";
 import {
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -282,7 +283,7 @@ describe("test under workspace-build with warnings denied, through Nx", () => {
           ...progress,
           CARGO_TERM_COLOR: "always",
         });
-        expect(run.status).toBe(honours ? 1 : 0);
+        expectStatus(run, honours ? 1 : 0);
         for (const task of ["a:test", "b:test"]) {
           const output = taskOutput(run.output, task);
           expect(
@@ -298,7 +299,7 @@ describe("test under workspace-build with warnings denied, through Nx", () => {
           "rust/.cargo/config.toml": '[build]\nwarnings = "deny"\n',
         });
         const configured = await runNx(workspace, testGroup);
-        expect(configured.status).toBe(honours ? 1 : 0);
+        expectStatus(configured, honours ? 1 : 0);
         for (const task of ["a:test", "b:test"]) {
           expect(
             taskOutput(configured.output, task).includes(
@@ -324,7 +325,7 @@ describe("Cargo test diagnostics through Nx", () => {
       });
       try {
         const run = await runNx(workspace, testGroup, { ...progress, CARGO_BUILD_JOBS: "1" });
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         for (const task of ["a:test", "b:test"]) {
           const output = taskOutput(run.output, task);
           expect(output).toContain("broken d");
@@ -351,7 +352,7 @@ fn prints_progress() {
       });
       try {
         const run = await runNx(workspace, testGroup, progress);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(taskOutput(run.output, "a:test")).toContain("only a printed this");
         expect(taskOutput(run.output, "b:test")).not.toContain("only a printed this");
       } finally {
@@ -379,7 +380,7 @@ fn change_d_before_doctests() {
           ...progress,
           CARGO_BUILD_WARNINGS: "deny",
         });
-        expect(run.status).toBe(honours ? 1 : 0);
+        expectStatus(run, honours ? 1 : 0);
         for (const task of ["a:test", "b:test"]) {
           const output = taskOutput(run.output, task);
           expect(output).toContain(`${task[0]}_unit_test ... ok`);

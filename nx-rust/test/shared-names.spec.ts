@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type CargoCall,
   type Env,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
@@ -77,16 +78,13 @@ describe("a crate whose package name another package of the resolve shares", () 
       inFixture("shared-names", undefined, async (workspace) => {
         // Plain cargo cannot tell which `good` the name means.
         const plain = plainCargo(workspace, ["check", "--offline", "-p", "good"]);
-        expect(plain.status).not.toBe(0);
+        expectStatus(plain, "nonzero");
         expect(plain.stderr).toContain("specification `good` is ambiguous");
 
         const targets = ["build", "check", "lint", "test", "bench", "run", "fmt-check"];
         const result = await runNx(workspace, ["run-many", "-t", ...targets, "-p", "good"]);
 
-        expect({ status: result.status, output: result.output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(result, 0);
         // What the binary and the bench printed: the versions of both crates.
         expect(linesWith(result.output, "(1, 2)")).toHaveLength(2);
         expect(normalizedCalls(workspace)).toEqual(
@@ -117,16 +115,13 @@ describe("a crate whose package name another package of the resolve shares", () 
             const env: Env = { CARGO_HOME: registry.cargoHome };
             // Plain cargo cannot tell which `kit` the name and version mean.
             const plain = plainCargo(workspace, ["check", "-p", "kit@0.1.0"], env);
-            expect(plain.status).not.toBe(0);
+            expectStatus(plain, "nonzero");
             expect(plain.stderr).toContain("specification `kit@0.1.0` is ambiguous");
 
             const targets = ["build", "check", "lint", "test", "fmt-check"];
             const result = await runNx(workspace, ["run-many", "-t", ...targets, "-p", "kit"], env);
 
-            expect({ status: result.status, output: result.output }).toEqual({
-              status: 0,
-              output: expect.any(String),
-            });
+            expectStatus(result, 0);
             expect(normalizedCalls(workspace)).toEqual(
               crateCommands(
                 "path+file://{workspaceRoot}/rust/crates/toolkit#kit@0.1.0",
@@ -154,10 +149,7 @@ describe("a crate whose package name another package of the resolve shares", () 
         for (const workspace of [first, second]) {
           // run selects the crate by its specification, which names its folder.
           const run = await runNx(workspace, ["run-many", "-t", ...targets, "run", "-p", "good"]);
-          expect({ status: run.status, output: run.output }).toEqual({
-            status: 0,
-            output: expect.any(String),
-          });
+          expectStatus(run, 0);
         }
         expect([first, second].map((workspace) => absoluteCalls(workspace, "run"))).toEqual([
           [["run", "-p", `path+file://${first.root}/rust/crates/good#0.1.0`]],
@@ -190,12 +182,10 @@ describe("a crate whose package name another package of the resolve shares", () 
           writeFileSync(join(workspace.root, "rust/crates/good/.env"), `CARGO_HOME=${home}\n`);
           const run = await runNx(workspace, ["run", "good:check"]);
 
-          expect({ status: run.status, output: run.output }).toEqual({
-            status: 1,
-            output: expect.stringContaining(
-              "good:check: `cargo metadata` could not list the members of the Cargo workspace for this task, so @convesoft/nx-rust cannot name the crate good to cargo: cargo exited with status 101.",
-            ),
-          });
+          expectStatus(run, 1);
+          expect(run.output).toContain(
+            "good:check: `cargo metadata` could not list the members of the Cargo workspace for this task, so @convesoft/nx-rust cannot name the crate good to cargo: cargo exited with status 101.",
+          );
           expect(run.output).toContain("could not load Cargo configuration");
           expect(run.output).toContain(
             "The task does not run, so that Nx stores no result for it. Correct what cargo reports, such as a manifest or a configuration file that it cannot read, and run the task again.",

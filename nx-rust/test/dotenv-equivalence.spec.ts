@@ -523,12 +523,13 @@ it("gives cargo the same environment alone and in a batch for every case that th
   };
   expect(coverage).toEqual(
     process.env.NX_RUST_DOTENV_SEED === undefined
-      ? { passed: 716, refused: 1784, enough: true }
+      ? { passed: 712, refused: 1788, enough: true }
       : { passed, refused, enough: true },
   );
 });
 
-it("compares terminating cycles and $$NAME indirection against Nx's real loader", () => {
+// @mara verifies REQ-BATCHING
+it("compares cycles, indirection and command overrides against Nx's real loader", () => {
   const base: Omit<GeneratedCase, "files" | "command"> = {
     configuration: undefined,
     verbose: false,
@@ -544,6 +545,77 @@ it("compares terminating cycles and $$NAME indirection against Nx's real loader"
     command: NodeJS.ProcessEnv;
     expectPass: boolean;
   }[] = [
+    {
+      name: "literal dollar before an unbraced reference in a command override",
+      files: { "crates/indep/.env.test": "K=plain\nV=${K}\nA=$C\nC=1\n" },
+      command: { NX_LOAD_DOT_ENV_FILES: "true", K: "\\$ $A" },
+      expectPass: true,
+    },
+    {
+      name: "punctuation separates a literal dollar from a braced reference",
+      files: { "crates/indep/.env.test": "K=plain\nV=${K}\nA=$C\nC=1\n" },
+      command: { K: "\\$:${A}" },
+      expectPass: true,
+    },
+    {
+      name: "an unbraced reference in the override joins text after the substitution",
+      files: { "crates/indep/.env.test": "K=plain\nV=${K}COLOR\n" },
+      command: { K: "\\$ $FORCE_" },
+      expectPass: false,
+    },
+    {
+      name: "unescaping the override exposes a run-dependent reference",
+      files: { "crates/indep/.env.test": "K=plain\nV=${K}\n" },
+      command: { K: "\\$FORCE_COLOR" },
+      expectPass: false,
+    },
+    {
+      name: "a nested substitution introduces an earlier escaped copy of $A",
+      files: {
+        "crates/indep/.env.test": "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n",
+      },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "an earlier escaped copy comes from a referenced value",
+      files: { "crates/indep/.env.test": "K=\\$AEXECUTOR\nV=${K} $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a substitution after an escaped dollar supplies the reference name",
+      files: { "crates/indep/.env.test": "V=\\$${B}EXECUTOR $A\nB=A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a substituted escaped dollar joins the following name",
+      files: { "crates/indep/.env.test": "K=\\$\nV=${K}AEXECUTOR $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a space after a substituted escaped dollar prevents a join",
+      files: { "crates/indep/.env.test": "K=\\$\nV=${K} $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: true,
+    },
+    {
+      name: "the file and command values of K cannot precede each other",
+      files: { "crates/indep/.env.test": "K=\\$AEXECUTOR\nV=${K}\nA=$C\nC=1\n" },
+      command: { K: "\\$ $A" },
+      expectPass: true,
+    },
+    {
+      name: "a nested substitution escapes the next dollar with a trailing backslash",
+      files: {
+        "crates/indep/.env.test":
+          "K=\\$ $B\nV=${K}$AEXECUTOR $A\nA=x$NX_FORKED_TASK_\nB=x$C\nC=\\\n",
+      },
+      command: {},
+      expectPass: false,
+    },
     {
       name: "terminating mutual cycle",
       files: { "crates/indep/.env.test": "A=${B}\nB=${A}\n" },

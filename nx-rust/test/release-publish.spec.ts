@@ -2,6 +2,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   cargoIn,
+  expectStatus,
   GraphCreationError,
   git,
   HARNESS_TIMEOUT,
@@ -33,7 +34,7 @@ const tool = "pub-tool:nx-release-publish";
 /** `nx release version` with these arguments, which has to succeed. */
 async function version(copy: PublishCopy, ...args: string[]): Promise<void> {
   const { status, output } = await nxRelease(copy, ["version", ...args]);
-  expect({ status, output }).toMatchObject({ status: 0 });
+  expectStatus({ status, output }, 0);
 }
 
 /** Checks that no cargo call that the wrapper logged carried a token, `--allow-dirty` or `--registry crates-io`. */
@@ -76,7 +77,7 @@ describe("nx release publish", () => {
 
         const { status, output } = await nxRelease(copy, ["publish"]);
 
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         expect(publishCalls(copy)).toEqual([
           {
             cwd: "rust",
@@ -105,7 +106,7 @@ describe("nx release publish", () => {
         // A second run finds every version in the registry.
         copy.workspace.cargo.clear();
         const again = await nxRelease(copy, ["publish"]);
-        expect(again).toMatchObject({ status: 0 });
+        expectStatus(again, 0);
         for (const [task, crate] of [
           [base, "pub-base"],
           [core, "pub-core"],
@@ -140,7 +141,7 @@ describe("nx release publish", () => {
         ] as [string[], Record<string, string>][]) {
           const { status, output } = await nxRelease(copy, ["publish", ...args], extra);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain(publishFirst);
           expect(output).toContain("Publish pub-base first");
           expect(output).toContain("or by running pub-base:nx-release-publish before this task");
@@ -150,10 +151,10 @@ describe("nx release publish", () => {
         // nx release publish with --projects or --groups would also select the
         // dependents of pub-base in the other group, as Nx's release graph adds them.
         const alone = await copy.workspace.nx(["run", "pub-base:nx-release-publish"], copy.env);
-        expect(alone).toMatchObject({ status: 0 });
+        expectStatus(alone, 0);
         expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.1"]);
         const { status, output } = await nxRelease(copy, ["publish", "--groups", "users"]);
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         expect(uploadNames(copy)).toEqual([
           "nx-rust-test:pub-base@0.1.1",
           "nx-rust-test:pub-core@0.1.1",
@@ -176,7 +177,7 @@ describe("nx release publish", () => {
           NX_BATCH_MODE: "false",
         });
 
-        expect(second).toMatchObject({ status: 0 });
+        expectStatus(second, 0);
         expect([first.status, second.status]).toContain(0);
         for (const call of publishCalls(copy)) {
           expect(call.crates).toHaveLength(1);
@@ -199,7 +200,7 @@ describe("nx release publish", () => {
 
         const { status, output } = await nxRelease(copy, ["publish"], shortPublishTimeout(2));
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(output).toContain("timed out waiting for pub-base v0.1.0 to be available");
         expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
         expect(output).toContain(
@@ -228,7 +229,7 @@ describe("nx release publish", () => {
           { CARGO_TERM_COLOR: "always", CARGO_TERM_HYPERLINKS: "true" },
         );
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(publishCalls(copy)).toEqual([
           {
             cwd: "rust",
@@ -264,7 +265,7 @@ describe("nx release publish", () => {
           ...shortPublishTimeout(1),
         });
 
-        expect(first).toMatchObject({ status: 1 });
+        expectStatus(first, 1);
         expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
         expect(first.output).toContain(
           `${base}: cargo uploaded pub-base 0.1.0 before the call failed for another of its crates, whose task says why.`,
@@ -282,7 +283,7 @@ describe("nx release publish", () => {
 
         const second = await nxRelease(copy, ["publish", "--projects", "pub-base,pub-core"]);
 
-        expect(second).toMatchObject({ status: 0 });
+        expectStatus(second, 0);
         expect(second.output).toContain(
           `${base}: pub-base 0.1.0 is in the registry \`nx-rust-test\` already, so it is left out of cargo publish.`,
         );
@@ -315,7 +316,6 @@ describe("nx release publish", () => {
         const cargoRefuses = !cargoIn(copy, "rust", "--version").output.startsWith("cargo 1.91.");
         /** How a run ended, whether cargo refused it with the plugin's line, and what the registry holds. */
         const outcome = (result: { status: number | null; output: string }) => ({
-          status: result.status,
           refused:
             result.output.includes("contain changes that were not yet committed into git") &&
             result.output.includes(
@@ -327,10 +327,11 @@ describe("nx release publish", () => {
 
         const dirty = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
 
+        expectStatus(dirty, cargoRefuses ? 1 : 0);
         expect(outcome(dirty)).toEqual(
           cargoRefuses
-            ? { status: 1, refused: true, uploads: [] }
-            : { status: 0, refused: false, uploads: ["nx-rust-test:pub-base@0.1.0"] },
+            ? { refused: true, uploads: [] }
+            : { refused: false, uploads: ["nx-rust-test:pub-base@0.1.0"] },
         );
         git(copy.workspace, "checkout", "--", ".");
 
@@ -347,11 +348,11 @@ describe("nx release publish", () => {
 
         const staged = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
 
+        expectStatus(staged, cargoRefuses ? 1 : 0);
         expect(outcome(staged)).toEqual(
           cargoRefuses
-            ? { status: 1, refused: true, uploads: [] }
+            ? { refused: true, uploads: [] }
             : {
-                status: 0,
                 refused: false,
                 uploads: ["nx-rust-test:pub-base@0.1.0", "nx-rust-test:pub-base@0.2.0"],
               },
@@ -380,7 +381,7 @@ describe("nx release publish", () => {
           "--first-release",
         ]);
 
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         for (const [option, value, what] of [
           ["tag", "next", "distribution tags"],
           ["access", "public", "access levels"],
@@ -413,7 +414,7 @@ describe("nx release publish", () => {
           CARGO_NET_RETRY: "0",
         });
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(output).toContain(
           `${base}: \`cargo info pub-base@0.1.0 --registry nx-rust-test --locked\`, run in the folder rust, failed, so @convesoft/nx-rust cannot tell whether pub-base 0.1.0 is in the registry \`nx-rust-test\``,
         );
