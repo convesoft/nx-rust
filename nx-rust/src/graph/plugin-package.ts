@@ -1,6 +1,7 @@
-import type { NxJsonConfiguration } from "@nx/devkit";
+import type { NxJsonConfiguration, PluginConfiguration } from "@nx/devkit";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { nxRequirePaths } from "../compatibility/nx-bridge";
 import type { PluginInput } from "./inputs";
 import { filesNxSees } from "./visibility";
 
@@ -10,6 +11,37 @@ export const pluginPackageName = "@convesoft/nx-rust";
 // The folder of this package: `src/graph` is two levels below it, in the
 // source and in the published package alike.
 const packageFolder = join(__dirname, "..", "..");
+
+/** Whether an entry names this plugin or resolves to its entry point. */
+export function isThisPlugin(entry: PluginConfiguration, workspaceRoot: string): boolean {
+  const plugin = typeof entry === "string" ? entry : entry?.plugin;
+  if (plugin === pluginPackageName) {
+    return true;
+  }
+  if (typeof plugin !== "string") {
+    return false;
+  }
+  try {
+    const resolved = require.resolve(plugin, { paths: nxRequirePaths(workspaceRoot) });
+    return ownEntryPoints().has(realpathSync(resolved));
+  } catch {
+    return false;
+  }
+}
+
+let entryPoints: Set<string> | undefined;
+
+// The plugin's entry point, `src/index.js` in the built package and
+// `src/index.ts` in the source tree.
+function ownEntryPoints(): Set<string> {
+  entryPoints ??= new Set(
+    ["index.js", "index.ts"]
+      .map((file) => join(__dirname, "..", file))
+      .filter((path) => existsSync(path))
+      .map((path) => realpathSync(path)),
+  );
+  return entryPoints;
+}
 
 /** The version in the plugin's own `package.json`. */
 export function pluginVersion(): string {
@@ -94,10 +126,14 @@ export function listsPackage(lockfile: string, contents: string, name: string): 
 // another.
 function runsFromInstalledPackage(workspaceRoot: string): boolean {
   try {
-    const installed = dirname(
-      require.resolve(`${pluginPackageName}/package.json`, { paths: [workspaceRoot] }),
+    const manifest = `${pluginPackageName}/package.json`;
+    const installed = require.resolve(manifest, { paths: nxRequirePaths(workspaceRoot) });
+    // The root lockfile describes the root package. A separate .nx/installation
+    // can run a different version, so keep its version in the task options.
+    return (
+      installed === require.resolve(manifest, { paths: [workspaceRoot] }) &&
+      realpathSync(join(dirname(installed), "src")) === realpathSync(join(packageFolder, "src"))
     );
-    return realpathSync(join(installed, "src")) === realpathSync(join(packageFolder, "src"));
   } catch {
     return false;
   }

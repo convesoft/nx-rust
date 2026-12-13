@@ -1,5 +1,4 @@
-import type { NxJsonConfiguration, PluginConfiguration } from "@nx/devkit";
-import { existsSync, realpathSync } from "node:fs";
+import type { NxJsonConfiguration } from "@nx/devkit";
 import { join, relative } from "node:path";
 import { ComputationReports } from "./computation-reports";
 import {
@@ -10,8 +9,7 @@ import {
   type ReportedWorkspace,
 } from "./discovery";
 import { nxGraphInternals } from "./nx-internals";
-
-const packageName = "@convesoft/nx-rust";
+import { isThisPlugin, pluginPackageName } from "./plugin-package";
 
 /** The pattern of the plugin's `createNodes`, with which Nx chooses the files it hands an entry. */
 export const manifestPattern = "**/Cargo.toml";
@@ -79,7 +77,7 @@ export async function checkEntries(
   const { workspaceRoot } = discovery;
   const own = (nxJson?.plugins ?? [])
     .map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => isOwnEntry(entry, workspaceRoot));
+    .filter(({ entry }) => isThisPlugin(entry, workspaceRoot));
   if (own.length < 2) {
     return undefined;
   }
@@ -112,7 +110,7 @@ export async function checkEntries(
   if (self === undefined) {
     throw cannotTell(
       `working out the Cargo.toml files of each of them as Nx does gives none of them exactly the ${given.size} that Nx handed this entry${differenceExample(given, entries)}`,
-      `Where a Cargo.toml was added or removed while Nx created the graph, run the command again; otherwise name the plugin in nx.json by its package name, ${packageName}, and if the error remains, please report it at https://github.com/convesoft/nx-rust/issues together with the Nx version and command.`,
+      `Where a Cargo.toml was added or removed while Nx created the graph, run the command again; otherwise name the plugin in nx.json by its package name, ${pluginPackageName}, and if the error remains, please report it at https://github.com/convesoft/nx-rust/issues together with the Nx version and command.`,
     );
   }
   const problems: string[] = [];
@@ -245,7 +243,7 @@ function overlapMessage(
       ? `an "exclude" that leaves out its manifests, ${workspace.rootManifest} and those of its members`
       : `an "exclude" that leaves out the workspace, such as "${workspace.root}/**"`;
   return [
-    `nx-rust: the entries ${listed} of ${packageName} in nx.json ${places.length === 2 ? "both" : "all"} receive manifests of the Cargo workspace in ${where} (${what}), so that each would create projects of that workspace with its own options, which Nx would merge.`,
+    `nx-rust: the entries ${listed} of ${pluginPackageName} in nx.json ${places.length === 2 ? "both" : "all"} receive manifests of the Cargo workspace in ${where} (${what}), so that each would create projects of that workspace with its own options, which Nx would merge.`,
     `A Cargo workspace belongs to one entry of the plugin. Give all but one of these entries ${exclude}, or narrow their "include", so that one entry receives all its manifests.`,
   ].join("\n");
 }
@@ -274,7 +272,7 @@ function differenceExample(given: ReadonlySet<string>, entries: readonly Receivi
 function cannotTell(because: string, remedy: string): Error {
   return new Error(
     [
-      `nx-rust could not tell whether entries of ${packageName} in nx.json receive manifests of one Cargo workspace, which it refuses, because ${because}.`,
+      `nx-rust could not tell whether entries of ${pluginPackageName} in nx.json receive manifests of one Cargo workspace, which it refuses, because ${because}.`,
       remedy,
     ].join("\n"),
   );
@@ -282,38 +280,4 @@ function cannotTell(because: string, remedy: string): Error {
 
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/**
- * Whether a `plugins` entry is this plugin: named by its package, or by a
- * path that resolves from the repository to this plugin's entry point, as
- * when a repository loads it from source.
- */
-function isOwnEntry(entry: PluginConfiguration, workspaceRoot: string): boolean {
-  const plugin = typeof entry === "string" ? entry : entry?.plugin;
-  if (plugin === packageName) {
-    return true;
-  }
-  if (typeof plugin !== "string") {
-    return false;
-  }
-  try {
-    return ownEntryPoints().has(realpathSync(require.resolve(plugin, { paths: [workspaceRoot] })));
-  } catch {
-    return false;
-  }
-}
-
-let entryPoints: Set<string> | undefined;
-
-// The plugin's entry point, `src/index.js` in the built package and
-// `src/index.ts` in the source tree.
-function ownEntryPoints(): Set<string> {
-  entryPoints ??= new Set(
-    ["index.js", "index.ts"]
-      .map((file) => join(__dirname, "..", file))
-      .filter((path) => existsSync(path))
-      .map((path) => realpathSync(path)),
-  );
-  return entryPoints;
 }

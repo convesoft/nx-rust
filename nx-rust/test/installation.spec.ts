@@ -49,14 +49,23 @@ describe.each([
 ] as const)("Nx installation %s", (_, env) => {
   // @mara verifies REQ-COMPATIBILITY
   // @mara verifies REQ-INFERRED-PROJECTS
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     "infers a crate through the wrapper and reuses its build",
     async () => {
       await inFixture("standalone-crate", undefined, async (workspace) => {
-        install(workspace, {});
+        install(workspace, {
+          targetDefaults: {
+            "fmt-check": [
+              { filter: { plugin: pluginPackageName }, dependsOn: ["...", "^fmt-check"] },
+            ],
+          },
+        });
         const shown = await runNx(workspace, ["show", "project", "xtask", "--json"], env);
         expectStatus(shown, 0);
-        expect(JSON.parse(shown.output)).toMatchObject({
+        const project = JSON.parse(shown.output);
+        expect(project.namedInputs?.["nx-rust-warnings"]).toBeUndefined();
+        expect(project).toMatchObject({
           root: "tools/xtask",
           targets: { build: { cache: true, options: { pluginVersion: version } } },
         });

@@ -146,7 +146,7 @@ export class Registration {
         strategies,
       );
       const projects = inferProjects(discovery, settings, context);
-      const causes = await targetDefaultCauses(projects, nxJson, workspaceRoot);
+      const causes = await targetDefaultCauses(projects, nxJson, workspaceRoot, view?.self);
       graph = {
         discovery,
         strategies,
