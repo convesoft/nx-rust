@@ -443,6 +443,12 @@ The warning uses the environment at graph creation. If only a task's
 dotenv file sets `CLIPPY_CONF_DIR`, the warning can name a different file.
 The `lint` key still includes the configuration the task selects.
 
+If `.clippy.toml` or `clippy.toml` is a symlink, the Nx 24.0.6 daemon
+can miss an edit to its target even when Nx sees both paths. A cached
+`lint` can then pass without a warning. Use a regular file or run
+`nx reset` after editing the target. For a fresh check, pass
+`--skip-nx-cache`.
+
 ### Unhashed rustfmt configuration
 
 rustfmt searches from each source file's folder up to the file system's
