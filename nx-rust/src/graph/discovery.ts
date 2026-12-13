@@ -9,7 +9,7 @@ import { CargoError } from "../cargo/run-cargo";
 import { UnsupportedCargoError } from "../compatibility/cargo-version";
 import { plainLine } from "../executors/cargo-output";
 import { configuredClippyFolders } from "./clippy-input";
-import { ComputationReports } from "./computation-reports";
+import { ComputationReports, crossesCargoHome } from "./computation-reports";
 import { realPath } from "./real-path";
 import { rustfmtConfigurationWarnings } from "./rustfmt-config";
 import { filesNxSees } from "./visibility";
@@ -162,9 +162,9 @@ export interface CargoDiscovery {
  *
  * Until every manifest is claimed, the shallowest unclaimed one is read, and
  * the workspace its report describes claims its root manifest and its
- * members. A crate outside every workspace, or excluded by the workspace
- * around it, is still unclaimed after that workspace's step and becomes a
- * workspace of one. Each workspace's redirections are read from its root
+ * members whose own workspace search leads to that root. Standalone and
+ * excluded crates remain unclaimed and become workspaces of one.
+ * Each workspace's redirections are read from its root
  * manifest and the configuration files that apply to it.
  *
  * A manifest whose folder holds `.cargo-checksum.json` belongs to a package
@@ -211,9 +211,7 @@ export async function discoverWorkspaces(
       rootManifest,
       rootManifestHanded: handed.has(rootManifest),
       report,
-      members: memberPackages
-        .filter((pkg) => handed.has(repositoryPath(workspaceRoot, pkg.manifest_path)))
-        .sort((a, b) => compare(a.manifest_path, b.manifest_path)),
+      members: memberPackages.sort((a, b) => compare(a.manifest_path, b.manifest_path)),
       redirections: found.redirections,
       triples: pickedTriples(report.workspace_root, process.env),
       configuredTriples: configuredTriples(report.workspace_root, process.env),
@@ -287,6 +285,7 @@ async function* claimWorkspaces(
   reports: ComputationReports,
 ): AsyncGenerator<{ report: CargoMetadata; rootManifest: string; memberPackages: CargoPackage[] }> {
   const claimed = new Set<string>();
+  const handed = new Set(manifests);
   const readable = manifests.filter(
     (manifest) => !isDirectorySourcePackage(join(workspaceRoot, manifest)),
   );
@@ -295,8 +294,7 @@ async function* claimWorkspaces(
       continue;
     }
     const report = await readWorkspace(manifest, workspaceRoot, reports);
-    const members = new Set(report.workspace_members);
-    const memberPackages = report.packages.filter((pkg) => members.has(pkg.id));
+    const memberPackages = await claimedMembers(report, handed, workspaceRoot, reports);
     const rootManifest = repositoryPath(workspaceRoot, join(report.workspace_root, "Cargo.toml"));
     claimed.add(manifest);
     claimed.add(rootManifest);
@@ -305,6 +303,38 @@ async function* claimWorkspaces(
     }
     yield { report, rootManifest, memberPackages };
   }
+}
+
+// Keep the full report for workspace-wide tasks. A listed crate gets its
+// own project in the workspace Cargo picks from the crate's folder.
+export async function claimedMembers(
+  report: CargoMetadata,
+  handed: ReadonlySet<string>,
+  workspaceRoot: string,
+  reports: ComputationReports,
+): Promise<CargoPackage[]> {
+  const members = new Set(report.workspace_members);
+  const claimed: CargoPackage[] = [];
+  for (const pkg of report.packages) {
+    const manifest = repositoryPath(workspaceRoot, pkg.manifest_path);
+    if (!members.has(pkg.id) || !handed.has(manifest)) {
+      continue;
+    }
+    const cwd = dirname(pkg.manifest_path);
+    if (
+      crossesCargoHome(report, pkg.manifest_path, cwd) &&
+      !isDirectorySourcePackage(pkg.manifest_path)
+    ) {
+      const root = await requestWorkspace(manifest, workspaceRoot, cwd, () =>
+        reports.locateRoot(pkg.manifest_path, cwd),
+      );
+      if (root !== report.workspace_root) {
+        continue;
+      }
+    }
+    claimed.push(pkg);
+  }
+  return claimed;
 }
 
 /**
@@ -726,12 +756,12 @@ async function readWorkspace(
 }
 
 // Makes one request of `readWorkspace`, with cargo started in `cwd`.
-async function requestWorkspace(
+async function requestWorkspace<T>(
   manifest: string,
   workspaceRoot: string,
   cwd: string,
-  request: () => Promise<CargoMetadata>,
-): Promise<CargoMetadata> {
+  request: () => Promise<T>,
+): Promise<T> {
   try {
     return await request();
   } catch (error) {

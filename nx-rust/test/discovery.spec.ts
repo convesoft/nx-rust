@@ -8,6 +8,7 @@ import {
   CargoCall,
   discoveryProbeEntry,
   FileChanges,
+  pluginEntry as fixturePlugin,
   FixtureName,
   FixtureWorkspace,
   GraphCreationError,
@@ -30,10 +31,20 @@ import {
 
 describe("workspace discovery through Nx", () => {
   // @mara verifies REQ-MULTI-WORKSPACE
-  it(
-    "uses the workspace Cargo reports for each manifest across CARGO_HOME",
-    async () => {
+  it.each(["one entry", "separate entries"])(
+    "uses the workspace Cargo reports for each manifest across CARGO_HOME with %s",
+    async (entries) => {
+      const plugin = fixturePlugin();
       const workspace = FixtureWorkspace.create("two-workspaces", {
+        "nx.json": JSON.stringify({
+          plugins:
+            entries === "one entry"
+              ? [plugin]
+              : [
+                  { plugin, exclude: ["home/crate/**"] },
+                  { plugin, include: ["home/crate/**"] },
+                ],
+        }),
         "Cargo.toml": (text) => text.replace('"crates/*"', '"crates/*", "home/*"'),
         "home/crate/Cargo.toml": crateManifest("inside"),
         "home/crate/src/lib.rs": "",
@@ -41,7 +52,7 @@ describe("workspace discovery through Nx", () => {
         "home/linked/src/lib.rs": "",
       });
       try {
-        const env = { CARGO_HOME: join(workspace.root, "home") };
+        const env = { CARGO_HOME: join(workspace.root, "home"), NX_ISOLATE_PLUGINS: "false" };
         const graph = await workspace.graph(env);
         expect(graph.projects.inside).toBeDefined();
         expect(graph.projects.linked).toBeDefined();

@@ -5,6 +5,7 @@ import { ComputationReports } from "./computation-reports";
 import {
   type CargoDiscovery,
   type CargoWorkspace,
+  claimedMembers,
   discoverReportedWorkspaces,
   type ReportedWorkspace,
 } from "./discovery";
@@ -73,6 +74,7 @@ export async function checkEntries(
   discovery: CargoDiscovery,
   handed: readonly string[],
   nxJson: NxJsonConfiguration | undefined,
+  reports: ComputationReports,
 ): Promise<EntryView | undefined> {
   const { workspaceRoot } = discovery;
   const own = (nxJson?.plugins ?? [])
@@ -114,20 +116,18 @@ export async function checkEntries(
     );
   }
   const problems: string[] = [];
+  const received = new Set(entries.flatMap((entry) => [...entry.manifests]));
   // By root folder, so that every entry words its error alike.
   const byRoot = [...discovery.workspaces].sort((a, b) =>
     a.root < b.root ? -1 : a.root > b.root ? 1 : 0,
   );
   for (const workspace of byRoot) {
     // A root manifest that defines a crate is a member's manifest as well.
-    const members = new Set(workspace.report.workspace_members);
+    const members = await claimedMembers(workspace.report, received, workspaceRoot, reports);
     const workspaceManifests = [
       ...new Set([
         workspace.rootManifest,
-        ...workspace.report.packages
-          .filter((pkg) => members.has(pkg.id))
-          .map((pkg) => relative(workspaceRoot, pkg.manifest_path))
-          .sort(),
+        ...members.map((pkg) => relative(workspaceRoot, pkg.manifest_path)).sort(),
       ]),
     ];
     const receiving = entries.flatMap(({ index, manifests: received }) => {
@@ -174,21 +174,22 @@ export async function otherEntriesWorkspaces(
   const others: ReportedWorkspace[] = [];
   const claimed = new Set<string>();
   const depth = (path: string) => path.split("/").length;
-  const remaining = [
-    ...new Set(
-      view.entries
-        .filter((entry) => entry.index !== view.self)
-        .flatMap((entry) => [...entry.manifests]),
-    ),
-  ].sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0));
-  for (const manifest of remaining) {
+  const remaining = new Set(
+    view.entries
+      .filter((entry) => entry.index !== view.self)
+      .flatMap((entry) => [...entry.manifests]),
+  );
+  const ordered = [...remaining].sort(
+    (a, b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0),
+  );
+  for (const manifest of ordered) {
     if (claimed.has(manifest)) {
       continue;
     }
     try {
       for (const found of await discoverReportedWorkspaces([manifest], workspaceRoot, shared)) {
         claimed.add(relative(workspaceRoot, join(found.report.workspace_root, "Cargo.toml")));
-        for (const pkg of found.report.packages) {
+        for (const pkg of await claimedMembers(found.report, remaining, workspaceRoot, shared)) {
           claimed.add(relative(workspaceRoot, pkg.manifest_path));
         }
         if (!others.some((other) => other.root === found.root)) {
