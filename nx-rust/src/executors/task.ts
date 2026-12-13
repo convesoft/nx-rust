@@ -27,7 +27,6 @@ import { hasLibrary } from "./group-run";
 import { type PlannedGroup, planGroups } from "./groups";
 import { type NapiTask, NapiTaskError, prepareNapiTask } from "./napi-build";
 import { recordedNxCommand } from "./nx-command";
-import { resetNxWorkspaceContext } from "./nx-task-files";
 import { failedInputWarnings } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
 import { sharedBuildFolders } from "./stage";
@@ -229,14 +228,7 @@ export async function runTask(
       return { success: false };
     }
   }
-  // As after a group's cargo calls (runGroup): the check lists the files as
-  // cargo left them, whatever in this process read Nx's workspace context
-  // before. Nothing does in Nx 24.0.6,
-  // which leaves the reset nothing to clear.
-  if (invocation.inputCheck !== undefined) {
-    resetNxWorkspaceContext(context.root);
-  }
-  const { failures, warnings } = await checksAfterCargo(invocation, context);
+  const [{ failures, warnings }] = await checksAfterCargo([{ invocation, context }]);
   for (const warning of warnings) {
     console.warn(warning);
   }

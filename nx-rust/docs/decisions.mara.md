@@ -565,6 +565,29 @@ We rejected always printing checkout paths in shared logs. Hiding commands entir
 
 ---
 
+<a id="01M9R9CQ8MG91WWMNJBA16HK8W"></a>
+
+### Isolate each group's build input check
+
+| Type        | Decision                                                            |
+| ----------- | ------------------------------------------------------------------- |
+| ID          | ADR-PRIVATE-BUILD-SCAN                                              |
+| Status      | Accepted                                                            |
+| Enforcement | Behavioral                                                          |
+| Justifies   | [REQ-BUILD-INPUT-CHECK](caching.mara.md#01M7ACMK1QH5F72B0567M3WNP1) |
+
+After Cargo finishes, run the group's build input checks in one child process
+with an empty, private `NX_WORKSPACE_DATA_DIRECTORY`. The installed Nx matches
+task inputs and lists recorded directories from the same scan. Each crate
+keeps its own result.
+
+Resetting the context or starting a child with shared workspace data can
+reuse a scan that started before Cargo wrote a file. We accept the cost of
+starting Node and reading the workspace again. Calling the native inspector
+directly would tie the plugin to Nx's internal project mappings.
+
+---
+
 <a id="01M78FHG7FH90JZ8ESEP4R4HCJ"></a>
 
 ### Keep test selection separate from execution
@@ -611,8 +634,15 @@ CI does not exercise macOS path handling, terminal environments, or the selectin
 | Kind      | operational                                                           |
 | Threatens | [REQ-BUILD-SCRIPT-INPUTS](caching.mara.md#01M78FHG7FC47G6VCHVQBY6JT2) |
 | Threatens | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7)      |
+| Threatens | [REQ-BUILD-INPUT-CHECK](caching.mara.md#01M7ACMK1QH5F72B0567M3WNP1)   |
 
 Build scripts, macros, and tests can read files, variables, or network data outside the key. Declare the inputs or disable caching. Dependency files cannot expose every read.
+
+A shared Nx scan can list a directory before a build script writes a file
+there. Reusing that scan can let Nx restore an old binary after the file
+changes. The [private build scan](#01M9R9CQ8MG91WWMNJBA16HK8W) protects
+new checks. It cannot detect files that disappear before the check or
+repair existing cache entries. Declare the directory in `fileInputs`.
 
 ---
 
