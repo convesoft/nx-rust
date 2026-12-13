@@ -778,17 +778,78 @@ describe("the reviewer's reproductions", () => {
   async function buildAlt(
     workspace: FixtureWorkspace,
     options: Record<string, unknown> = {},
+    { cache = true, exclude }: { cache?: boolean; exclude?: string } = {},
   ): Promise<void> {
     const shown = await workspace.nx(["show", "project", "pa", "--json"]);
     expect(shown.status).toBe(0);
     const build = JSON.parse(shown.output.slice(shown.output.indexOf("{"))).targets.build;
+    const outputs = exclude ? [...build.outputs, exclude] : build.outputs;
     writeFileSync(
       join(workspace.root, "rust", "crates", "pa", "project.json"),
       `${JSON.stringify({
-        targets: { "build-alt": { ...build, options: { ...build.options, ...options } } },
+        targets: {
+          ...(exclude ? { build: { outputs } } : {}),
+          "build-alt": { ...build, cache, outputs, options: { ...build.options, ...options } },
+        },
       })}\n`,
     );
   }
+
+  // @mara verifies REQ-BATCHING
+  it(
+    "runs disjoint profiles that share only an exclusion",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
+      try {
+        await buildAlt(
+          workspace,
+          { profile: "release" },
+          { exclude: "!{workspaceRoot}/rust/target/**/deps" },
+        );
+        workspace.cargo.clear();
+        const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expect({ status: run.status, output: run.status === 0 ? "" : run.output }).toEqual({
+          status: 0,
+          output: "",
+        });
+        expect(taskCalls(workspace)).toHaveLength(2);
+        for (const profile of ["debug", "release"]) {
+          expect(existsSync(join(workspace.root, "rust", "target", profile, "pa"))).toBe(true);
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies ADR-STAGED-BUILDS
+  it(
+    "stops an uncached writer from replacing a restored executable",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
+      try {
+        await buildAlt(workspace, { allFeatures: true }, { cache: false });
+        expect((await runNx(workspace, ["run", "pa:build"])).status).toBe(0);
+        expect(prints(workspace, "pa")).toBe("plain");
+        expect((await runNx(workspace, ["run", "pa:build-alt"])).status).toBe(0);
+        expect(prints(workspace, "pa")).toBe("extra");
+        rmSync(join(workspace.root, "rust", "target", "debug", "pa"));
+        workspace.cargo.clear();
+        const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expect(run.status).toBe(1);
+        expect(run.output).toMatch(/nx run pa:build\s+\[local cache\]/);
+        expect(run.output).toContain(
+          "pa:build-alt: pa:build of this command builds the same crate",
+        );
+        expect(taskCalls(workspace)).toEqual([]);
+        expect(prints(workspace, "pa")).toBe("plain");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   it(
     "fail a build that names the host triple beside one that build.target in Cargo's configuration gives it",
