@@ -37,6 +37,15 @@ async function inspect({ tasks, ...workspace }: Scan): Promise<Result[]> {
         );
         return failure === undefined ? { kind: "passed" } : { kind: "failed", message: failure };
       } catch (error) {
+        // Nx's directory error points at a setting we supply in the child.
+        // The user controls its parent through TMPDIR.
+        const directory = process.env.NX_WORKSPACE_DATA_DIRECTORY;
+        if (directory && error instanceof Error && error.message.includes(directory)) {
+          return failed(
+            check,
+            `Nx could not use the private scan directory under ${tmpdir()}. Set TMPDIR to a private directory you own outside the repository`,
+          );
+        }
         if (
           error instanceof NxTaskFilesError &&
           nxVerdictFor(workspace.root, process.env).kind === "warning"
