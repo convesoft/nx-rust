@@ -1,4 +1,13 @@
-import { copyFileSync, cpSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   expectStatus,
@@ -43,10 +52,31 @@ function install(workspace: FixtureWorkspace, config: object): void {
   );
 }
 
+function setVersion(folder: string, version: string | undefined): void {
+  writeFileSync(
+    join(folder, "package.json"),
+    JSON.stringify({ ...require("../package.json"), version }),
+  );
+}
+
 describe.each([
   ["in a worker", pluginWorkers],
   ["in one process", { NX_ISOLATE_PLUGINS: "false" }],
 ] as const)("Nx installation %s", (_, env) => {
+  async function build(workspace: FixtureWorkspace) {
+    workspace.cargo.clear();
+    const result = await runNx(workspace, ["run", "xtask:build"], env);
+    expectStatus(result, 0);
+    const ran = taskCalls(workspace).some((call) => call.args[0] === "build");
+    expect(result.output.includes("[local cache]")).toBe(!ran);
+    const hash = (await workspace.hashTasks(["xtask:build"], { env }))["xtask:build"].value;
+    // Force a cache hit to restore the executable.
+    const binary = join(workspace.root, "tools/xtask/target/debug/xtask");
+    expect(existsSync(binary)).toBe(true);
+    unlinkSync(binary);
+    return { hash, ran };
+  }
+
   // @mara verifies REQ-COMPATIBILITY
   // @mara verifies REQ-INFERRED-PROJECTS
   // @mara verifies REQ-TARGET-DEFAULT-GUARD
@@ -70,16 +100,46 @@ describe.each([
           root: "tools/xtask",
           targets: { build: { cache: true, options: { pluginVersion: version } } },
         });
-        const build = () => runNx(workspace, ["run", "xtask:build"], env);
-        expectStatus(await build(), 0);
-        expect(taskCalls(workspace).some((call) => call.args[0] === "build")).toBe(true);
-        workspace.cargo.clear();
-        const again = await build();
-        expectStatus(again, 0);
-        expect(again.output).toMatch(
-          /\[(local cache|existing outputs match the cache, left as is)\]/,
-        );
+        const before = await build(workspace);
+        expect(before.ran).toBe(true);
+        expect(await build(workspace)).toEqual({ hash: before.hash, ran: false });
         expect(taskCalls(workspace)).toEqual([]);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-COMPATIBILITY
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "invalidates a build when only the executor or graph plugin changes",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        install(workspace, { plugins: [pluginPackageName] });
+        const graph = join(workspace.root, ".nx/installation/node_modules", pluginPackageName);
+        const executor = join(workspace.root, "node_modules", pluginPackageName);
+        unlinkSync(graph);
+        cpSync(pluginPackage(), graph, { recursive: true });
+        cpSync(pluginPackage(), executor, { recursive: true });
+        setVersion(graph, "9.9.9");
+        setVersion(executor, "8.8.8");
+        const before = await build(workspace);
+        expect(before.ran).toBe(true);
+        expect(await build(workspace)).toEqual({ hash: before.hash, ran: false });
+
+        setVersion(executor, "8.8.9");
+        const updated = await build(workspace);
+        expect(updated.hash).not.toBe(before.hash);
+        expect(updated.ran).toBe(true);
+
+        setVersion(graph, "9.9.10");
+        const changed = await build(workspace);
+        expect(changed.hash).not.toBe(updated.hash);
+        expect(changed.ran).toBe(true);
+
+        setVersion(executor, undefined);
+        const { projects } = await workspace.graph(env);
+        expect(projects.xtask.targets?.build.cache).toBe(false);
       });
     },
     HARNESS_TIMEOUT,
@@ -149,38 +209,57 @@ describe.each([
     },
     HARNESS_TIMEOUT,
   );
-});
 
-// @mara verifies REQ-INPUT-FILES
-it(
-  "keeps the root npm dependency when a path loads the root copy despite another installation",
-  async () => {
-    await inFixture(
-      "standalone-crate",
-      {
-        "package.json": JSON.stringify({
-          name: "repo",
-          private: true,
-          devDependencies: { [pluginPackageName]: version },
-        }),
-        "pnpm-lock.yaml": pnpmLockfile(version),
-        "node_modules/.modules.yaml": "{}\n",
-      },
-      async (workspace) => {
-        const installed = join(
-          workspace.root,
-          ".nx",
-          "installation",
-          "node_modules",
-          pluginPackageName,
-        );
-        cpSync(pluginPackage(), installed, { recursive: true });
-        const { projects } = await workspace.graph();
-        expect(projects.xtask.targets?.build.inputs).toContainEqual({
-          externalDependencies: [pluginPackageName],
-        });
-      },
-    );
-  },
-  HARNESS_TIMEOUT,
-);
+  // @mara verifies REQ-INPUT-FILES
+  it.each(["path", "package name"])(
+    "hashes the root executor's npm dependencies when a %s selects the graph plugin",
+    async (entry) => {
+      await inFixture(
+        "standalone-crate",
+        {
+          "package.json": JSON.stringify({
+            name: "repo",
+            private: true,
+            devDependencies: { [pluginPackageName]: version },
+          }),
+          "pnpm-lock.yaml": pnpmLockfile(version),
+          "node_modules/.modules.yaml": "{}\n",
+        },
+        async (workspace) => {
+          const installed = join(
+            workspace.root,
+            ".nx/installation/node_modules",
+            pluginPackageName,
+          );
+          cpSync(pluginPackage(), installed, { recursive: true });
+          // The fixture names the root copy by path. The package name selects the installation.
+          if (entry === "package name") {
+            writeFileSync(
+              join(workspace.root, "nx.json"),
+              JSON.stringify({ plugins: [pluginPackageName] }),
+            );
+          }
+          const { projects } = await workspace.graph(env);
+          expect(projects.xtask.targets?.build.inputs).toContainEqual({
+            externalDependencies: [pluginPackageName],
+          });
+          const before = await build(workspace);
+          expect(before.ran).toBe(true);
+          setVersion(installed, "9.9.9");
+          const after = await build(workspace);
+          expect(after.hash === before.hash).toBe(entry === "path");
+          expect(after.ran).toBe(entry === "package name");
+
+          writeFileSync(
+            join(workspace.root, "pnpm-lock.yaml"),
+            pnpmLockfile(version, { tslib: `sha512-${"9".repeat(86)}==` }),
+          );
+          const updated = await build(workspace);
+          expect(updated.hash).not.toBe(after.hash);
+          expect(updated.ran).toBe(true);
+        },
+      );
+    },
+    HARNESS_TIMEOUT,
+  );
+});

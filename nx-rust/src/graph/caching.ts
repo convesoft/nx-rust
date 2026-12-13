@@ -417,6 +417,7 @@ export function configureCaching(
             place,
             alwaysNamesTriple([target, ...(options.targetTables?.(name) ?? [])]),
           ) ??
+          (context.plugin.kind === "uncached" ? context.plugin.reason : undefined) ??
           noLockfileTaskReason(name, subject, context) ??
           sharedArtifactNameReason(name, subject, context) ??
           (name === "napi-build" && napi?.addon === undefined
