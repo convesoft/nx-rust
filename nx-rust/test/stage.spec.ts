@@ -382,8 +382,10 @@ describe("sharedBuildFolders", () => {
     [["rust/target/debug/*.d"], ["rust/target/debug/*.d"]],
     [["rust/target/*/*.d"], ["rust/target/debug"]],
     [["rust/target/*/*.d", "!rust/target/release/**"], ["rust/target/debug"]],
+    [["rust/target/*/*.d", "!rust/target/debug/?.d"], ["rust/target/debug"]],
     [["dist/*.d"], ["dist/pa.*"]],
     [["dist/*.d", "!dist/pa.d"], ["dist/pa.*"]],
+    [["dist/*.d", "!dist/pa.*.d"], ["dist/pa.*"]],
     [["dist/*/pa.*"], ["dist/debug/*.d"]],
     [["dist/**/*.node"], ["dist"]],
     [["dist/[ab].node"], ["dist/[ab].node"]],
@@ -391,6 +393,7 @@ describe("sharedBuildFolders", () => {
     [["!rust/target/debug/pa"], ["!rust/target/debug/pa"]],
     [["!rust/target/debug/pa"], ["rust/target/debug", "!rust/target/debug/pa"]],
     [["!rust/target/debug/pa"], ["dist/*.node"]],
+    [["!rust/target/debug/pa"], ["dist/[ab].node"]],
   ])("refuses shared outputs beyond the declared binary in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
