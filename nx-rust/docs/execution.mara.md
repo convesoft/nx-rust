@@ -157,10 +157,15 @@ Where they might not, the task fails, and the message says what to change:
 A command override such as `\$ $A` keeps the first dollar literal. In
 `\$AEXECUTOR $A`, however, Nx can replace the first `$A` even though you
 escaped it. With `A=x$NX_FORKED_TASK_`, the replacement forms a reference
-to `$NX_FORKED_TASK_EXECUTOR`. A batch can reject this ambiguity even when
-a single task passes. Nx removes the backslash before the single executor
-checks the override. Write `A=x${NX_FORKED_TASK_}` to keep the variable name
-separate from the following text.
+to `$NX_FORKED_TASK_EXECUTOR`. Write `A=x${NX_FORKED_TASK_}` to keep the
+variable name separate from the following text.
+
+The check also covers escaped references introduced by substitution.
+For example, with `K=\$AEXECUTOR` in the file, `V=${K} $A` has the same
+risk. The check can refuse a later reference even when its name differs
+from the escaped one. For command overrides, a batch can reject an
+ambiguity that a single task accepts because Nx removes the backslash
+before the single executor checks the override.
 
 ## Feature unification
 

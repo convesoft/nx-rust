@@ -142,7 +142,7 @@ export function readTaskDotenv(task: DotenvTask, graph: ProjectGraph, root: stri
  * splits (including `split(null)` on `"null"`), escapes (`(?<!\\)`), and
  * replaces them, through the raw definitions and the values in `env` of every
  * variable reached, following both branches of every `:-`, `-`, `:+` and `+`
- * with a visited set for cycles, and fails the task where a variable of
+ * with a visited map for cycles, and fails the task where a variable of
  * {@link runDependentVariables} is reached or where a value holds a form from
  * which a variable name could be assembled. A source-text tripwire test guards
  * those `dotenv-expand` behaviours instead of a run-time version pin.
@@ -216,13 +216,11 @@ interface SiteContext {
   followedByIdent: boolean;
   /** Whether text substituted here can immediately precede `[A-Za-z_{$]`. */
   followedByRefStart: boolean;
-  /**
-   * Whether an escaped reference could start earlier in an enclosing value, so
-   * `String.prototype.replace` can substitute any matched reference into that
-   * earlier escaped site regardless of what follows it here.
-   */
+  /** An earlier escaped copy can receive a replacement regardless of the text here. */
   afterEscapedDollar: boolean;
 }
+
+type ScannedToken = ScannedReference | "escaped-dollar";
 
 interface ScannedReference {
   key: string;
@@ -234,7 +232,7 @@ interface ScannedReference {
    * on the next pass.
    */
   doubleDollar: boolean;
-  /** Context immediately after the reference (or an earlier escaped copy). */
+  /** Context immediately after the reference. */
   site: SiteContext;
 }
 
@@ -267,8 +265,8 @@ function candidateValues(
 /**
  * Walks all variable references reachable from `initial`, following both the
  * raw definitions in `raw` and the ambient values in `env` of every reached
- * variable (and both branches of `:-`, `-`, `:+` and `+`), with a visited set
- * keyed by `(name, followedByIdent, followedByRefStart)` so cycles terminate
+ * variable (and both branches of `:-`, `-`, `:+` and `+`), with a visited map
+ * keyed by name, following text and earlier escaped references so cycles terminate
  * without rejecting self-references such as `RUSTFLAGS=${RUSTFLAGS} ...`.
  */
 function findUnsafeReference(
@@ -276,33 +274,45 @@ function findUnsafeReference(
   raw: Record<string, string>,
   env: NodeJS.ProcessEnv,
 ): StaticFinding | undefined {
-  const visited = new Set<string>();
+  // dotenv-expand rescans the whole result after each replacement. An escaped
+  // copy introduced by a substitution can capture a later match, even after
+  // the walk returns to the enclosing value.
+  type WalkResult = StaticFinding | { kind: "safe"; escaped: boolean };
+  const visited = new Map<string, boolean>();
+  const escapedSite: SiteContext = {
+    followedByIdent: true,
+    followedByRefStart: true,
+    afterEscapedDollar: true,
+  };
 
-  const walkKey = (
-    key: string,
-    site: SiteContext,
-    viaName: string | undefined,
-  ): StaticFinding | undefined => {
+  const walkKey = (key: string, site: SiteContext, viaName: string | undefined): WalkResult => {
     if (key === "") {
-      return undefined;
+      return { kind: "safe", escaped: false };
     }
     if (isRunDependent(key)) {
       return { kind: "run-dependent", lookup: key };
     }
     const visitKey = `${key}\0${site.followedByIdent ? "1" : "0"}${site.followedByRefStart ? "1" : "0"}${site.afterEscapedDollar ? "1" : "0"}`;
-    if (visited.has(visitKey)) {
-      return undefined;
+    const previous = visited.get(visitKey);
+    if (previous !== undefined) {
+      return { kind: "safe", escaped: previous };
     }
-    visited.add(visitKey);
+    // Break cycles on entry. Later uses of the same key need its escape
+    // information even when the first use was in another alternative.
+    visited.set(visitKey, false);
+    let escaped = false;
+    // File and command values are alternatives. Neither precedes the other.
     for (const candidate of candidateValues(key, raw, env)) {
-      if (typeof candidate === "string" && candidate.includes("$")) {
+      if (typeof candidate === "string" && (candidate.includes("$") || candidate.endsWith("\\"))) {
         const found = walk(candidate, true, site, viaName);
-        if (found !== undefined) {
+        if (found.kind !== "safe") {
           return found;
         }
+        escaped ||= found.escaped;
       }
     }
-    return undefined;
+    visited.set(visitKey, escaped);
+    return { kind: "safe", escaped };
   };
 
   /**
@@ -322,9 +332,10 @@ function findUnsafeReference(
     key: string,
     site: SiteContext,
     viaName: string | undefined,
-  ): StaticFinding | undefined => {
+  ): WalkResult => {
     const inRaw = Object.prototype.hasOwnProperty.call(raw, key);
     const values = inRaw ? [...candidateValues(key, raw, env), ""] : candidateValues(key, raw, env);
+    let escaped = false;
     for (const candidate of values) {
       if (candidate === undefined || candidate === "") {
         if (site.followedByRefStart) {
@@ -355,24 +366,31 @@ function findUnsafeReference(
       // Do not pass the assembled target name as `via` so a diagnostic never
       // echoes text that came from a variable's value.
       const found = walkKey(target, targetSite, viaName);
-      if (found !== undefined) {
+      if (found.kind !== "safe") {
         return found;
       }
+      escaped ||= found.escaped;
     }
-    return undefined;
+    return { kind: "safe", escaped };
   };
 
   const walk = (
     value: string,
     isSubstituted: boolean,
-    site: SiteContext,
+    outerSite: SiteContext,
     viaName: string | undefined,
-  ): StaticFinding | undefined => {
-    const scanned = scanReferences(value, isSubstituted, site);
+  ): WalkResult => {
+    const scanned = scanReferences(value, isSubstituted, outerSite);
     if (scanned.ambiguous !== undefined) {
       return { kind: "ambiguous", reason: scanned.ambiguous, via: viaName };
     }
+    let escaped = outerSite.afterEscapedDollar;
     for (const ref of scanned.references) {
+      if (ref === "escaped-dollar") {
+        escaped = true;
+        continue;
+      }
+      const site = escaped ? escapedSite : ref.site;
       if (ref.key !== "" && isRunDependent(ref.key)) {
         return { kind: "run-dependent", lookup: ref.key };
       }
@@ -385,40 +403,44 @@ function findUnsafeReference(
         // `$<value of NAME>` is re-scanned; when substituted via
         // `String.prototype.replace`, `$$` collapses to `$` and `$NAME` is
         // looked up. Check both.
-        const assembled = checkDoubleDollarTarget(ref.key, ref.site, nextVia);
-        if (assembled !== undefined) {
+        const assembled = checkDoubleDollarTarget(ref.key, site, nextVia);
+        if (assembled.kind !== "safe") {
           return assembled;
         }
-        const direct = walkKey(ref.key, ref.site, nextVia);
-        if (direct !== undefined) {
-          return direct;
-        }
-      } else if (ref.op !== ":+" && ref.op !== "+") {
+        escaped ||= assembled.escaped;
+      }
+      if (ref.op !== ":+" && ref.op !== "+") {
         // `:+` and `+` only test whether `ref.key` is set; they never
         // substitute its value into the output.
-        const found = walkKey(ref.key, ref.site, nextVia);
-        if (found !== undefined) {
+        const found = walkKey(ref.key, site, nextVia);
+        if (found.kind !== "safe") {
           return found;
         }
+        escaped ||= found.escaped;
       }
       // The body of a default or alternative is substituted into the enclosing
       // string at the same position as the reference itself.
-      if (ref.rest.includes("$")) {
-        const found = walk(ref.rest, true, ref.site, nextVia);
-        if (found !== undefined) {
+      if (ref.rest.includes("$") || ref.rest.endsWith("\\")) {
+        const found = walk(ref.rest, true, site, nextVia);
+        if (found.kind !== "safe") {
           return found;
         }
+        escaped ||= found.escaped;
       }
     }
-    return undefined;
+    // A substitution ending in a backslash can escape a dollar in the
+    // enclosing value. The next match can then replace that escaped copy.
+    escaped ||= value.endsWith("\\") && outerSite.followedByRefStart;
+    return { kind: "safe", escaped };
   };
 
-  return walk(
+  const result = walk(
     initial,
     false,
     { followedByIdent: false, followedByRefStart: false, afterEscapedDollar: false },
     undefined,
   );
+  return result.kind === "safe" ? undefined : result;
 }
 
 /**
@@ -482,33 +504,21 @@ function scanReferences(
   value: string,
   isSubstituted: boolean,
   outerSite: SiteContext,
-): { references: ScannedReference[]; ambiguous?: AmbiguousReason } {
-  const references: ScannedReference[] = [];
+): { references: ScannedToken[]; ambiguous?: AmbiguousReason } {
+  const references: ScannedToken[] = [];
   if (isSubstituted && hasReplaceSpecialPattern(value)) {
     return { references, ambiguous: "replace-pattern" };
   }
 
-  let hasEarlierEscapedDollar = outerSite.afterEscapedDollar;
   const siteAt = (index: number): SiteContext => {
     const after = value[index];
-    const local: SiteContext =
-      after !== undefined
-        ? {
-            followedByIdent: identChar.test(after),
-            followedByRefStart: refStartChar.test(after),
-            afterEscapedDollar: hasEarlierEscapedDollar,
-          }
-        : {
-            followedByIdent: outerSite.followedByIdent,
-            followedByRefStart: outerSite.followedByRefStart,
-            afterEscapedDollar: hasEarlierEscapedDollar,
-          };
-    // If an escaped reference appeared earlier in `value` (or an enclosing value),
-    // `String.prototype.replace` can substitute into that earlier escaped
-    // occurrence, where identifier or brace text may follow it.
-    return hasEarlierEscapedDollar
-      ? { followedByIdent: true, followedByRefStart: true, afterEscapedDollar: true }
-      : local;
+    return after === undefined
+      ? outerSite
+      : {
+          followedByIdent: identChar.test(after),
+          followedByRefStart: refStartChar.test(after),
+          afterEscapedDollar: false,
+        };
   };
 
   let i = 0;
@@ -523,7 +533,9 @@ function scanReferences(
     if (i > 0 && value[i - 1] === "\\") {
       // A fixed separator in `\$ $A` rules out an earlier copy. Another
       // dollar can still supply the start of a name by substitution.
-      hasEarlierEscapedDollar ||= next !== undefined && refStartChar.test(next);
+      if (siteAt(i + 1).followedByRefStart) {
+        references.push("escaped-dollar");
+      }
       i += 1;
       continue;
     }

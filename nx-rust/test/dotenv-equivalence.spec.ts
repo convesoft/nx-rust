@@ -523,7 +523,7 @@ it("gives cargo the same environment alone and in a batch for every case that th
   };
   expect(coverage).toEqual(
     process.env.NX_RUST_DOTENV_SEED === undefined
-      ? { passed: 716, refused: 1784, enough: true }
+      ? { passed: 712, refused: 1788, enough: true }
       : { passed, refused, enough: true },
   );
 });
@@ -571,7 +571,9 @@ it("compares cycles, indirection and command overrides against Nx's real loader"
     },
     {
       name: "a nested substitution introduces an earlier escaped copy of $A",
-      files: { "crates/indep/.env.test": "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n" },
+      files: {
+        "crates/indep/.env.test": "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n",
+      },
       command: {},
       expectPass: false,
     },
@@ -598,6 +600,21 @@ it("compares cycles, indirection and command overrides against Nx's real loader"
       files: { "crates/indep/.env.test": "K=\\$\nV=${K} $A\nA=x$NX_FORKED_TASK_\n" },
       command: {},
       expectPass: true,
+    },
+    {
+      name: "the file and command values of K cannot precede each other",
+      files: { "crates/indep/.env.test": "K=\\$AEXECUTOR\nV=${K}\nA=$C\nC=1\n" },
+      command: { K: "\\$ $A" },
+      expectPass: true,
+    },
+    {
+      name: "a nested substitution escapes the next dollar with a trailing backslash",
+      files: {
+        "crates/indep/.env.test":
+          "K=\\$ $B\nV=${K}$AEXECUTOR $A\nA=x$NX_FORKED_TASK_\nB=x$C\nC=\\\n",
+      },
+      command: {},
+      expectPass: false,
     },
     {
       name: "terminating mutual cycle",

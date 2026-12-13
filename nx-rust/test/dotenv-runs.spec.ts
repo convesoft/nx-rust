@@ -147,7 +147,7 @@ it(
 
 // @mara verifies REQ-BATCHING
 it(
-  "refuses an escaped reference introduced by a nested substitution before Cargo can cache a result",
+  "refuses a nested escaped reference before Cargo runs alone or in a batch",
   async () => {
     const file = "rust/crates/indep/.env.test";
     const workspace = FixtureWorkspace.create("batch-groups", {
