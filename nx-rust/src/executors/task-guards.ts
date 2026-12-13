@@ -436,7 +436,7 @@ export function checkOptionTriple(
 
 // A cache hit replays the warnings printed by the original run. Cargo
 // and tool configuration warnings in project metadata stay out of the key.
-export function projectWarnings(context: ExecutorContext): string[] {
+export function projectWarnings(context: ExecutorContext, options?: CargoTargetOptions): string[] {
   const project = context.projectsConfigurations?.projects?.[context.projectName ?? ""];
   const cargo = project === undefined ? undefined : cargoMetadataOf(project);
   const inferred = targetMetadata(
@@ -447,6 +447,11 @@ export function projectWarnings(context: ExecutorContext): string[] {
     ...(Array.isArray(cargo?.warnings) ? cargo.warnings : []),
     ...(Array.isArray(cargo?.configurationWarnings) ? cargo.configurationWarnings : []),
     ...(inferred === "lint" && Array.isArray(cargo?.lintWarnings) ? cargo.lintWarnings : []),
+    ...(inferred === "lint" &&
+    options?.allTargets === true &&
+    Array.isArray(cargo?.allTargetsLintWarnings)
+      ? cargo.allTargetsLintWarnings
+      : []),
     ...(formats && Array.isArray(cargo?.formattingWarnings) ? cargo.formattingWarnings : []),
   ];
   const targetWarnings: unknown[] = Array.isArray(cargo?.targetWarnings)

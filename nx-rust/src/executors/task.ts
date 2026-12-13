@@ -130,7 +130,7 @@ export async function runTask(
   options: CargoTargetOptions,
   context: ExecutorContext,
 ): Promise<{ success: boolean }> {
-  for (const warning of projectWarnings(context)) {
+  for (const warning of projectWarnings(context, options)) {
     console.warn(warning);
   }
   // The task's environment without the variables by which Nx tells the task

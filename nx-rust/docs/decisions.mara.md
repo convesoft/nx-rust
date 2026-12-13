@@ -687,7 +687,9 @@ out of the key. An explicit `CLIPPY_CONF_DIR` includes the selected
 configuration in the `lint` key and suppresses the warning at graph creation.
 
 Changing `build.rustflags` in `$CARGO_HOME/config.toml` can leave the build
-key unchanged. Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for
+key unchanged. An ignored Clippy file can leave stale lint results for
+both the crate and its consumers in the same workspace.
+Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for
 `fmt-check`. A hit can restore the earlier result and
 [replay an old warning or omit a new one](setup.mara.md#error-messages-and-warnings).
 Run `nx reset` after a change to clear the local cache and stop the daemon.

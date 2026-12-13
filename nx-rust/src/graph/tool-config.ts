@@ -156,6 +156,56 @@ function cratesHashingFile(file: string, dependents: Map<string, string[]>): Set
   return covered;
 }
 
+type ClippyConsumers = Map<CargoPackage, { pkg: CargoPackage; dev: boolean }[]>;
+
+// Cargo runs clippy-driver only for members of the current workspace.
+function clippyConsumers(workspaces: CargoWorkspace[]): ClippyConsumers {
+  const consumers: ClippyConsumers = new Map();
+  for (const workspace of workspaces) {
+    const members = new Map(
+      workspace.report.packages.map((pkg) => [realPath(dirname(pkg.manifest_path)), pkg]),
+    );
+    for (const pkg of members.values()) {
+      const buildScript = pkg.targets.some((target) => target.kind.includes("custom-build"));
+      for (const dependency of pkg.dependencies) {
+        if (dependency.path === undefined || (dependency.kind === "build" && !buildScript)) {
+          continue;
+        }
+        const member = members.get(realPath(dependency.path));
+        if (member !== undefined) {
+          const uses = consumers.get(member) ?? [];
+          uses.push({ pkg, dev: dependency.kind === "dev" });
+          consumers.set(member, uses);
+        }
+      }
+    }
+  }
+  return consumers;
+}
+
+function recordClippyWarning(
+  crates: Map<CargoPackage, CargoWorkspace>,
+  consumers: ClippyConsumers,
+  message: string,
+): void {
+  // Follow normal and build edges to any depth. Only the selected package's
+  // own dev dependencies run with --all-targets, so stop at each dev edge.
+  const devOnly = new Map<CargoPackage, CargoWorkspace>();
+  for (const [member, workspace] of crates) {
+    for (const { pkg, dev } of consumers.get(member) ?? []) {
+      (dev ? devOnly : crates).set(pkg, workspace);
+    }
+  }
+  for (const [pkg, workspace] of new Map([...devOnly, ...crates])) {
+    const warnings = workspace.lintWarnings.get(pkg.manifest_path) ?? {
+      always: [],
+      allTargets: [],
+    };
+    (crates.has(pkg) ? warnings.always : warnings.allTargets).push(message);
+    workspace.lintWarnings.set(pkg.manifest_path, warnings);
+  }
+}
+
 // Keep the links for the cache key. Report each uncovered file once at graph
 // creation and repeat the warning only on the affected crates' tasks.
 async function collectToolConfiguration(
@@ -181,6 +231,7 @@ async function collectToolConfiguration(
     cratesHashingFile(join(root, file), (dependents ??= crateDependents(workspaces)));
 
   const messages: string[] = [];
+  let consumers: ClippyConsumers | undefined;
   for (const [file, crates] of selected) {
     const path = resolve(root, file);
     const seen = visible.has(file);
@@ -221,8 +272,12 @@ async function collectToolConfiguration(
     const roots = [...new Set(crates.values())].map((workspace) => workspace.root);
     const message = describe(file, describeWorkspaces(roots), reason);
     messages.push(message);
+    if (tool === "clippy") {
+      recordClippyWarning(crates, (consumers ??= clippyConsumers(workspaces)), message);
+      continue;
+    }
     for (const [pkg, workspace] of crates) {
-      const warnings = tool === "clippy" ? workspace.lintWarnings : workspace.formattingWarnings;
+      const warnings = workspace.formattingWarnings;
       const previous = warnings.get(pkg.manifest_path);
       warnings.set(pkg.manifest_path, previous ? `${previous}\n${message}` : message);
     }
@@ -243,9 +298,7 @@ export async function collectClippyConfiguration(
   return collectToolConfiguration(workspaces, repositoryRoot, "clippy", (file, subject, reason) =>
     [
       `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} unless the task sets CLIPPY_CONF_DIR or Clippy finds a nearer .clippy.toml or clippy.toml.`,
-      isAbsolute(file)
-        ? "Without CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes."
-        : `${reason} Without CLIPPY_CONF_DIR, Nx can restore a stale lint result after it changes.`,
+      `${reason} Without CLIPPY_CONF_DIR, Nx can restore a stale lint result for a crate or its consumers after this file changes.`,
       isAbsolute(file)
         ? "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change."
         : "Remove the ignore rule, set CLIPPY_CONF_DIR or run `nx reset` after each change.",

@@ -149,7 +149,7 @@ export async function* runBatch(
       let head: string[] = [];
       try {
         const taskContext = contextOf(task, context);
-        head = projectWarnings(taskContext);
+        head = projectWarnings(taskContext, inputs[id]);
         refuseReadyUrl(task, context);
         const environment = environmentOf(task);
         if ("failure" in environment) {

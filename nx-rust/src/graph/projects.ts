@@ -354,6 +354,7 @@ function toolWarnings({ pkg, workspace }: CargoProject) {
   const lint = workspace.lintWarnings?.get(pkg.manifest_path);
   return {
     ...(format === undefined ? {} : { formattingWarnings: [format] }),
-    ...(lint === undefined ? {} : { lintWarnings: [lint] }),
+    ...(lint?.always.length ? { lintWarnings: lint.always } : {}),
+    ...(lint?.allTargets.length ? { allTargetsLintWarnings: lint.allTargets } : {}),
   };
 }

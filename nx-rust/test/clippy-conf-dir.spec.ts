@@ -48,6 +48,8 @@ describe("CLIPPY_CONF_DIR", () => {
         ...client,
         ".gitignore": `target/\n${file}\n`,
         "rust/crates/model/src/lib.rs": threeArguments,
+        "rust/crates/testkit/Cargo.toml": (manifest) =>
+          `${manifest}\n[dependencies]\nmodel = { path = "../model" }\n`,
         "rust/clippy.toml": threshold(5),
         [file]: threshold(5),
       });
@@ -74,6 +76,7 @@ describe("CLIPPY_CONF_DIR", () => {
           const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
           expectStatus(fresh, 1);
           expect(taskOutput(fresh.output, task)).toContain("too many arguments");
+          expect(linesWith(taskOutput(fresh.output, task), warning)).toHaveLength(1);
         }
         const graph = await runNx(workspace, ["show", "projects"], env);
         expectStatus(graph, 0);
@@ -131,6 +134,8 @@ describe("CLIPPY_CONF_DIR", () => {
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         ...client,
         ".nxignore": `${build}\n${dev}\n`,
+        "rust/crates/model/Cargo.toml": (manifest) =>
+          `${manifest}\n[build-dependencies]\ncodegen = { path = "../codegen" }\n`,
         [build]: threshold(5),
         [dev]: threshold(5),
       });
@@ -142,7 +147,7 @@ describe("CLIPPY_CONF_DIR", () => {
         return taskOutput(result.output, task);
       };
       try {
-        const api = await output("api:lint");
+        const api = await output("api:lint", "--batch=false");
         expect(api).toContain(build);
         expect(api).toContain(dev);
         for (const result of [
@@ -153,6 +158,8 @@ describe("CLIPPY_CONF_DIR", () => {
           expect(result).not.toContain(dev);
         }
         expect(await output("api:check")).not.toContain("Clippy takes its configuration");
+        // Cargo ignores model's build dependency because model has no build script.
+        expect(await output("model:lint")).not.toContain(build);
       } finally {
         workspace.remove();
       }
