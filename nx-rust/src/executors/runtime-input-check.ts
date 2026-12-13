@@ -1,6 +1,34 @@
 import { spawnSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import type { ExecutorContext } from "@nx/devkit";
 import { commandIdVariable } from "../graph/lockfile-task";
-import { failedInputLine, inputErrorsVariable } from "../graph/script-input";
+import {
+  failedInputLine,
+  inputAssignment,
+  inputErrorsVariable,
+  inputRecordRoot,
+  recordedProbe,
+} from "../graph/script-input";
+
+// All configurations of the same target share its runtime commands. Require
+// one completion per configuration so that a sibling cannot mask a killed shell.
+// @mara implements REQ-TOOLCHAIN-KEY
+export function incompleteProbe(context: ExecutorContext, commandId: string): boolean {
+  const configurations = Object.values(context.taskGraph?.tasks ?? {}).filter(
+    ({ target }) => target.project === context.projectName && target.target === context.targetName,
+  ).length;
+  return (context.target?.inputs ?? []).some((input) => {
+    if (typeof input === "string" || !("runtime" in input)) return false;
+    const probe = recordedProbe(input.runtime);
+    // A cached graph from a different plugin version can still carry
+    // a plugin command whose completion record we cannot interpret.
+    if (!probe) return input.runtime.startsWith(inputAssignment);
+    if (!commandId) return true;
+    const record = join(context.root, inputRecordRoot, commandId, probe.key);
+    return (statSync(record, { throwIfNoEntry: false })?.size ?? 0) < Math.max(1, configurations);
+  });
+}
 
 /**
  * What each command gave in this process, by its text and environment, so
@@ -45,7 +73,7 @@ export function failedInputWarnings(
     "runtime" in input &&
     typeof input.runtime === "string" &&
     input.runtime.includes(failedInputLine)
-      ? [input.runtime]
+      ? [recordedProbe(input.runtime)?.command ?? input.runtime]
       : [],
   );
   const warnings: string[] = [];

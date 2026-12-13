@@ -14,13 +14,8 @@ import {
   projectWarnings,
   TaskError,
 } from "./task";
-import { dotenvDefinitions } from "./dotenv-check";
-import {
-  readyUrlProducers,
-  runDependentVariables,
-  TaskEnvironmentError,
-  taskEnvironments,
-} from "./task-env";
+import { taskEnvironments } from "./task-dotenv";
+import { readyUrlProducers, TaskEnvironmentError } from "./task-env";
 
 /** The result that a batch reports for one task, as Nx 24 takes it. */
 export interface BatchTaskResult {
@@ -50,6 +45,13 @@ interface ReadyTask extends PreparedTask {
   context: ExecutorContext;
   /** What the task prints before cargo's output: its project's warnings and its ignored options. */
   head: string[];
+}
+
+function dependenciesOf(graph: TaskGraph, id: string): string[] {
+  return (graph.dependencies?.[id] ?? []).flatMap((edge) => {
+    const dependency = typeof edge === "string" ? edge : edge.id;
+    return dependency in graph.tasks ? [dependency] : [];
+  });
 }
 
 /**
@@ -117,17 +119,9 @@ export async function* runBatch(
     // What the batch shows of cargo while it runs, also decided once from
     // the batch process's own environment, which Nx sets from the style.
     const live = batchLiveOutput(process.env);
-    let environmentOf: (task: Task) => NodeJS.ProcessEnv;
+    let environmentOf: ReturnType<typeof taskEnvironments>;
     try {
-      if (context.projectGraph === undefined) {
-        throw new TaskEnvironmentError("Nx gave the batch no project graph");
-      }
-      const graph = context.projectGraph;
-      environmentOf = taskEnvironments(context.root, graph, (task) =>
-        dotenvDefinitions(task, graph, context.root).filter((name) =>
-          Object.prototype.hasOwnProperty.call(runDependentVariables, name),
-        ),
-      );
+      environmentOf = taskEnvironments(context);
     } catch (error) {
       if (!(error instanceof TaskEnvironmentError)) {
         throw error;
@@ -136,7 +130,7 @@ export async function* runBatch(
       for (const id of ids) {
         yield report(id, {
           success: false,
-          terminalOutput: `${taskLabel(taskGraph.tasks[id])}: @convesoft/nx-rust cannot rebuild this task's environment in a batch, because ${error.message}. The task does not run, so that Nx stores no result for it. Run the tasks with --batch=false, or use an Nx version that @convesoft/nx-rust supports.`,
+          terminalOutput: environmentFailure(taskGraph.tasks[id], error),
           startTime: started,
           endTime: Date.now(),
         });
@@ -157,15 +151,29 @@ export async function* runBatch(
         const taskContext = contextOf(task, context);
         head = projectWarnings(taskContext);
         refuseReadyUrl(task, context);
-        const env = environmentOf(
-          task.projectRoot === undefined
-            ? {
-                ...task,
-                projectRoot: context.projectsConfigurations?.projects?.[task.target.project]?.root,
-              }
-            : task,
-        );
-        const prepared = prepareTask(executor, inputs[id] ?? {}, taskContext, env);
+        const environment = environmentOf(task);
+        if ("failure" in environment) {
+          throw new TaskError(environment.failure);
+        }
+        const prepared = prepareTask(executor, inputs[id] ?? {}, taskContext, environment.env);
+        // A later hook can force batching. Check the full graph because
+        // Nx removes restored intermediates from the batch it hands us.
+        const graph = context.taskGraph ?? taskGraph;
+        if (
+          task.cache &&
+          environment.env.NX_SKIP_NX_CACHE !== "true" &&
+          dependenciesOf(graph, id).some((dependency) => {
+            const producer = graph.tasks[dependency];
+            return (
+              producer.parallelism !== false &&
+              contextOf(producer, context).target?.executor === executor.name
+            );
+          })
+        ) {
+          throw new TaskError(
+            `${taskLabel(task)}: Nx can recompute this task's cache key after the batch without checking its runtime inputs. Run with --batch=false.`,
+          );
+        }
         ready.set(id, {
           ...prepared,
           id,
@@ -178,12 +186,14 @@ export async function* runBatch(
         });
       } catch (error) {
         const message =
-          error instanceof TaskError || error instanceof TaskEnvironmentError
-            ? error.message
-            : [
-                `${taskLabel(task)}: @convesoft/nx-rust could not prepare this task in its batch. The task does not run, so that Nx stores no result for it.`,
-                error instanceof Error ? (error.stack ?? error.message) : String(error),
-              ].join("\n");
+          error instanceof TaskEnvironmentError
+            ? environmentFailure(task, error)
+            : error instanceof TaskError
+              ? error.message
+              : [
+                  `${taskLabel(task)}: @convesoft/nx-rust could not prepare this task in its batch. The task does not run, so that Nx stores no result for it.`,
+                  error instanceof Error ? (error.stack ?? error.message) : String(error),
+                ].join("\n");
         yield report(id, {
           success: false,
           terminalOutput: [...head, message].join("\n"),
@@ -215,18 +225,13 @@ export async function* runBatch(
     const done = new Map<string, boolean>(
       ids.filter((id) => !ready.has(id)).map((id) => [id, false]),
     );
-    const dependencies = (id: string): string[] =>
-      (taskGraph.dependencies?.[id] ?? []).flatMap((edge: unknown) => {
-        const dependency = typeof edge === "string" ? edge : (edge as { id?: string } | null)?.id;
-        return dependency !== undefined && dependency in taskGraph.tasks ? [dependency] : [];
-      });
     while (done.size < ids.length) {
       const wave: ReadyTask[] = [];
       for (const [id, task] of ready) {
         if (done.has(id)) {
           continue;
         }
-        const deps = dependencies(id);
+        const deps = dependenciesOf(taskGraph, id);
         const failed = deps.filter((dependency) => done.get(dependency) === false);
         if (failed.length > 0) {
           done.set(id, false);
@@ -515,6 +520,10 @@ export function contextOf(task: Task, context: ExecutorContext): ExecutorContext
     ...(configuration === undefined ? {} : { configurationName: configuration }),
     target: context.projectsConfigurations?.projects?.[project]?.targets?.[target],
   };
+}
+
+function environmentFailure(task: Task, error: TaskEnvironmentError): string {
+  return `${taskLabel(task)}: @convesoft/nx-rust cannot rebuild this task's environment in a batch, because ${error.message}. The task does not run, so that Nx stores no result for it. Run the tasks with --batch=false, or use an Nx version that @convesoft/nx-rust supports.`;
 }
 
 function taskLabel(task: Task | undefined): string {

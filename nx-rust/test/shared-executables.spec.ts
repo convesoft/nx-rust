@@ -53,43 +53,24 @@ const firstBuildCanFail =
   'A first build, while these directories do not exist yet, can fail in cargo with "No such file or directory"; run the command again.';
 
 /** Two entries of the plugin in nx.json, one for rust/ and one for tools/. */
-const twoEntries: FileChanges = {
-  "nx.json": (text) => {
-    const config = JSON.parse(text ?? "{}");
-    const [entry] = config.plugins;
-    const plugin = typeof entry === "string" ? entry : entry.plugin;
-    config.plugins = [
-      { plugin, include: ["rust/**"] },
-      { plugin, include: ["tools/**"] },
-    ];
-    return JSON.stringify(config);
-  },
-};
+function entries(toolsPlugin?: string): FileChanges {
+  return {
+    "nx.json": (text) => {
+      const config = JSON.parse(text ?? "{}");
+      const [entry] = config.plugins;
+      const plugin = typeof entry === "string" ? entry : entry.plugin;
+      config.plugins = [
+        { plugin, include: ["rust/**"] },
+        { plugin: toolsPlugin ?? plugin, include: ["tools/**"] },
+      ];
+      return JSON.stringify(config);
+    },
+  };
+}
 
-/**
- * The plugin's entry for rust/, and a second installation of the plugin,
- * `node_modules/rust-alias`, registered under that name for tools/
- * ({@link installAlias}).
- */
-const aliasEntries: FileChanges = {
-  "nx.json": (text) => {
-    const config = JSON.parse(text ?? "{}");
-    const [entry] = config.plugins;
-    const plugin = typeof entry === "string" ? entry : entry.plugin;
-    config.plugins = [
-      { plugin, include: ["rust/**"] },
-      { plugin: "rust-alias", include: ["tools/**"] },
-    ];
-    return JSON.stringify(config);
-  },
-};
+const twoEntries = entries();
 
-/**
- * Installs a copy of the compiled plugin that the fixtures load as the
- * package `rust-alias`, as a second installation of the plugin would be:
- * its entry point is another file than the one of the plugin's entry, so
- * that neither installation takes the other's entry for its own.
- */
+/** Install a separate copy of the compiled plugin for tools/. */
 function installAlias(workspace: FixtureWorkspace): void {
   cpSync(pluginPackage(), join(workspace.root, "node_modules", "rust-alias"), { recursive: true });
 }
@@ -203,6 +184,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         cache: true,
         outputs: [
           "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}/gamma",
+          "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}/gamma.wasm",
         ],
       });
       // tools writes its cli into an artifact directory of its own.
@@ -231,8 +213,14 @@ describe("crates whose artifacts share a file name in one artifact directory", (
       expect(warningsOf(graph, "tools")).toContain(warning);
       const folder =
         "{workspaceRoot}/target/{options.targetTriple ?? .}/{options.profile ?? debug}";
-      expect(beta.targets?.build).toMatchObject({ cache: true, outputs: [`${folder}/beta`] });
-      expect(gamma.targets?.build).toMatchObject({ cache: true, outputs: [`${folder}/gamma`] });
+      expect(beta.targets?.build).toMatchObject({
+        cache: true,
+        outputs: [`${folder}/beta`, `${folder}/beta.wasm`],
+      });
+      expect(gamma.targets?.build).toMatchObject({
+        cache: true,
+        outputs: [`${folder}/gamma`, `${folder}/gamma.wasm`],
+      });
       for (const project of ["beta", "gamma"]) {
         expect(warningsOf(graph, project)).not.toContain(warning);
       }
@@ -671,19 +659,53 @@ describe("crates whose artifacts share a file name in one artifact directory", (
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it.each(["true", "false"])(
+    "disable caching for shared files across separate plugin copies with NX_ISOLATE_PLUGINS=%s",
+    async (isolation) => {
+      const workspace = FixtureWorkspace.create(
+        "shared-executables",
+        oneArtifactDirectory,
+        betaRenamed,
+        entries("rust-alias"),
+      );
+      try {
+        installAlias(workspace);
+        const graph = await workspace.graph({ NX_ISOLATE_PLUGINS: isolation });
+        const { alpha, gamma, rust, tools } = graph.projects;
+        for (const project of [alpha, tools]) {
+          expect(project.targets?.build).toMatchObject({ cache: false, outputs: [] });
+        }
+        expect(alpha.targets?.test.cache).toBe(false);
+        expect(gamma.targets?.build.cache).toBe(true);
+        expect(rust.targets?.doc.cache).toBe(false);
+        expect(tools.targets?.doc.cache).toBe(false);
+        for (const name of ["alpha", "tools"]) {
+          expect(warningsOf(graph, name)).toContain(
+            alphaAndTools("Cargo's artifact directory target, where"),
+          );
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-CACHE-OUTPUTS
   it(
-    "fail a cached build and test before cargo runs where another installation of the plugin, registered under another name, creates a crate that writes a file of the same name, and run the other builds",
+    "refuse cached builds and tests before Cargo runs when a wrapper hides the other plugin copy",
     async () => {
       const workspace = FixtureWorkspace.create(
         "shared-executables",
         oneArtifactDirectory,
         betaRenamed,
-        aliasEntries,
+        entries("./rust-plugin.cjs"),
+        { "rust-plugin.cjs": 'module.exports = require("rust-alias");\n' },
       );
       try {
         installAlias(workspace);
-        // Neither installation takes the other's entry for its own, so
-        // graph creation leaves both builds cached.
+        // Only the executor sees both sets of projects through the merged graph.
         const graph = await workspace.graph();
         expect(graph.projects.alpha.targets?.build.cache).toBe(true);
         expect(graph.projects.tools.targets?.build.cache).toBe(true);
@@ -691,7 +713,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         const build = await nx(workspace, ["run", "alpha:build"]);
         expectStatus(build, 1);
         expect(build.output).toContain(
-          "alpha:build: tools:build writes cli into the same artifact directory, target, where cargo keeps one file for both crates, that of the one it built last, so that a result stored for alpha:build could hold the other crate's file.\n@convesoft/nx-rust left alpha:build cached because it did not see tools:build when it created the graph, as where another installation of the plugin, registered in nx.json under another name, creates it. The task does not run, so that Nx stores no result for it.\nGive one of the binaries another name, with the name key of its [[bin]] table in Cargo.toml, or for a library of its [lib] table, or register both Cargo workspaces through one installation of the plugin, which then leaves both builds uncached.",
+          "alpha:build: tools:build writes cli into the same artifact directory, target, where cargo keeps one file for both crates, that of the one it built last, so that a result stored for alpha:build could hold the other crate's file.\n@convesoft/nx-rust left alpha:build cached because it did not see tools:build when it created the graph, as can happen when a wrapper loads another copy of the plugin. The task does not run, so that Nx stores no result for it.\nGive one of the binaries another name, with the name key of its [[bin]] table in Cargo.toml, or for a library of its [lib] table, or register both Cargo workspaces through one installation of the plugin, which then leaves both builds uncached.",
         );
         expect(calls(workspace)).toEqual([]);
         // A task of a batch runs the same check before any cargo call.

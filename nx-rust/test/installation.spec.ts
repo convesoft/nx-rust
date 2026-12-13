@@ -23,6 +23,7 @@ import {
 } from "./harness";
 
 const alias = "rust-alias";
+const secondAlias = "rust-second";
 const version: string = require("../package.json").version;
 const nxVersion: string = require("nx/package.json").version;
 
@@ -57,6 +58,12 @@ function setVersion(folder: string, version: string | undefined): void {
     join(folder, "package.json"),
     JSON.stringify({ ...require("../package.json"), version }),
   );
+}
+
+function installAliases(workspace: FixtureWorkspace): void {
+  const modules = join(workspace.root, "node_modules");
+  symlinkSync(pluginPackage(), join(modules, alias), "dir");
+  cpSync(pluginPackage(), join(modules, secondAlias), { recursive: true });
 }
 
 describe.each([
@@ -164,6 +171,55 @@ describe.each([
           "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in tools/xtask/",
         );
         expectStatus(result, 1);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-MULTI-WORKSPACE
+  it(
+    "rejects a workspace split between aliases of separate plugin copies",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        installAliases(workspace);
+        const plugins = [
+          { plugin: alias, include: ["rust/Cargo.toml"] },
+          { plugin: secondAlias, include: ["rust/crates/**"] },
+        ];
+        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify({ plugins }));
+        const result = await runNx(workspace, ["show", "projects"], env);
+        expect(result.output).toContain(
+          "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml, plugins[1] receives rust/crates/api/Cargo.toml)",
+        );
+        expectStatus(result, 1);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-MULTI-WORKSPACE
+  // @mara verifies REQ-INFERRED-PROJECTS
+  it(
+    "allows separate copies to infer disjoint workspaces alongside another plugin",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        installAliases(workspace);
+        const other = join(workspace.root, "node_modules", "other-plugin");
+        mkdirSync(join(other, "src"), { recursive: true });
+        writeFileSync(
+          join(other, "package.json"),
+          JSON.stringify({ name: "other-plugin", main: "./src/index.js" }),
+        );
+        writeFileSync(join(other, "src/index.js"), "module.exports = {};");
+        const plugins = [
+          { plugin: alias, include: ["rust/**"] },
+          "other-plugin",
+          { plugin: secondAlias, include: ["tools/**"] },
+        ];
+        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify({ plugins }));
+        const { projects } = await workspace.graph(env);
+        expect(projects.api.root).toBe("rust/crates/api");
+        expect(projects.xtask.root).toBe("tools/xtask");
       });
     },
     HARNESS_TIMEOUT,

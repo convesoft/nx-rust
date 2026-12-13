@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { recordedProbe } from "../graph/script-input";
 import { describeList } from "./cargo-output";
 import type { CargoTargetOptions } from "./command";
 
@@ -67,7 +68,8 @@ export function isTestModeCommand(command: string): boolean {
  * without the test mode command.
  */
 export function contextRuntimeCommands(commands: Iterable<string>): string[] {
-  return [...new Set(commands)].filter((command) => !isTestModeCommand(command)).sort();
+  const probes = Array.from(commands, (command) => recordedProbe(command)?.command ?? command);
+  return [...new Set(probes)].filter((command) => !isTestModeCommand(command)).sort();
 }
 
 /**

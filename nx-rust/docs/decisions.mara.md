@@ -127,6 +127,10 @@ Declare inputs before scheduling, including files outside a crate. A post-build 
 
 We rejected custom hashing or learning inputs on a miss because Nx must select affected tasks before execution.
 
+Nx 24 hashes even an empty result from a killed shell. Require the plugin's probes to record completion for the current command before the executor can store a success. A second run of the probe cannot prove what happened during hashing. A custom hasher would make Nx select every task that uses it.
+
+Nx 24 can hash a batch task again after the executor returns when a dependency in the batch misses. No executor can check that second result. Run tasks separately when a cached Cargo target depends on another target of the same executor. Leaving the consumer for a later batch would reuse the key from before the producer ran, even when the consumer reads the producer's output.
+
 ---
 
 <a id="01M7AN094P6S3K7M62DNC8P15H"></a>
@@ -567,6 +571,29 @@ We rejected always printing checkout paths in shared logs. Hiding commands entir
 
 ---
 
+<a id="01M9R9CQ8MG91WWMNJBA16HK8W"></a>
+
+### Isolate each group's build input check
+
+| Type        | Decision                                                            |
+| ----------- | ------------------------------------------------------------------- |
+| ID          | ADR-PRIVATE-BUILD-SCAN                                              |
+| Status      | Accepted                                                            |
+| Enforcement | Behavioral                                                          |
+| Justifies   | [REQ-BUILD-INPUT-CHECK](caching.mara.md#01M7ACMK1QH5F72B0567M3WNP1) |
+
+After Cargo finishes, run the group's build input checks in one child process
+with an empty, private `NX_WORKSPACE_DATA_DIRECTORY`. The installed Nx matches
+task inputs and lists recorded directories from the same scan. Each crate
+keeps its own result.
+
+Resetting the context or starting a child with shared workspace data can
+reuse a scan that started before Cargo wrote a file. We accept the cost of
+starting Node and reading the workspace again. Calling the native inspector
+directly would tie the plugin to Nx's internal project mappings.
+
+---
+
 <a id="01M78FHG7FH90JZ8ESEP4R4HCJ"></a>
 
 ### Keep test selection separate from execution
@@ -613,8 +640,15 @@ CI does not exercise macOS path handling, terminal environments, or the selectin
 | Kind      | operational                                                           |
 | Threatens | [REQ-BUILD-SCRIPT-INPUTS](caching.mara.md#01M78FHG7FC47G6VCHVQBY6JT2) |
 | Threatens | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7)      |
+| Threatens | [REQ-BUILD-INPUT-CHECK](caching.mara.md#01M7ACMK1QH5F72B0567M3WNP1)   |
 
 Build scripts, macros, and tests can read files, variables, or network data outside the key. Declare the inputs or disable caching. Dependency files cannot expose every read.
+
+A shared Nx scan can list a directory before a build script writes a file
+there. Reusing that scan can let Nx restore an old binary after the file
+changes. The [private build scan](#01M9R9CQ8MG91WWMNJBA16HK8W) protects
+new checks. It cannot detect files that disappear before the check or
+repair existing cache entries. Declare the directory in `fileInputs`.
 
 ---
 
@@ -805,3 +839,21 @@ Type generation relies on CLI exports and build script variables that can change
 | Threatens | [REQ-SELECTION-SAFETY](testing.mara.md#01M78FHG7F81B81DHEYS6QEQVS) |
 
 A changed macro or constant can affect another crate without leaving runtime coverage there. Declare files read by build scripts and run the full suite on main.
+
+---
+
+<a id="01M9R9PM2PFZW7CSC20DJZ463R"></a>
+
+### A runtime input can miss a change to Cargo's environment
+
+| Type      | Risk                                                             |
+| --------- | ---------------------------------------------------------------- |
+| ID        | RISK-RUNTIME-INPUT-LOSS                                          |
+| Status    | Retired                                                          |
+| Kind      | Operational                                                      |
+| Threatens | [REQ-ENV-ALLOWLIST](caching.mara.md#01M78FHG7FB30V9FZNFF0TFHC1)  |
+| Threatens | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7) |
+
+Dash can omit a Cargo profile name such as `CARGO_PROFILE_DÉV_OPT_LEVEL` from the environment it gives awk. The key now includes these names and their values separately. Nx hashes the values alone, so the toolchain command also prints a digest of the names.
+
+A shell killed before it prints anything can still give Nx an empty result. The executor checks that each plugin command recorded completion after emitting a nonempty result. If one did not, the task fails before it can store a success. If a probe fails without access to `/dev/urandom`, it can use the random command ID even where PIDs repeat.

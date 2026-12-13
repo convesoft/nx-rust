@@ -2,12 +2,12 @@ import type { ProjectGraph, Task } from "@nx/devkit";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { dotenvProblem } from "../src/executors/dotenv-check";
+import { dotenvProblem, readTaskDotenv } from "../src/executors/dotenv-check";
+import { taskDotenvLayer } from "../src/executors/task-dotenv";
 import {
   batchTaskEnvironment,
   cargoTaskEnvironment,
   runDependentVariables,
-  withoutUnloadedRootValues,
 } from "../src/executors/task-env";
 
 // Check that a task's dotenv files give cargo the same
@@ -49,7 +49,10 @@ function write(files: Record<string, string>): void {
 /** The check, with the files written and `env` beside Nx's NX_LOAD_DOT_ENV_FILES. */
 function check(files: Record<string, string>, env: NodeJS.ProcessEnv = {}): string | undefined {
   write(files);
-  return dotenvProblem(task, graph, root, { NX_LOAD_DOT_ENV_FILES: "true", ...env });
+  return dotenvProblem(readTaskDotenv(task, graph, root), {
+    NX_LOAD_DOT_ENV_FILES: "true",
+    ...env,
+  });
 }
 
 function freshCheck(
@@ -66,10 +69,13 @@ describe("the check of a task's dotenv files", () => {
   it("passes a task without dotenv files, and one where Nx loads none", () => {
     expect(check({})).toBeUndefined();
     expect(
-      dotenvProblem(task, graph, root, { NX_LOAD_DOT_ENV_FILES: undefined, FORCE_COLOR: "1" }),
+      dotenvProblem(readTaskDotenv(task, graph, root), {
+        NX_LOAD_DOT_ENV_FILES: undefined,
+        FORCE_COLOR: "1",
+      }),
     ).toBeUndefined();
     write({ "crates/indep/.env.test": "REVIEW_COLOR=${FORCE_COLOR-unset}\n" });
-    expect(dotenvProblem(task, graph, root, {})).toBeUndefined();
+    expect(dotenvProblem(readTaskDotenv(task, graph, root), {})).toBeUndefined();
   });
 
   it("fails the reviewer's file, which reads FORCE_COLOR, and names the file, the variable and why", () => {
@@ -364,13 +370,15 @@ describe("the check of a task's dotenv files", () => {
     write({ ".env.vault": "DOTENV_VAULT_TEST=x\n" });
     for (const loading of ["true", "false"]) {
       expect(
-        dotenvProblem(task, graph, root, {
+        dotenvProblem(readTaskDotenv(task, graph, root), {
           NX_LOAD_DOT_ENV_FILES: loading,
           DOTENV_KEY: "dotenv://:key@x/vault/.env.vault?environment=test",
         }),
       ).toContain("DOTENV_KEY is set and .env.vault exists");
     }
-    expect(dotenvProblem(task, graph, root, { NX_LOAD_DOT_ENV_FILES: "true" })).toBeUndefined();
+    expect(
+      dotenvProblem(readTaskDotenv(task, graph, root), { NX_LOAD_DOT_ENV_FILES: "true" }),
+    ).toBeUndefined();
   });
 
   it("finds no variable of the set where the real dotenv-expand gives the same values whatever they are", () => {
@@ -657,15 +665,20 @@ describe("the environment that the plugin gives cargo", () => {
   it("removes the root files' values again where Nx loads no dotenv files, apart from what Nx sets after them", () => {
     write({ ".env": "ROOT=1\nNX_SKIP_NX_CACHE=true\n", ".env.local": "OTHER=2\n" });
     const env = { ROOT: "1", OTHER: "changed", NX_SKIP_NX_CACHE: "true", KEPT: "kept" };
-    expect(withoutUnloadedRootValues({ ...env, NX_LOAD_DOT_ENV_FILES: "false" }, root)).toEqual({
-      OTHER: "changed",
-      NX_SKIP_NX_CACHE: "true",
-      KEPT: "kept",
-      NX_LOAD_DOT_ENV_FILES: "false",
+    const dotenv = readTaskDotenv(task, graph, root);
+    expect(taskDotenvLayer(dotenv, { ...env, NX_LOAD_DOT_ENV_FILES: "false" }, "single")).toEqual({
+      env: {
+        OTHER: "changed",
+        NX_SKIP_NX_CACHE: "true",
+        KEPT: "kept",
+        NX_LOAD_DOT_ENV_FILES: "false",
+      },
     });
-    expect(withoutUnloadedRootValues({ ...env, NX_LOAD_DOT_ENV_FILES: "true" }, root)).toEqual({
-      ...env,
-      NX_LOAD_DOT_ENV_FILES: "true",
+    expect(taskDotenvLayer(dotenv, { ...env, NX_LOAD_DOT_ENV_FILES: "true" }, "single")).toEqual({
+      env: {
+        ...env,
+        NX_LOAD_DOT_ENV_FILES: "true",
+      },
     });
   });
 });

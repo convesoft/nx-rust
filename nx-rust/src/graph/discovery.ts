@@ -534,7 +534,7 @@ function pathsCandidates(
 }
 
 /**
- * Requests a report for each crate that the members reach through path
+ * Requests a report for each crate that Cargo members reach through path
  * dependencies, directly or through other such crates, and for each crate
  * that a workspace's `[patch]` or `[replace]` entry redirects to, or that
  * cargo takes from the folder of a `paths` entry (`pathsFolders`), that has
@@ -674,8 +674,10 @@ async function readPathDependencies(
       }
     }
   };
+  // The --no-deps report also lists members that Nx ignores or excludes.
+  // Their path crates can contribute inputs to the whole workspace.
   for (const workspace of workspaces) {
-    for (const pkg of workspace.members) {
+    for (const pkg of workspace.report.packages) {
       queue.push({ pkg, cwd: workspace.report.workspace_root });
     }
   }

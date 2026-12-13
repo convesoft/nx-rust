@@ -80,7 +80,7 @@ async function prepare(
       executor,
       { ...configured?.options },
       context,
-      env,
+      { ...env, NX_SKIP_NX_CACHE: "true" },
     );
     return { ...prepared, context };
   });

@@ -20,6 +20,16 @@ The number of Cargo calls depends on the [runner](testing.mara.md#options)
 and [feature strategy](#feature-unification). For example, a nextest run
 also needs a doctest step unless you select a single test target.
 
+If a cacheable Rust target depends on another task of the same executor,
+for example through `build.dependsOn = ["...", "^build"]`, the plugin turns
+off batching for that command. Nx 24 can otherwise recompute the key after
+the batch, too late to check that its runtime inputs finished. Cache hits
+still work. The hook matches target names across projects, and Nx applies
+the switch to every plugin in the command. A command that uses the same
+target names can therefore run extra Cargo calls. If the tasks still reach
+a batch, the dependent task fails with instructions to use `--batch=false`.
+With `--skip-nx-cache`, these tasks can share a batch.
+
 ## What forms a group
 
 Tasks share a Cargo command only when they use the same workspace,
@@ -335,11 +345,18 @@ hold its cause ([What is stored](caching.mara.md#what-is-stored)).
 | Contributes to | [GOAL-FAST-FEEDBACK](product.mara.md#01M78FHG7FME1CA6KC45BJAH4E) |
 
 By default, tasks with equivalent commands and environments share one Cargo call
-per step. Cache hits skip execution. Each task keeps its own output, result,
+per step. Run tasks separately when a batch could leave an unchecked cache
+key after execution. Cache hits skip execution. Each task keeps its own output, result,
 artifacts, and cache entry. A failed test affects only its crate. A compile error
 fails dependent tasks and every test task it prevents from running. When Cargo
 denies warnings, a reported warning fails the entire step if Cargo cannot
 attribute the failure.
+
+Before the plugin expands a task's dotenv files in a batch, it checks the
+same definitions it will expand against the command's environment. A
+reference to a variable that depends on how Nx runs the task fails that
+task before Cargo runs. The same check applies to single tasks and coverage
+collection. Nx itself expands files before it starts a single executor.
 
 ---
 

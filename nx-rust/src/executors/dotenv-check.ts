@@ -1,6 +1,6 @@
 import type { ProjectGraph, Task } from "@nx/devkit";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { loadNxDependency, loadTaskEnv, NxBridgeError } from "../compatibility/nx-bridge";
 import {
   rootDotenvFiles,
@@ -9,15 +9,17 @@ import {
   toTaskEnvironmentError,
 } from "./task-env";
 
-/** The task that {@link dotenvProblem} checks, as Nx's `getEnvFilesForTask` reads it. */
+/** The task that {@link readTaskDotenv} reads, as Nx's `getEnvFilesForTask` reads it. */
 export type DotenvTask = Pick<Task, "id" | "projectRoot"> & {
   target: { project: string; target: string; configuration?: string };
 };
 
 /** A task's dotenv files as dotenv reads them for Nx. */
 export interface TaskDotenv {
-  /** The paths, relative to the repository root, of the files that exist. */
-  existing: string[];
+  /** Resolve dotenv-expand from the same Nx installation as the parser. */
+  nxFile: string;
+  /** Root files before merging. Nx unloads each one separately. */
+  roots: Record<string, string>[];
   /** Each variable's value from the first file that defines it, as dotenv merges them. */
   raw: Record<string, string>;
   /** The file that gives each variable of {@link raw}. */
@@ -59,7 +61,9 @@ export function readTaskDotenv(task: DotenvTask, graph: ProjectGraph, root: stri
       `getEnvFilesForTask of the installed Nx gives no list of files for ${task.id}`,
     );
   }
-  const existing = (paths as string[]).filter((path) => existsSync(join(root, path)));
+  const existing = [...new Set(paths.map((path: string) => normalize(path)))].filter((path) =>
+    existsSync(join(root, path)),
+  );
   // dotenv reads a vault instead where DOTENV_KEY is set (`_vaultPath`): for
   // the root files that Nx unloads one by one, beside each, whether or not
   // the file exists, and for the task's files, beside the last one that
@@ -68,6 +72,7 @@ export function readTaskDotenv(task: DotenvTask, graph: ProjectGraph, root: stri
     ...rootDotenvFiles.map((name) => `${name}.vault`),
     ...(existing.length === 0 ? [] : [`${existing[existing.length - 1]}.vault`]),
   ].filter((path, index, all) => all.indexOf(path) === index && existsSync(join(root, path)));
+  const roots = new Map<string, Record<string, string>>();
   const raw: Record<string, string> = {};
   const origin = new Map<string, string>();
   const loadSwitches: string[] = [];
@@ -86,7 +91,11 @@ export function readTaskDotenv(task: DotenvTask, graph: ProjectGraph, root: stri
       } catch {
         continue;
       }
-      for (const [name, value] of Object.entries(parse(content))) {
+      const parsed = parse(content);
+      if (rootDotenvFiles.some((file) => file === path)) {
+        roots.set(path, parsed);
+      }
+      for (const [name, value] of Object.entries(parsed)) {
         if (name === "NX_LOAD_DOT_ENV_FILES") {
           loadSwitches.push(path);
         }
@@ -97,17 +106,14 @@ export function readTaskDotenv(task: DotenvTask, graph: ProjectGraph, root: stri
       }
     }
   }
-  return { existing, raw, origin, loadSwitches, vaults };
-}
-
-/**
- * Every name that one of the dotenv files that Nx loads for `task` defines,
- * in any of them.
- *
- * @throws {TaskEnvironmentError} When the installed Nx lacks what it reads.
- */
-export function dotenvDefinitions(task: DotenvTask, graph: ProjectGraph, root: string): string[] {
-  return Object.keys(readTaskDotenv(task, graph, root).raw);
+  return {
+    nxFile: taskEnvFile,
+    roots: rootDotenvFiles.flatMap((file) => roots.get(file) ?? []),
+    raw,
+    origin,
+    loadSwitches,
+    vaults,
+  };
 }
 
 /**
@@ -128,8 +134,8 @@ export function dotenvDefinitions(task: DotenvTask, graph: ProjectGraph, root: s
  * Nx expands the dotenv files of a task run on its own in the `nx` process
  * and a batch expands them in its own process, where the variables of
  * {@link runDependentVariables} can have other values; the plugin checks them
- * in the task's or the batch's process, where they can differ again. Every
- * other variable has the same value in all of these processes. From every
+ * against the ambient values before batch expansion and against the values
+ * a single task sees after expansion. From every
  * variable that the files define and that is not in
  * {@link runDependentVariables}, the check walks `$VAR`, `${VAR...}` and
  * `$$VAR` references statically as the installed `dotenv-expand` matches,
@@ -142,20 +148,14 @@ export function dotenvDefinitions(task: DotenvTask, graph: ProjectGraph, root: s
  * those `dotenv-expand` behaviours instead of a run-time version pin.
  * Diagnostics never include text from any variable's value.
  *
- * @param env The environment that the plugin gives cargo for the task: the
- *   values that the files gave it, and every other variable as the process
- *   that expanded them had it, apart from those of the set.
- * @throws {TaskEnvironmentError} When the installed Nx lacks what the check
- *   reads.
+ * @param env The command environment before batch expansion, or the
+ *   environment Nx already supplied to a task running on its own.
  */
 // @mara implements REQ-BATCHING
 export function dotenvProblem(
-  task: DotenvTask,
-  graph: ProjectGraph,
-  root: string,
+  { raw, origin, loadSwitches, vaults }: TaskDotenv,
   env: NodeJS.ProcessEnv,
 ): string | undefined {
-  const { existing, raw, origin, loadSwitches, vaults } = readTaskDotenv(task, graph, root);
   const dotenvKey = (env.DOTENV_KEY ?? "") !== "" || (raw.DOTENV_KEY ?? "") !== "";
   if (dotenvKey && vaults.length > 0) {
     return `DOTENV_KEY is set and ${vaults[0]} exists, so Nx reads the task's dotenv variables from that vault, which @convesoft/nx-rust cannot check. The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.`;
@@ -165,7 +165,7 @@ export function dotenvProblem(
   }
   // Nx loads dotenv files only then (`getTaskSpecificEnv`); no file defines
   // the variable, so the task's environment has the nx process's value.
-  if (existing.length === 0 || env.NX_LOAD_DOT_ENV_FILES !== "true") {
+  if (env.NX_LOAD_DOT_ENV_FILES !== "true") {
     return undefined;
   }
   if (!Object.values(raw).some((value) => value.includes("$"))) {

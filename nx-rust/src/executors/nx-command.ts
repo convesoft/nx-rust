@@ -1,14 +1,23 @@
-import type { PostTasksExecutionContext, PreTasksExecutionContext } from "@nx/devkit";
+import {
+  readCachedProjectGraph,
+  type PostTasksExecutionContext,
+  type PreTasksExecutionContext,
+  type ProjectGraph,
+  type TargetConfiguration,
+} from "@nx/devkit";
 import { randomUUID } from "node:crypto";
-import { readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { loadNxYargsParser } from "../compatibility/nx-bridge";
+import { loadDevkitInternals, loadNxYargsParser } from "../compatibility/nx-bridge";
 import {
   commandIdVariable,
   commandsFolderName,
   digestRoot,
   runIdVariable,
 } from "../graph/lockfile-task";
+import { isGlobPattern } from "../graph/target-defaults-layers";
+import { cargoExecutor, cargoOutputsExecutor } from "../graph/targets";
+import { inputRecordRoot } from "../graph/script-input";
 import { testModeRecordRoot } from "./test-mode";
 
 /**
@@ -86,6 +95,77 @@ export function excludesTaskDependencies(argv: readonly string[], workspaceRoot?
   return parsed.excludeTaskDependencies === true;
 }
 
+// Nx 24 rehashes a deferred task after its batch if a producer in the
+// batch missed. Separate those tasks before scheduling, so the one hash
+// the executor checks is also the one Nx stores. The hook sees the project
+// graph, not the selected tasks. runBatch checks the actual graph as well.
+// @mara implements ADR-DECLARED-INPUTS
+function hasBatchDependency({ argv, workspaceRoot }: PreTasksExecutionContext): boolean {
+  const args = argv.slice(2, argv.includes("--") ? argv.indexOf("--") : undefined);
+  const flags = loadNxYargsParser(workspaceRoot)(args, {
+    boolean: ["skipNxCache"],
+    configuration: { "populate--": true },
+  });
+  if (flags.skipNxCache || args.includes("--batch=false")) return false;
+  let graph: ProjectGraph;
+  try {
+    graph = readCachedProjectGraph();
+  } catch {
+    // NX_CACHE_PROJECT_GRAPH=false can leave us without a graph.
+    return false;
+  }
+  const targets = new Map<string, { project: string; target: TargetConfiguration }[]>();
+  for (const { name: project, data } of Object.values(graph.nodes)) {
+    for (const [name, target] of Object.entries(data.targets ?? {})) {
+      const entries = targets.get(name) ?? [];
+      entries.push({ project, target });
+      targets.set(name, entries);
+    }
+  }
+  // Match target names across projects and follow dependsOn transitively.
+  // This can separate unrelated tasks with the same name in one command.
+  const possible = new Set(args.flatMap((word) => word.split(/[:,=]/)));
+  const devkit = loadDevkitInternals(workspaceRoot, [
+    "expandDependencyConfigSyntaxSugar",
+    "findMatchingTargetNames",
+  ]);
+  for (const name of possible) {
+    for (const { project, target } of targets.get(name) ?? []) {
+      for (const entry of target.dependsOn ?? []) {
+        const dependency = devkit.expandDependencyConfigSyntaxSugar(entry, graph, project);
+        if (
+          !dependency ||
+          typeof dependency !== "object" ||
+          !("target" in dependency) ||
+          typeof dependency.target !== "string"
+        ) {
+          continue;
+        }
+        const names = isGlobPattern(dependency.target)
+          ? devkit.findMatchingTargetNames(dependency.target, [...targets.keys()])
+          : [dependency.target];
+        for (const dep of names) {
+          possible.add(dep);
+          if (
+            target.cache &&
+            target.parallelism !== false &&
+            (target.executor === cargoExecutor || target.executor === cargoOutputsExecutor) &&
+            targets
+              .get(dep)
+              ?.some(
+                ({ target: peer }) =>
+                  peer.executor === target.executor && peer.parallelism !== false,
+              )
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * The plugin's `preTasksExecution` hook, which Nx calls once per entry of the
  * plugin before a command such as `nx run`, `nx run-many` or `nx affected`
@@ -101,9 +181,12 @@ export function excludesTaskDependencies(argv: readonly string[], workspaceRoot?
  */
 // @mara implements REQ-UNKNOWN-OPTIONS
 export function preTasksExecution(_options: unknown, context: PreTasksExecutionContext): void {
-  for (const [name, value] of Object.entries(
-    commandRecords(context.argv ?? [], context.id ?? "", context.workspaceRoot),
-  )) {
+  const records = commandRecords(context.argv ?? [], context.id ?? "", context.workspaceRoot);
+  if (hasBatchDependency(context)) process.env.NX_BATCH_MODE = "false";
+  mkdirSync(join(context.workspaceRoot, inputRecordRoot, records[commandIdVariable]), {
+    recursive: true,
+  });
+  for (const [name, value] of Object.entries(records)) {
     process.env[name] = value;
   }
 }
@@ -113,7 +196,7 @@ export function preTasksExecution(_options: unknown, context: PreTasksExecutionC
  * the plugin after a command has run its tasks, with the `id` that the
  * command's `preTasksExecution` got. It removes the private copies of the
  * digests that the command's lockfile tasks wrote,
- * and the command's record of test modes with those that stopped commands
+ * and the command's test mode and input records with those that stopped commands
  * left more than a day ago. It removes what it can and
  * never fails the command.
  * A command that does not get here, because it was stopped, leaves its
@@ -125,14 +208,14 @@ export function postTasksExecution(_options: unknown, context: PostTasksExecutio
   if (prefix === "-") {
     return;
   }
-  // The records of the test mode: this command's, and
-  // those that a stopped command left more than a day ago.
-  const records = join(context.workspaceRoot, testModeRecordRoot);
   const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  for (const command of entries(records)) {
-    const folder = join(records, command);
-    if (command.startsWith(prefix) || modifiedBefore(folder, dayAgo)) {
-      removeQuietly(folder);
+  for (const recordRoot of [testModeRecordRoot, inputRecordRoot]) {
+    const records = join(context.workspaceRoot, recordRoot);
+    for (const command of entries(records)) {
+      const folder = join(records, command);
+      if (command.startsWith(prefix) || modifiedBefore(folder, dayAgo)) {
+        removeQuietly(folder);
+      }
     }
   }
   const root = join(context.workspaceRoot, digestRoot);

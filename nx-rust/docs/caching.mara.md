@@ -32,6 +32,34 @@ The plugin includes entries from the `default` named input outside
 `{projectRoot}`, such as `sharedGlobals`. It includes the crate's whole folder
 regardless of your `default`.
 
+With `workspace-build` or `cargo`, even a member excluded from Nx can change
+the features Cargo enables for other members. Nx hashes local dependencies
+outside the Cargo workspace for every member's `build`, `check`, `lint`, `test`,
+`napi-build`, and `wasm-build`, and for the workspace's `doc`. This includes
+local overrides through `[patch]`, `[replace]`, and `paths`. A sibling's
+dependencies alone do not affect `fmt-check`.
+
+If Nx cannot see a dependency, move it into the repository or remove the
+ignore rule. If neither works, set `runtimeInputs` for the whole workspace.
+A command on one consumer misses unrelated members. This example covers a
+fork with two files, relative to the repository root.
+
+```toml
+[workspace.metadata.nx]
+runtimeInputs = ["cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs"]
+```
+
+This command affects every cached member target, including `fmt-check`.
+The workspace's `doc` target inherits it through the member projects.
+If there are no member projects, set the command directly on `doc` instead.
+
+```toml
+[workspace.metadata.nx.project.targets.doc]
+inputs = ["...", { runtime = "cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs" }]
+```
+
+Run `nx run-many` after a change that `nx affected` cannot see.
+
 Most [project warnings](setup.mara.md#error-messages-and-warnings) affect
 the keys of the crate and its dependents. When hashing a warning, the plugin
 uses relative paths inside the repository, so the checkout location makes
@@ -115,6 +143,13 @@ then runs `api:test` again, while `api:build` and the crates that depend on
 updates can invalidate cache entries without selecting a task. After such a
 change, use `nx run-many` to check every project's key. To make toolchain
 changes visible to `nx affected`, pin the version in `rust-toolchain.toml`.
+
+If a task reports `a runtime input did not finish`, check that `sh` can run
+and write to `.nx/workspace-data`. The plugin checks for a completion record
+from each of its runtime inputs before it allows a cacheable task to run.
+Use `--skip-nx-cache` to run the task without reading or writing the cache.
+The plugin also [separates dependent tasks](execution.mara.md#batching-and-features)
+when Nx could recompute the key after the batch finishes.
 
 ## Files outside the crate
 
@@ -481,9 +516,11 @@ change. `--skip-nx-cache` bypasses the cache for one command.
 | `fmt`, `bench`, `run`, `audit`, `deny`, `update`, `nx-release-publish` | No     | Nothing                                                           |
 
 A cache hit on `test` means "these tests passed for exactly these inputs", and
-nothing is copied. A cache hit on `build` restores the binary. It does not
-restore `rlib` files or anything else Cargo would need to continue compiling;
-the next real compile uses whatever is in the build directory.
+nothing is copied. A cache hit on `build` restores the declared final files.
+For `wasm32-unknown-unknown`, a `cdylib` named `core_lib` produces
+`core_lib.wasm`. A binary named `my-cli` keeps its hyphen, so a cache hit
+restores `my-cli.wasm`. Nx leaves Cargo's dependency records (`.d` files),
+`rlib` files and other intermediate files untouched.
 
 `cargo test` writes binaries too: for a crate with a binary and an integration
 test, it builds the binary with the dev-dependencies' features and puts it
@@ -513,10 +550,20 @@ entry holds the other crate's file, the plugin runs the `build` of those
 crates uncached, and their `test` too where integration tests run the binary,
 and says so when Nx creates the graph and at the start of those crates'
 tasks. Names that differ only in case count as one, because macOS takes them
-for one file. Their other targets stay cached. A crate that another
-installation of the plugin creates, registered in `nx.json` under another
-name, is not seen when Nx creates the graph; a cached build or test that
+for one file. Their other targets stay cached.
+
+The plugin recognizes aliases that resolve directly to separate installed
+copies of nx-rust. A wrapper that loads another copy can hide its projects
+during graph creation. If it does, a cached build or test that
 would share such a file then fails when it starts, naming the other project.
+
+On wasm, a binary and a `cdylib` named `cli` both write `cli.wasm` and
+`cli.d`. If they belong to different crates that share an artifact directory,
+the plugin leaves both `build` targets uncached, even for native builds.
+The plugin sets the cache policy when it creates the graph, before Nx applies
+a command-line target triple. The separate `wasm-build` target compiles the
+library in its own staging directory, so this collision does not affect it.
+
 `cargo doc` refuses a workspace whose binaries share a name, and so does its
 `doc` target, until one binary is renamed or gets `doc = false`. Rename one
 of the binaries, or
@@ -722,6 +769,13 @@ Nx project or graph edge. Generated outputs, ignored files without a declaration
 and explicit exclusions do not count. [Lockfile inputs](#lockfile-changes) replace
 the workspace lockfile itself.
 
+With `workspace-build` or `cargo`, every cached target that reads lockfile
+digests also hashes the external path dependencies and local replacements
+of all Cargo members, including members ignored by Nx or excluded by the
+plugin entry. Include their declared inputs and follow normal and build
+path dependencies beyond the workspace. For crates Nx cannot see, include
+the variables and commands that Cargo reports.
+
 Each key covers the versions of nx-rust that infer the target and run its
 executor. If the plugin cannot determine either version, it disables caching
 for the target.
@@ -757,6 +811,8 @@ Each key includes the [listed variables](#environment-variables) for its target,
 plus the variables and command outputs the repository declares. Unrelated
 environment changes leave the key unchanged.
 
+Names outside the shell's identifier syntax count too. Environment values use Node's UTF-8 conversion. Invalid UTF-8 on a runtime command's output or error stream stops Nx hashing.
+
 ---
 
 <a id="01M78FHG7FRC3KSSDACETE745J"></a>
@@ -773,6 +829,8 @@ environment changes leave the key unchanged.
 Each cache key identifies the Rust toolchain and compiler that Cargo uses in the
 workspace root with the task's environment. `doc` and `test` also identify
 rustdoc. A toolchain update invalidates only the tasks that use it.
+
+If a plugin probe fails, its key must miss or the task must fail before it can store a success. This includes a shell that exits before it prints anything and every hash Nx uses to store the result, even after a batch runs.
 
 ---
 
@@ -877,7 +935,13 @@ project, and pattern to add.
 | Enforcement    | behavioral                                                       |
 | Contributes to | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7) |
 
-After Cargo succeeds, `build` fails only the crates whose identifiable library or
-binary dependency files reveal uncovered repository inputs. It reports each path
-and the declaration to add, even after a no-op build. The check follows symlinks
-and skips Cargo outputs and ignored files inside directory records.
+After Cargo succeeds, check each crate's identifiable library and binary
+dependency files against the task's inputs, even after a no-op build.
+Match inputs and list recorded directories from a scan that starts after
+the group's Cargo calls, even when another Nx process is scanning.
+Follow symlinks and skip Cargo outputs and ignored files inside directory records.
+
+Fail each task with uncovered repository files. Report the paths and the
+declaration to add. If inspection fails, fail the tasks without a result.
+On an explicitly enabled newer Nx major, warn if the required Nx APIs
+are unavailable.

@@ -1,5 +1,5 @@
 import { type ArtifactSubject, producesArtifact, shellQuote } from "./artifact-kinds";
-import { unrepeatableValue } from "./script-input";
+import { recordedInput, unrepeatableValue } from "./script-input";
 
 /** The triple that `wasm-build` compiles for. */
 export const wasmTriple = "wasm32-unknown-unknown";
@@ -61,20 +61,28 @@ export function producesWasmPackage(subject: ArtifactSubject): boolean {
  * hashes, and the toolchain input names the compiler.
  *
  * @param workspaceRoot The workspace's root folder, relative to the repository root.
+ * @param root The project folder that identifies this probe within the workspace.
  */
 // @mara implements REQ-ARTIFACT-CACHE
-export function wasmInputs(workspaceRoot: string): ({ runtime: string } | { env: string })[] {
+export function wasmInputs(
+  workspaceRoot: string,
+  root: string,
+): ({ runtime: string } | { env: string })[] {
   const presence = wasmBindgenVariables.map(
     (name) => `if [ -n "\${${name}+x}" ]; then echo '${name} set'; else echo '${name} unset'; fi`,
   );
   return [
     ...wasmBindgenVariables.map((env) => ({ env })),
     {
-      runtime: [
-        `{ cd ${shellQuote(workspaceRoot)} && wasm-bindgen --version; } 2>/dev/null || ${unrepeatableValue}`,
-        ...presence,
-        "true",
-      ].join("; "),
+      runtime: recordedInput(
+        root,
+        "wasm-build",
+        [
+          `{ cd ${shellQuote(workspaceRoot)} && wasm-bindgen --version; } 2>/dev/null || ${unrepeatableValue}`,
+          ...presence,
+          "true",
+        ].join("; "),
+      ),
     },
   ];
 }
