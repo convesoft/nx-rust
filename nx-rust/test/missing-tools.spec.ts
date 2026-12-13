@@ -18,11 +18,10 @@ import {
   withoutColours,
 } from "./harness";
 
-// The check that the executors make when a task that runs a tool starts
-// (DES-DIAGNOSTICS), over the same table of tools that init reports, and the
+// The check that the executors make when a task that runs a tool starts, over the same
+// table of tools that init reports, and the
 // tasks that run such a tool today, audit and deny, through the real Nx and
-// cargo (the fifth paragraph of VER-SETUP, and the missing tools of
-// VER-TARGETS). The tasks of the artifact targets that miss their tools are
+// cargo. The tasks of the artifact targets that miss their tools are
 // in napi-build.spec.ts and wasm-build.spec.ts.
 
 /** For each tool, what a test installs to make it present. */

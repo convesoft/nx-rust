@@ -3,7 +3,7 @@ import { posix, relative, sep } from "node:path";
 import { describeList, plainLine } from "./cargo-output";
 import { maxFiltersetBytes } from "./command";
 
-// Steps 1 to 3 of `DES-TEST-RUN` in affected mode: what cargo-affected
+// Affected test selection covers what cargo-affected
 // reports, what git says changed, how the plugin widens the selection where
 // coverage cannot see a change's whole effect (`ADR-AFFECTED-TESTS-WIDENING`),
 // and the `-E` arguments that carry the selection to nextest. Everything here
@@ -38,7 +38,7 @@ export interface AffectedReport {
 
 /**
  * Reads the report of `cargo affected status --report-json <file>
- * --report-detail full` (`DES-TEST-RUN`, step 1; `EVD-CARGO-AFFECTED-REPORT`).
+ * --report-detail full`.
  * It is used only where cargo-affected exited with 0, its `schema_version` is
  * 1, `cache.status` is `hit-exact` or `hit-with-divergence` and
  * `selection.selected_tests` is a list; every other case gives the reason why
@@ -51,7 +51,7 @@ export interface AffectedReport {
  * @param text The report file's text, `undefined` where there is none.
  * @param stderr cargo-affected's standard error, whose end a reason quotes.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-AFFECTED-TESTS
 export function readAffectedReport(
   exit: { code: number | null; signal?: string | null; failure?: string },
   text: string | undefined,
@@ -177,8 +177,7 @@ export function usableCollections(report: AffectedReport): string[] {
 /**
  * Why the report cannot stand for the task's key, or `undefined`: a
  * collection that the report names and that the commits read before the
- * run do not hold, as after a collection that ran meanwhile
- * (`DES-TEST-MODE`, "Between hashing and the run").
+ * run do not hold, as after a collection that ran meanwhile.
  */
 export function collectionsProblem(
   report: AffectedReport,
@@ -192,16 +191,15 @@ export function collectionsProblem(
 }
 
 /**
- * The arguments after `cargo` of step 1 of `DES-TEST-RUN`: `affected status
- * --report-json <file> --report-detail full --` and the cargo arguments of
- * step 3, from its `cargo nextest run` command, without the flags that only a
+ * The arguments for the selection report: `affected status
+ * --report-json <file> --report-detail full --` and the arguments from
+ * `cargo nextest run`, without the flags that only a
  * run takes, `--no-fail-fast` and `--no-tests`, since cargo-affected passes
  * them to `cargo nextest list`.
  *
  * @param runArgs The arguments of the group's `cargo nextest run`, without the
  *   plugin's tool configuration.
  */
-// @mara implements DES-TEST-RUN
 export function affectedStatusArguments(runArgs: readonly string[], reportFile: string): string[] {
   return [
     "affected",
@@ -217,11 +215,10 @@ export function affectedStatusArguments(runArgs: readonly string[], reportFile: 
 
 /**
  * The variables that set git's `diff.relative` for cargo-affected's process
- * alone, added after any `GIT_CONFIG_<n>` that `env` already has
- * (`DES-TEST-RUN`, step 1): without it, cargo-affected selects nothing in a
- * workspace below the top of its git repository (`EVD-CARGO-AFFECTED-REPORT`).
+ * alone, added after any `GIT_CONFIG_<n>` that `env` already has: without it,
+ * cargo-affected selects nothing in a
+ * workspace below the top of its git repository.
  */
-// @mara implements DES-TEST-RUN
 export function diffRelativeVariables(env: NodeJS.ProcessEnv): Record<string, string> {
   const count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "", 10);
   const n = Number.isInteger(count) && count > 0 ? count : 0;
@@ -241,8 +238,7 @@ export interface ChangedFiles {
 }
 
 /**
- * The changed files of the whole repository, as git itself names them
- * (`DES-TEST-RUN`, step 1, "Changed files"): for each commit, `git diff --raw
+ * The changed files of the whole repository, as git itself names them: for each commit, `git diff --raw
  * --no-renames -z <commit>`, which compares it with the working tree, staged
  * and unstaged changes alike, and once `git ls-files --others
  * --exclude-standard -z` for the untracked files that git does not ignore,
@@ -251,7 +247,6 @@ export interface ChangedFiles {
  * inside it. The paths are made relative to `repositoryRoot`, the folder of
  * Nx's workspace, which may lie below the top of the git repository.
  */
-// @mara implements DES-TEST-RUN
 export function gitChangedFiles(
   workspaceRoot: string,
   repositoryRoot: string,
@@ -351,10 +346,8 @@ export function parseRawDiff(
 
 /**
  * Of `paths`, relative to the top of the git repository, those that git
- * ignores (`git check-ignore -z --stdin`), which git cannot say changed
- * (`DES-TEST-RUN`, step 1). Tracked files are never ignored.
+ * ignores (`git check-ignore -z --stdin`), which git cannot say changed. Tracked files are never ignored.
  */
-// @mara implements DES-TEST-RUN
 export function gitIgnored(
   top: string,
   paths: readonly string[],
@@ -407,7 +400,7 @@ function git(
   return { stdout: run.stdout };
 }
 
-/** A member of the workspace, as step 2 of `DES-TEST-RUN` needs to know it. */
+/** A member of the workspace, as needed to widen a selection. */
 export interface WideningMember {
   /** The package name. */
   name: string;
@@ -433,7 +426,7 @@ export interface WideningCrate {
   optedOut: boolean;
 }
 
-/** What step 2 needs besides the report and the changed files. */
+/** What selection widening needs besides the report and the changed files. */
 export interface WideningContext {
   /** The workspace's root folder, relative to the repository root, `""` for the root itself. */
   workspaceFolder: string;
@@ -443,7 +436,7 @@ export interface WideningContext {
   crates: readonly WideningCrate[];
   /**
    * The crates, among the group's and the members with a binary target,
-   * whose `test` task has `path` among its inputs (`DES-INPUTS`), dependency
+   * whose `test` task has `path` among its inputs, dependency
    * sources reached through `^` included; `undefined` where the plugin cannot
    * tell, which runs the full suite.
    */
@@ -465,13 +458,13 @@ export type CrateSelection =
   /** The selected tests, by binary ID, and every integration test where `integration` names why. */
   | { kind: "some"; tests: Map<string, Set<string>>; integration?: string };
 
-/** The selection of a group after step 2, or why it runs its full suite. */
+/** The selection of a group after widening, or why it runs its full suite. */
 export type GroupSelectionResult =
   | { kind: "full"; reason: string }
   | { kind: "selection"; crates: Map<string, CrateSelection> };
 
 /**
- * Step 2 of `DES-TEST-RUN` (`ADR-AFFECTED-TESTS-WIDENING`): widens the
+ * Widens the
  * tests that cargo-affected selected where coverage cannot see a changed
  * file's whole effect.
  *
@@ -496,8 +489,8 @@ export type GroupSelectionResult =
  *
  * @param changed The changed files, relative to the repository root.
  */
-// @mara implements DES-TEST-RUN
 // @mara implements REQ-SELECTION-SAFETY
+// @mara implements ADR-AFFECTED-TESTS-WIDENING
 export function widenSelection(
   report: AffectedReport,
   changed: readonly string[],
@@ -587,7 +580,7 @@ export function widenSelection(
   return { kind: "selection", crates };
 }
 
-/** The package of a binary ID: the part before its first `::` (`EVD-CARGO-AFFECTED-REPORT`). */
+/** The package of a binary ID: the part before its first `::`. */
 export function packageOf(binary: string): string {
   const at = binary.indexOf("::");
   return at === -1 ? binary : binary.slice(0, at);
@@ -634,15 +627,15 @@ export const maxSelectionBytes = 512 * 1024;
 
 /**
  * A name or binary ID as the equality matcher of a nextest filterset takes
- * it: `\`, `/`, `)` and `,` escaped with `\` (`EVD-CARGO-AFFECTED-REPORT`).
+ * it: `\`, `/`, `)` and `,` escaped with `\`.
  */
 export function filtersetEscape(value: string): string {
   return value.replace(/[\\/),]/g, (character) => `\\${character}`);
 }
 
 /**
- * The `-E` arguments that carry a group's selection to nextest (`DES-TEST-RUN`,
- * step 3), each `(<filterset of its crates>) & (<parts>)`, which nextest
+ * The `-E` arguments that carry a group's selection to nextest, each `(<filterset of its
+ * crates>) & (<parts>)`, which nextest
  * unites and intersects with the repository's default filter: a part is
  * `binary_id(=<id>) & (test(=<name>) | …)` for the selected tests of one
  * binary, `package(=<name>)` for a crate that runs all its tests, and
@@ -651,7 +644,6 @@ export function filtersetEscape(value: string): string {
  * together, each binary's part names the binary only, which runs more tests
  * and never fewer. An empty list means that no test is selected.
  */
-// @mara implements DES-TEST-RUN
 export function selectionFiltersets(crates: ReadonlyMap<string, CrateSelection>): string[] {
   const detailed = filtersetArguments(selectionParts(crates, false));
   const total = detailed.reduce((sum, arg) => sum + Buffer.byteLength(arg), 0);

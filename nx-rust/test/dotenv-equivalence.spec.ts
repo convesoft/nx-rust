@@ -14,7 +14,7 @@ import {
   withoutUnloadedRootValues,
 } from "../src/executors/task-env";
 
-// A guard of VER-BATCHING against the check of DES-BATCH ("Dotenv files")
+// A guard against the dotenv check
 // drifting from Nx: random dotenv files and command environments, from a
 // seed that a failure prints, run through Nx 24's real loader. For every case
 // that the check lets through, the environment that the plugin gives cargo
@@ -291,8 +291,7 @@ function caseOf(seed: number): GeneratedCase {
   };
 }
 
-// The nx process's environment after it started for the command, as
-// `EVD-NX-24-BATCHES` ("Task environment") lists its changes.
+// The nx process's environment at command startup.
 function nxProcess(root: string, generated: GeneratedCase) {
   const env: NodeJS.ProcessEnv = { ...generated.command };
   if (env.FORCE_COLOR === "0") {

@@ -25,7 +25,7 @@ import {
 } from "../src/executors/nx-command";
 import { digestFolder, lockfileDependency } from "../src/graph/lockfile-task";
 
-// Checks the digest of DES-LOCKFILE-HASHING on lockfiles written here, the
+// Checks the lockfile digest on lockfiles written here, the
 // folder names of the digests, and how the preTasksExecution hook reads a
 // command that excludes task dependencies. lockfile-keys.spec.ts checks the
 // keys that the digests give with Nx's own hasher, on lockfiles that cargo

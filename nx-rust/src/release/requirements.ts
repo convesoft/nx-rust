@@ -1,8 +1,7 @@
 import { satisfies } from "../cargo/version-req";
 
 /**
- * What becomes of a version requirement on a crate whose version changes
- * (`DES-RELEASE`, "Requirements"):
+ * What becomes of a version requirement on a crate whose version changes:
  *
  * - `keep`: a bare, `^`, `~` or `=` requirement that the new version
  *   satisfies, while Nx's `preserveMatchingDependencyRanges` is on, or one
@@ -33,7 +32,7 @@ const rewritable =
  *
  * @param preserveMatching Nx's `preserveMatchingDependencyRanges`.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function requirementChange(
   requirement: string,
   newVersion: string,

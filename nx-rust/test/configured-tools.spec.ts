@@ -15,10 +15,9 @@ import { configuredTools } from "../src/cargo/configured-tools";
 import { findExecutable, HARNESS_TIMEOUT, testEnvironment } from "./harness";
 
 // Checks how graph creation reads the programs that build.rustc and
-// build.rustdoc name, which the toolchain input of DES-INPUTS asks for their
+// build.rustdoc name, which the toolchain input for cache keys asks for their
 // version: with the precedence by which the plugin reads build.target
-// (target-triples.spec.ts), and resolved as cargo resolves them
-// (EVD-CARGO-COMPILER-SELECTION), the latter checked against the real cargo.
+// (target-triples.spec.ts), and resolved as cargo resolves them, the latter checked against the real cargo.
 
 describe("the programs that Cargo's configuration names in place of rustc and rustdoc", () => {
   let root: string;

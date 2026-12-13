@@ -23,7 +23,7 @@ import {
   workspaceCall,
 } from "./harness";
 
-// Checks the discovery part of VER-GRAPH: which workspaces the plugin finds,
+// Discovery checks cover which workspaces the plugin finds,
 // which cargo calls that takes, and how it fails. The calls of each fixture's
 // graph, also with the plugin's entry changed, are checked together with that
 // graph in graph.spec.ts.
@@ -52,6 +52,7 @@ describe("workspace discovery through Nx", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-SKIP-CRATES
   describe("skips crates that Nx does not hand to the plugin", () => {
     // standalone-crate reads tools/xtask without these changes (graph.spec.ts).
     it.each([
@@ -248,8 +249,7 @@ describe("failed discovery", () => {
         manifest.replace('edition = "2024"\n', `edition = "2024"\nworkspace = "${folder}"\n`),
     });
     // Each reason that cargo checks only for the crate it reports, with what
-    // gives it on top of `unreported` and cargo's message
-    // (EVD-CARGO-UNREPORTED-CRATES). A package.workspace takes precedence
+    // gives it on top of `unreported` and cargo's message. A package.workspace takes precedence
     // over shared's folder.
     const reasons: [string, FileChanges, string][] = [
       [
@@ -470,6 +470,7 @@ describe("discovery in the plugin", () => {
     return workspace;
   }
 
+  // @mara verifies ADR-NO-METADATA-CACHE
   it(
     "requests the reports afresh for every graph computation and shares them with createDependencies",
     async () => {

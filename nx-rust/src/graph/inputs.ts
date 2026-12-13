@@ -16,11 +16,11 @@ import { producesWasmPackage, wasmPackageFolder } from "./wasm";
  * crate is when another crate builds it, the folders of the crates without a
  * project that it reaches, what the repository adds to its key, and the
  * repository's own `default` apart from its patterns under the project's
- * folder (`DES-INPUTS`). Dependents hash it through `^default`.
+ * folder. Dependents hash it through `^default`.
  *
  * It is `default` because a `^` input fails the hash of a task when a project
- * that the task's project depends on has no named input of that name
- * (`EVD-NX-24-INPUTS-OUTPUTS`), and a crate can depend on a project of another
+ * that the task's project depends on has no named input of that name, and a crate can
+ * depend on a project of another
  * plugin, such as a JS project. Every project has a `default`: Nx's own,
  * `{projectRoot}/**\/*`, or the one in `nx.json`.
  */
@@ -32,23 +32,21 @@ export type Input = NonNullable<TargetConfiguration["inputs"]>[number];
 /** An input that is not a named input or a file pattern written as a string. */
 export type InputDefinition = Exclude<Input, string>;
 
-/** The feature-unification strategies of `DES-UNIFICATION`. */
 export type FeatureUnification = "hakari" | "cargo" | "workspace-build";
 
-/** The test runners of `DES-TEST-RUN`. */
 export type TestRunner = "cargo" | "nextest";
 
 /**
- * The settings of `DES-PLUGIN-OPTIONS` that change a crate's inputs, from the
+ * The settings that change a crate's inputs, from the
  * plugin options and the metadata tables, with the strategy that the
  * workspace uses (`workspaceStrategy` in `unification.ts`).
  */
 export interface InputSettings {
-  /** The strategy that the workspace uses, after the checks of `DES-UNIFICATION`. */
+  /** The workspace's validated feature strategy. */
   featureUnification: FeatureUnification;
   /**
-   * Under `hakari`, the files that stand in for the other members' manifests
-   * (`DES-INPUTS`, "Hack crate"), relative to the repository root: the
+   * Under `hakari`, the files that stand in for the other members' manifests, relative to
+   * the repository root: the
    * configuration file of cargo-hakari and the hack crate's manifest.
    */
   hakari?: { configFile: string; hackManifest: string };
@@ -56,14 +54,12 @@ export interface InputSettings {
   testRunner: TestRunner;
   /**
    * Whether the workspace uses the selection of affected tests
-   * (`affectedTests`), which gives its `test` the test mode input
-   * (`DES-TEST-MODE`). Absent means it does not.
+   * (`affectedTests`), which gives its `test` the test mode input. Absent means it does not.
    */
   affectedTests?: boolean;
   /**
    * What the repository adds to the crate's key with `envInputs`,
-   * `runtimeInputs` and `fileInputs`, at every level that sets them
-   * (`DES-PLUGIN-OPTIONS`, "Added inputs"). They go into the crate's own
+   * `runtimeInputs` and `fileInputs`, at every level that sets them. They go into the crate's own
    * named input, so that its dependents hash them too.
    */
   added: AddedInputs;
@@ -91,7 +87,7 @@ export const defaultInputSettings: InputSettings = {
 };
 
 /**
- * How the plugin's own version reaches the key (`DES-INPUTS`, "Plugin"):
+ * How the plugin's own version reaches the key:
  * through the npm node that Nx has for its package, or through the target
  * option `pluginVersion`.
  */
@@ -141,7 +137,7 @@ export interface InputContext {
   /**
    * The inputs for the path crates outside a crate's workspace that any
    * member of the workspace reaches, which a build of the whole workspace
-   * compiles with it (`DES-INPUTS`, "Crates outside the workspace"), by the
+   * compiles with it, by the
    * key of {@link wholeWorkspaceKey}: each one's folder, the root manifest
    * of its workspace, its declared files and the variables and commands it
    * adds, as for a path dependency without a project, without the crates
@@ -157,13 +153,13 @@ export interface InputContext {
    * the repository root, as `{workspaceRoot}` paths: the crates of path
    * dependencies, with a project or without, and those of the workspace's
    * `[patch]` and `[replace]` entries, with the path packages behind them.
-   * The lockfile task reads them as inputs (`DES-WORKSPACE-TARGETS`).
+   * The lockfile task reads them as inputs.
    */
   pathPackageManifests?: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
- * The environment variables of `DES-INPUTS` that every cached target hashes,
+ * The environment variables that every cached target hashes,
  * apart from those for a triple and those for some targets only.
  */
 export const environmentVariables = [
@@ -197,7 +193,7 @@ export const environmentVariables = [
   "OPENSSL_NO_VENDOR",
 ] as const;
 
-/** The targets that compile, which hash `CARGO_BUILD_WARNINGS` (`DES-INPUTS`). */
+/** The targets that compile, which hash `CARGO_BUILD_WARNINGS`. */
 const compilingTargets: ReadonlySet<InferredTargetName> = new Set([
   "build",
   "check",
@@ -211,8 +207,8 @@ const compilingTargets: ReadonlySet<InferredTargetName> = new Set([
 ]);
 
 /**
- * The targets that get the inputs of `DES-INPUTS`: the cached targets of
- * `DES-TARGETS`, and `fmt`, `bench` and `run`, which are not cached but
+ * The targets with crate inputs include cached targets and `fmt`, `bench` and `run`,
+ * which are not cached but
  * whose inputs make `nx affected` select them.
  */
 export const crateInputTargets: ReadonlySet<InferredTargetName> = new Set([
@@ -260,7 +256,7 @@ const toolFileNames: Partial<Record<InferredTargetName, readonly string[]>> = {
  * depend on it only through the digests of the lockfile task
  * ({@link externalDependencyInputs}); the root manifest of the crate's
  * workspace, whose fields the crate can inherit, also when another
- * workspace builds it (`EVD-CARGO-DEPENDENCY-SIDE`); the folder and
+ * workspace builds it; the folder and
  * workspace manifest of every crate without a project that the crate
  * reaches, with what each of them declares and adds; what the repository
  * adds; and the repository's own `default` without its patterns under the
@@ -270,7 +266,6 @@ const toolFileNames: Partial<Record<InferredTargetName, readonly string[]>> = {
  * pattern that the repository negates in a target's own `inputs` takes
  * files out of it, on the repository's responsibility.
  */
-// @mara implements DES-INPUTS
 // @mara implements REQ-INPUT-FILES
 export function namedInputs(
   subject: InputSubject,
@@ -282,7 +277,7 @@ export function namedInputs(
     crateFiles.push("!{projectRoot}/Cargo.lock");
   }
   // The files that `napi-build` and `wasm-build` write into the crate's
-  // folder are their outputs and no input (`DES-ARTIFACT-STEPS`).
+  // folder are their outputs and no input.
   if (producesNodeAddon(subject)) {
     crateFiles.push(
       ...napiOutputFiles(napiAddon(subject, context)).map((file) => `!{projectRoot}/${file}`),
@@ -312,8 +307,7 @@ export function namedInputs(
 /**
  * `inputs` without the `env` and `runtime` entries whose variable or
  * command `elsewhere` holds already, so that a variable or command that
- * several crates add, or that the crate adds itself, is declared once
- * (`DES-INPUTS`, "Added variables and commands"). Other entries stay.
+ * several crates add, or that the crate adds itself, is declared once. Other entries stay.
  */
 function withoutRepeatedAdditions(inputs: readonly Input[], elsewhere: readonly Input[]): Input[] {
   const held = new Set(elsewhere.map(additionKey).filter((key) => key !== undefined));
@@ -345,10 +339,9 @@ function additionKey(input: Input): string | undefined {
  * Named inputs such as `sharedGlobals`, `env`, `runtime` and
  * `externalDependencies` entries and file sets under `{workspaceRoot}` thus
  * still reach a crate's key, while what the crate hashes of its own folder
- * is the plugin's to say (`DES-INPUTS`). Nx's own `default`, where `nx.json`
+ * is the plugin's to say. Nx's own `default`, where `nx.json`
  * has none, holds nothing else.
  */
-// @mara implements DES-INPUTS
 export function repositoryDefaultInputs(namedInputs: unknown): Input[] {
   const entries = (namedInputs as Record<string, unknown> | undefined)?.[crateInputName];
   if (!Array.isArray(entries)) {
@@ -367,8 +360,7 @@ export function repositoryDefaultInputs(namedInputs: unknown): Input[] {
 }
 
 /**
- * The inputs of one of the project's targets, in the order of the table in
- * `DES-INPUTS`: the crate's files and those of its dependencies, the
+ * A target's inputs include the crate's files and those of its dependencies, the
  * workspace files, the redirected crates that the crate may use without an
  * edge, the members' manifests, the path crates outside the workspace that
  * any member reaches, the tool's configuration, the external dependencies,
@@ -382,20 +374,16 @@ export function repositoryDefaultInputs(namedInputs: unknown): Input[] {
  * digests holds what a build of the whole workspace compiles the crate
  * with: the digests of every member ({@link holdsEveryDigest}) and the
  * crates outside the workspace that any member reaches
- * ({@link InputContext.outsideCrateInputs}), beside every member's manifest
- * (`DES-INPUTS`, "Whole-workspace builds").
+ * ({@link InputContext.outsideCrateInputs}), beside every member's manifest.
  *
  * @param readsDigest Whether the target depends on the workspace's lockfile
- *   task and hashes digests of it: a cached target other than `fmt-check`
- *   (`DES-LOCKFILE-HASHING`).
- * @returns `undefined` for a target that `DES-INPUTS` gives no such inputs:
- *   `lockfile`, `audit`, `deny` and `update` keep theirs from
- *   `DES-WORKSPACE-TARGETS`.
+ *   task and hashes digests of it: a cached target other than `fmt-check`.
+ * @returns `undefined` for targets with separate inputs.
+ *   `lockfile`, `audit`, `deny` and `update` keep their own inputs.
  */
-// @mara implements DES-INPUTS
-// @mara implements REQ-INPUT-FILES
 // @mara implements REQ-ENV-ALLOWLIST
 // @mara implements REQ-TOOLCHAIN-KEY
+// @mara implements ADR-DECLARED-INPUTS
 export function targetInputs(
   target: InferredTargetName,
   subject: InputSubject,
@@ -459,15 +447,14 @@ export function targetInputs(
 }
 
 /**
- * The inputs that stand in for the other members' manifests under `hakari`
- * (`DES-INPUTS`, "Hack crate"), on every target that reads a digest: the
+ * The inputs that stand in for the other members' manifests under `hakari`, on every
+ * target that reads a digest: the
  * hack crate's manifest and the configuration file of cargo-hakari, as file
  * inputs from the repository root. A member reaches the hack crate's folder
  * through its edge already; the manifest is named directly as well, so that
  * it is in the key of a member whose dependency on the hack crate is
  * missing, until the drift check reports that.
  */
-// @mara implements DES-INPUTS
 function hackCrateInputs(settings: InputSettings, readsDigest: boolean): Input[] {
   if (!readsDigest || settings.hakari === undefined) {
     return [];
@@ -490,14 +477,12 @@ export function wholeWorkspaceKey(subject: Pick<InputSubject, "pkg" | "workspace
 
 /**
  * Whether a target that depends on the lockfile task holds the digests of
- * every member of its workspace rather than its crate's own
- * (`DES-LOCKFILE-HASHING`, "Crate targets"): `doc`, which builds every
+ * every member of its workspace rather than its crate's own: `doc`, which builds every
  * member, a workspace project without a crate, and every such target under
  * the `cargo` and `workspace-build` strategies, which build each crate with
- * the features of the whole workspace (`DES-INPUTS`, "External
- * dependencies"). Under `hakari`, the others hold their crate's own.
+ * the features of the whole workspace. Under `hakari`, the others hold their crate's own.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function holdsEveryDigest(
   target: InferredTargetName,
   subject: Pick<InputSubject, "pkg">,
@@ -530,8 +515,7 @@ const rustdocTargets: ReadonlySet<InferredTargetName> = new Set(["doc", "test"])
  * named input. The files that a configuration's `include` adds count too.
  * Each is named by its path, whether or not it exists, so that
  * adding one changes the key. They stay out of the named input: cargo takes
- * them from the folder it starts in, not from a dependency's
- * (`EVD-CARGO-DEPENDENCY-SIDE`).
+ * them from the folder it starts in, not from a dependency's.
  *
  * @param own Whether the files in the project's own folder count too.
  */
@@ -553,7 +537,7 @@ function workspaceFiles(subject: InputSubject, repositoryRoot: string, own = fal
 /**
  * The manifests of the workspace's other members inside the repository,
  * which the `cargo` and `workspace-build` strategies make inputs of every
- * member (`DES-INPUTS`, "Member manifests").
+ * member.
  */
 function memberManifestInputs(subject: InputSubject, context: InputContext): string[] {
   const own = subject.pkg?.manifest_path;
@@ -602,27 +586,23 @@ function toolConfigurationInputs(
 }
 
 /**
- * The external dependencies of the crate (`DES-INPUTS`, "External
- * dependencies"). A target that depends on the workspace's lockfile task
+ * The external dependencies of the crate. A target that depends on the workspace's lockfile task
  * hashes digests among that task's outputs: those of every member where
  * {@link holdsEveryDigest} says so, otherwise the crate's own, through a
  * `dependentTasksOutputFiles` input, with an `env` input for
  * `NX_RUST_RUN_ID`, which a run that excludes task dependencies sets to a
- * new value (`DES-LOCKFILE-HASHING`). It has no
+ * new value. It has no
  * `Cargo.lock` as a file input: Nx hashes such an input before the run
- * starts, before the lockfile task can update the file
- * (`EVD-NX-24-LOCKFILE-UPDATE`).
+ * starts, before the lockfile task can update the file.
  *
  * A target that is not cached, `bench` and `run`, or `build` and `doc`
  * where the plugin leaves them uncached, does not depend on the lockfile
  * task. Its inputs only decide what `nx affected` selects, so it names the
  * workspace's `Cargo.lock`, read also where Git ignores it, as `audit` and
- * `update` do (`DES-INPUTS`, "Uncached targets").
+ * `update` do.
  *
  * `fmt` and `fmt-check` have neither: `cargo fmt` reads no lockfile.
  */
-// @mara implements DES-LOCKFILE-HASHING
-// @mara implements REQ-EXTERNAL-DEPS
 export function externalDependencyInputs(
   target: InferredTargetName,
   subject: InputSubject,
@@ -641,7 +621,7 @@ export function externalDependencyInputs(
 }
 
 /**
- * The inputs of the lockfile task (`DES-WORKSPACE-TARGETS`), which only
+ * The inputs of the lockfile task, which only
  * decide what `nx affected` selects, since the task is not cached: the
  * workspace's `Cargo.lock`, read also where Git ignores it, its root
  * manifest, the manifests of its members and of the path packages they
@@ -649,10 +629,9 @@ export function externalDependencyInputs(
  * workspace root, where the task's cargo runs, and the plugin's input
  * ({@link pluginVersionInput}). The files are named from the repository
  * root, because a pattern under the workspace project's root misses the
- * files of the crate projects nested in it (`EVD-NX-24-LOCKFILE-UPDATE`).
+ * files of the crate projects nested in it.
  */
-// @mara implements DES-WORKSPACE-TARGETS
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements ADR-LOCKFILE-TASK
 export function lockfileInputs(subject: InputSubject, context: InputContext): Input[] {
   const workspaceRoot = workspaceFolder(subject, context);
   const manifests = new Set([
@@ -670,7 +649,7 @@ export function lockfileInputs(subject: InputSubject, context: InputContext): In
 }
 
 /**
- * One `env` input per variable of `DES-INPUTS` that applies to the target:
+ * One `env` input per variable that applies to the target:
  * the fixed list, `CARGO_BUILD_WARNINGS` on the targets that compile, and
  * `CLIPPY_CONF_DIR` on `lint`, whose value alone this hashes: the
  * configuration file in its folder, and in each folder that Cargo's `[env]`
@@ -690,8 +669,8 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
 }
 
 /**
- * The command of the toolchain input, one shell per task's key (`DES-INPUTS`,
- * `REQ-TOOLCHAIN-KEY`). In the workspace root, where the plugin's cargo
+ * The command of the toolchain input, one shell per task's key (`REQ-TOOLCHAIN-KEY`). In
+ * the workspace root, where the plugin's cargo
  * commands run, it prints:
  *
  * - what `rustc -Vv` writes, as rustup or `PATH` resolve it there with the
@@ -721,10 +700,8 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
  * workspace root, which is also cargo's folder, and a bare name through
  * `PATH`. Where nothing names a compiler or a rustdoc, the command prints
  * what it printed before these settings counted, so those keys stay the
- * same: Nx keys a runtime input on what it prints, not on its text
- * (`EVD-CARGO-COMPILER-SELECTION`). Nx runs the command through `sh -c` in
- * the repository root, with the task's dotenv files loaded
- * (`EVD-NX-24-INPUT-SEMANTICS`).
+ * same: Nx keys a runtime input on what it prints, not on its text. Nx runs the command through `sh -c` in
+ * the repository root, with the task's dotenv files loaded.
  *
  * rustup may not install a toolchain for it (`ADR-GRAPH-NO-TOOLCHAIN-INSTALL`).
  * When a version query fails, as for a pinned toolchain that is not
@@ -732,7 +709,7 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
  * `RUSTC`, on which cargo fails too, or when the folder is missing, the
  * command prints a random value in its place, new at each evaluation, so
  * that no result stored under the key is ever restored and the task runs
- * as plain cargo would (`EVD-RUSTUP-MISSING-TOOLCHAIN`). The command always
+ * as plain cargo would. The command always
  * ends with status 0; Nx keys a task on what a runtime input prints
  * whatever its status.
  *
@@ -742,8 +719,6 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
  * @param nextest Whether nextest runs the target's tests; without it the
  *   command is the one it has always been, so that no other key changes.
  */
-// @mara implements REQ-TOOLCHAIN-KEY
-// @mara implements REQ-ENV-ALLOWLIST
 export function toolchainCommand(
   workspaceRoot: string,
   tools: ConfiguredTools = noConfiguredTools,
@@ -773,8 +748,7 @@ export function toolchainCommand(
 /**
  * Shell text that prints each variable of the environment whose name
  * matches the extended regular expression `pattern`, apart from
- * `CARGO_TARGET_DIR`, as one line `NAME=value`, sorted bytewise
- * (`DES-INPUTS`, "Variables"). It reads the variables with POSIX awk's
+ * `CARGO_TARGET_DIR`, as one line `NAME=value`, sorted bytewise. It reads the variables with POSIX awk's
  * `ENVIRON`, so that a value holds whatever it holds: a line of `env`'s
  * output cannot tell the continuation of a multi-line value from another
  * variable, which let the end of such a value leave the key and a variable
@@ -784,8 +758,7 @@ export function toolchainCommand(
  * any other line is what `env` printed, so that those keys stay the same.
  * After the last variable it prints the line {@link variablesEnd}, since
  * Nx trims the whitespace at the end of what a runtime input prints, which
- * would otherwise take a trailing space off the last value
- * (`EVD-RUNTIME-INPUT-SCRIPTS`). Where awk fails, the text prints a value
+ * would otherwise take a trailing space off the last value. Where awk fails, the text prints a value
  * that no other evaluation prints ({@link unrepeatableValue}), as the
  * toolchain's versions do.
  */
@@ -845,7 +818,7 @@ const artifactFoldersScript = join(__dirname, "..", "cargo", "print-artifact-fol
 
 /**
  * The command of the artifact input of a cached `build` and `doc`, one per
- * workspace (`DES-INPUTS`, `DES-OUTPUTS`): the plugin's own script prints
+ * workspace: the plugin's own script prints
  * the triples that cargo will build for in the workspace root without
  * `--target`, read with the function that graph creation uses, and the
  * artifact directory that cargo reports there, as the outputs name it,
@@ -861,7 +834,7 @@ const artifactFoldersScript = join(__dirname, "..", "cargo", "print-artifact-fol
  * the repository root where Nx runs it, by paths that reach no key: Nx keys
  * a task on what a runtime input prints and not on its command, and the
  * script prints no path of the checkout, so checkouts in other folders
- * share the keys (`EVD-CARGO-TRIPLE-FOLDERS`). Where the script cannot run,
+ * share the keys. Where the script cannot run,
  * as for a plugin that Nx loads from its TypeScript source, or cargo fails,
  * as for a pinned toolchain that is not installed, the command prints a
  * line that says so and a random value, new at each evaluation, so that no
@@ -871,7 +844,6 @@ const artifactFoldersScript = join(__dirname, "..", "cargo", "print-artifact-fol
  *
  * @param workspaceRoot The workspace's root folder, relative to the repository root.
  */
-// @mara implements DES-INPUTS
 export function artifactFoldersCommand(
   workspaceRoot: string,
   script = artifactFoldersScript,
@@ -887,13 +859,13 @@ const testModeScript = join(__dirname, "..", "executors", "print-test-mode.js");
 
 /**
  * The command of the test mode input of a `test` in a workspace that uses
- * selection (`DES-TEST-MODE`, `REQ-TEST-MODE-KEY`): the plugin's own script
+ * selection (`REQ-TEST-MODE-KEY`): the plugin's own script
  * prints `full`, `affected:<baseline commits>`, or a line that names an
  * invalid `NX_RUST_TEST_MODE`, from the task's environment and
  * cargo-affected's database in the workspace root, read without writing to
  * it and without starting cargo-affected. Nx runs it in the repository
- * root with the task's environment, afresh for every task of every run
- * (`EVD-NX-24-INPUT-SEMANTICS`), and the test executor decides the mode by
+ * root with the task's environment, afresh for every task of every run, and the test
+ * executor decides the mode by
  * the same rule. Like {@link artifactFoldersCommand}, it names Node, the
  * script and the workspace root by paths that reach no key, and where the
  * script cannot run, as for a plugin that Nx loads from its TypeScript
@@ -903,20 +875,20 @@ const testModeScript = join(__dirname, "..", "executors", "print-test-mode.js");
  *
  * @param workspaceRoot The workspace's root folder, relative to the repository root.
  */
-// @mara implements DES-TEST-MODE
 // @mara implements REQ-TEST-MODE-KEY
+// @mara implements ADR-ONE-TEST-TARGET
 export function testModeCommand(workspaceRoot: string, script = testModeScript): string {
   return scriptInputCommand(script, workspaceRoot);
 }
 
 /**
- * The input that carries the plugin's own version into the key
- * (`DES-INPUTS`, "Plugin"): the plugin's package, where Nx has an npm node
+ * The input that carries the plugin's own version into the key: the plugin's package,
+ * where Nx has an npm node
  * for it, and no external node otherwise. Every inferred target has it. On
  * an uncached target it only decides what `nx affected` selects: an upgrade
  * of the plugin selects the target, and a change to the JS lockfile outside
  * the plugin's package does not, as it would without an
- * `externalDependencies` input (`EVD-NX-24-EXTERNAL-NODES`).
+ * `externalDependencies` input.
  */
 export function pluginVersionInput(plugin: PluginInput): InputDefinition {
   return { externalDependencies: plugin.kind === "node" ? [plugin.packageName] : [] };

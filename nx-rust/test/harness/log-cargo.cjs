@@ -20,8 +20,8 @@
 // pretends to be a Cargo of that version older than 1.91, which the machine
 // need not have: `cargo --version`, `cargo -V` and `cargo version` print the
 // version without running cargo, and the report of `cargo metadata` lacks
-// `build_directory`, as the report of every stable Cargo before 1.91 does
-// (EVD-CARGO-DIRECTORIES). Everything else runs the real cargo.
+// `build_directory`, as the report of every stable Cargo before 1.91 does.
+// Everything else runs the real cargo.
 //
 // With NX_RUST_TEST_HOLD_CARGO set to `<subcommand>|<folder>`, a call whose
 // first argument is that subcommand is logged, writes `<folder>/held` and

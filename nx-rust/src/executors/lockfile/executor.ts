@@ -18,17 +18,16 @@ const executor: PluginExecutor = {
 /**
  * The executor of the lockfile task and of `hakari-check`,
  * `@convesoft/nx-rust:lockfile`, which has no batch implementation, so that
- * neither task ever joins a batch (`DES-LOCKFILE-HASHING`,
- * `DES-UNIFICATION`). The lockfile task runs `cargo update --workspace` in
+ * neither task ever joins a batch. The lockfile task runs `cargo update --workspace` in
  * the workspace root, with `--locked` in locked mode, and then writes the
  * members' digests from the `Cargo.lock` that cargo leaves; `hakari-check`
  * runs `cargo hakari generate --diff` and then `cargo hakari manage-deps
  * --dry-run` there, and fails where either fails. It also runs the coverage
- * baseline target (`DES-BASELINE`, `collectBaseline`).
+ * baseline target (`collectBaseline`).
  */
-// @mara implements DES-UNIFICATION
-// @mara implements DES-TARGETS
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-STABLE-FEATURES
+// @mara implements REQ-INFERRED-TARGETS
+// @mara implements REQ-EXTERNAL-DEPS
 export default function lockfile(
   options: CargoTargetOptions,
   context: ExecutorContext,

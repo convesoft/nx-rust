@@ -21,10 +21,9 @@ import {
   testEnvironment,
 } from "./harness";
 
-// The denied warnings of VER-BATCHING (DES-BATCH, "Denied warnings"), with a
+// Denied warnings, with a
 // real cargo: a command that several crates share passes
-// --message-format=json, under which cargo ignores build.warnings
-// (EVD-CARGO-TARGET-COMMANDS), so the plugin applies it to the command's
+// --message-format=json, under which cargo ignores build.warnings, so the plugin applies it to the command's
 // result and fails every task of a command that reports a warning. Cargo
 // honours the setting from 1.97 on, and CI also runs on 1.91, where every
 // case passes as plain cargo does.
@@ -237,7 +236,7 @@ describe("a group that selects its crates with -p, with warnings denied", () => 
         expect(passed(warn)).toEqual(["dep", "indep"]);
 
         // cargo test applies the setting itself and stops on the warning;
-        // every task names it (DES-TEST-RUN, "Denied warnings in a test step").
+        // every task names it.
         const tests = await runShared(
           workspace,
           await prepare(workspace, "test", ["dep", "indep"], env),

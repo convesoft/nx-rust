@@ -30,10 +30,9 @@ const cargoOutputs: PluginExecutor = {
 /**
  * The executor of every inferred target but `build` and `doc`, `run` and
  * `lockfile`, `@convesoft/nx-rust:cargo`, for a task that Nx runs on its own:
- * the task runs its own cargo command (`DES-TARGET-COMMANDS`,
- * `DES-WORKSPACE-TARGETS`).
+ * the task runs its own cargo command.
  */
-// @mara implements DES-TARGETS
+// @mara implements REQ-INFERRED-TARGETS
 export default function cargoTask(
   options: CargoTargetOptions,
   context: ExecutorContext,
@@ -43,9 +42,9 @@ export default function cargoTask(
 
 /**
  * The batch implementation of `@convesoft/nx-rust:cargo`, for the tasks that
- * Nx runs together (`DES-BATCH`).
+ * Nx runs together.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function batch(
   taskGraph: TaskGraph,
   inputs: Record<string, CargoTargetOptions>,
@@ -59,9 +58,8 @@ export function batch(
  * The executor of `build` and `doc`, the targets whose files Nx stores,
  * `@convesoft/nx-rust:cargo-outputs`: the same implementation under a name of
  * its own, so that Nx batches and stores these tasks apart from those that
- * wait for them (`DES-BATCH`, "Two batch executors"; `ADR-TEST-AFTER-BUILD`).
+ * wait for them (`ADR-TEST-AFTER-BUILD`).
  */
-// @mara implements DES-TARGETS
 export function outputsTask(
   options: CargoTargetOptions,
   context: ExecutorContext,
@@ -69,8 +67,7 @@ export function outputsTask(
   return runTask(cargoOutputs, options, context);
 }
 
-/** The batch implementation of `@convesoft/nx-rust:cargo-outputs` (`DES-BATCH`). */
-// @mara implements DES-BATCH
+/** The batch implementation of `@convesoft/nx-rust:cargo-outputs`. */
 export function outputsBatch(
   taskGraph: TaskGraph,
   inputs: Record<string, CargoTargetOptions>,

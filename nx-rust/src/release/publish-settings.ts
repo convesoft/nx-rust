@@ -1,7 +1,7 @@
 /**
  * Cargo's settings in a task's environment, as the publish executor compares
  * them between the task of a crate and the task of a crate that it depends
- * on (`DES-RELEASE`, "A dependency's environment").
+ * on.
  */
 
 /** Credentials, which say how cargo authenticates to a registry, not which registry a name stands for. */
@@ -14,7 +14,7 @@ const credential =
  * which locate Cargo's home and choose the cargo that runs; credentials
  * apart.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function isCargoSetting(name: string): boolean {
   return (
     (name.startsWith("CARGO") ||
@@ -30,7 +30,6 @@ export function isCargoSetting(name: string): boolean {
  * The names of Cargo's settings whose values differ between two
  * environments, in a fixed order, apart from those in `ignored`.
  */
-// @mara implements DES-RELEASE
 export function settingDifferences(
   a: NodeJS.ProcessEnv,
   b: NodeJS.ProcessEnv,
@@ -47,7 +46,6 @@ export function settingDifferences(
  * they define, or every variable that they define where one of those values
  * refers to another variable, whose value then counts as well.
  */
-// @mara implements DES-RELEASE
 export function dotenvSettings(raw: Readonly<Record<string, string>>): Record<string, string> {
   const settings = Object.entries(raw).filter(([name]) => isCargoSetting(name));
   return Object.fromEntries(

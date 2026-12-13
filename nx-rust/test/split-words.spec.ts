@@ -1,7 +1,7 @@
 import { splitWords } from "../src/executors/split-words";
 
-// The splitting of the `args` option of `run` (DES-TARGET-COMMANDS, paragraph
-// "run"). run-arguments.spec.ts runs a few values through Nx, to show that the
+// The splitting of the `args` option of `run`. run-arguments.spec.ts runs a few values
+// through Nx, to show that the
 // words reach the binary as this function gives them.
 
 describe("splitWords", () => {

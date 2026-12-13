@@ -13,14 +13,14 @@ import {
   testEnvironment,
 } from "./harness";
 
-// Checks the parts of VER-TARGETS and VER-CONFIGURATION about which targets
+// Check which targets
 // the plugin infers, how they are configured and named, and that no task
 // depends on another, with a real cargo and Nx's own graph creation. What the
 // targets run is checked in executors.spec.ts, and caching.spec.ts checks
 // their caching, inputs and outputs.
 
 const crateTargets = ["build", "check", "lint", "test", "fmt-check", "fmt"];
-/** The publish target of a crate without `publish = false`, which keeps its name (DES-RELEASE). */
+/** The publish target of a crate without `publish = false`, which keeps its name. */
 const released = "nx-release-publish";
 const workspaceTargets = ["doc", "lockfile", "audit", "update"];
 /** The workspace project's targets where cargo-deny is configured, in their order. */
@@ -30,13 +30,13 @@ const cargoExecutor = "@convesoft/nx-rust:cargo";
 const cargoOutputsExecutor = "@convesoft/nx-rust:cargo-outputs";
 const runExecutor = "@convesoft/nx-rust:run";
 const lockfileExecutor = "@convesoft/nx-rust:lockfile";
-/** The targets that DES-TARGETS caches. */
+/** The targets that the plugin caches. */
 const cachedTargets = ["build", "check", "lint", "test", "fmt-check", "doc"];
 /** The dependency of a cached target on the lockfile task of the workspace in `root`. */
 function lockfileTask(root: string, target = "lockfile") {
   return { projects: [`directory:${root}`], target };
 }
-/** The option that carries the plugin's version where no npm node does (DES-PLUGIN-OPTIONS). */
+/** The option that carries the plugin's version where no npm node does. */
 const pluginVersion = {
   pluginVersion: JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8")).version,
 };
@@ -117,6 +117,7 @@ function continuous(dependencies: Record<string, string[]>): Record<string, stri
   );
 }
 
+// @mara verifies REQ-INFERRED-TARGETS
 describe("inferred targets", () => {
   it(
     "give each crate shape exactly its targets",
@@ -335,6 +336,8 @@ describe("nx affected", () => {
   );
 });
 
+// @mara verifies REQ-NO-RUST-TASK-DEPS
+// @mara verifies ADR-NO-RUST-BUILD-DEPS
 describe("task dependencies", () => {
   it(
     "are none between Rust tasks but those on the workspace's lockfile task, in a workspace whose crates depend on each other",
@@ -413,7 +416,7 @@ describe("task dependencies", () => {
   );
 
   describe("of a test whose cargo test replaces the executables of a build", () => {
-    // One crate per shape of the rule in DES-TARGETS: these have a binary and
+    // One crate per shape of the test ordering rule: these have a binary and
     // a test or bench that cargo test builds, untested's `test = false`
     // target through the `test` option, the others do not. Under
     // workspace-build, every test of the workspace builds them all
@@ -437,6 +440,7 @@ describe("task dependencies", () => {
         ]),
       );
 
+    // @mara verifies ADR-WORKSPACE-TEST-EXECUTABLES
     it(
       "lead from every test of the workspace to the build of each crate of that shape, its own among them, and to no other build",
       async () => {
@@ -635,6 +639,7 @@ describe("task dependencies", () => {
   });
 });
 
+// @mara verifies REQ-TARGET-NAMES
 describe("targetNames", () => {
   it(
     "gives every inferred target the name it asks for and none the default name",

@@ -117,11 +117,11 @@ function turnedOnFeature(entry: string, optional: ReadonlySet<string>): string |
 }
 
 /**
- * The triples that the call builds for (`DES-BUILD-INPUT-CHECK`, point 1):
+ * The triples that the call builds for:
  * the task's own triple, or else those that `build.target` in the
  * configuration files that cargo reads in `workspaceRoot` and
  * `CARGO_BUILD_TARGET` in the task's environment pick, read as for the
- * outputs of `build` ({@link pickedTriples}, `DES-OUTPUTS`). Where `host`
+ * outputs of `build` ({@link pickedTriples}). Where `host`
  * is given, `host-tuple`, in the option or the configuration, stands for
  * it, as cargo replaces it.
  */
@@ -145,8 +145,7 @@ export function callTriples(
 
 /**
  * The records that `cargo build -p <crate>` exports for a call with this
- * selection, named from what graph creation reported, without asking cargo
- * (`DES-BUILD-INPUT-CHECK`, point 1): those of {@link libraryRecordNames}
+ * selection, named from what graph creation reported, without asking cargo: those of {@link libraryRecordNames}
  * for the library and
  * `<name>.d` for each binary whose required features are all features of the
  * crate that the selection turns on ({@link enabledFeatures}), in `<artifact directory>/<profile folder>`,
@@ -166,7 +165,7 @@ export function callTriples(
  * @param artifactDirectory The absolute path of Cargo's artifact directory.
  * @param workspaceRoot The absolute path of the workspace root, where cargo ran.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
+// @mara implements REQ-BUILD-INPUT-CHECK
 export function nameRecords(
   source: BuildRecordSource,
   packageName: string,
@@ -242,12 +241,10 @@ export interface RecordRule {
 }
 
 /**
- * The rules of a record in Makefile syntax, as cargo writes it
- * (`DES-BUILD-INPUT-CHECK`, point 3): `<artifact>: <path> <path> ...`, with a
+ * The rules of a record in Makefile syntax, as cargo writes it: `<artifact>: <path> <path> ...`, with a
  * space inside a path escaped by a backslash. A line without a target is
  * skipped, and so is a comment.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
 export function parseRecord(text: string): RecordRule[] {
   const rules: RecordRule[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -292,11 +289,11 @@ function splitMakeWords(line: string): string[] {
 
 /**
  * The records that cargo exports for a library with these crate types built
- * for `triple`, `undefined` for the host (`DES-BUILD-INPUT-CHECK`, point 1):
+ * for `triple`, `undefined` for the host:
  * `lib<name>.d`, and for a `cdylib` built for a wasm triple, whose file is
  * `<name>.wasm` without the `lib` prefix, `<name>.d` in its place, beside
  * `lib<name>.d` where the library has another crate type as well, as cargo
- * 1.100.0 writes them for `wasm32-unknown-unknown` (`EVD-WASM-POSTPROCESS`).
+ * 1.100.0 writes them for `wasm32-unknown-unknown`.
  * A graph that recorded no crate types names `lib<name>.d`.
  */
 export function libraryRecordNames(

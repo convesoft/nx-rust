@@ -28,7 +28,7 @@ export interface Crate {
   project?: string;
   /** Whether its project has the target `nx-release-publish`. */
   hasPublishTarget: boolean;
-  /** Whether it is the hack crate that the cargo-hakari configuration of its workspace names (`DES-RELEASE`, "Hack crate"). */
+  /** Whether it is the hack crate that the cargo-hakari configuration of its workspace names. */
   hack: boolean;
 }
 
@@ -64,8 +64,7 @@ export type Target =
 
 /**
  * Another `nx-release-publish` task of the run, which the executor did not
- * receive, as for a task run on its own (`DES-RELEASE`, "Checks before the
- * first call"). Its environment is that of a task the executor received
+ * receive, as for a task run on its own. Its environment is that of a task the executor received
  * whose dotenv files give the same Cargo settings; where none does, it runs
  * with the first such task's environment and `foreign` says how they differ.
  */
@@ -139,8 +138,7 @@ export function createCrateStore(context: ExecutorContext): CrateStore {
 /**
  * The normal and build dependencies of `task`'s crate with a version
  * requirement on crates of the repository, those with `publish = false`
- * included, with where each entry points (`DES-RELEASE`, "Where a
- * dependency points").
+ * included, with where each entry points.
  *
  * @throws {LinkError} When the crate's manifest or a dependency's report
  *   cannot be read, or a dependency has no entry in the manifest.
@@ -322,7 +320,7 @@ export function crateOf(
 /**
  * The `cargo metadata --no-deps` report of the Cargo workspace that cargo
  * finds from `folder`, asked once per folder and environment, with that
- * environment (`DES-RELEASE`, "Where a dependency points").
+ * environment.
  */
 export function reportOf(
   store: CrateStore,
@@ -356,7 +354,7 @@ export function reportOf(
 /**
  * The entry of the manifest for a dependency of the report, matched by kind,
  * key and folder, not by platform, which the report writes normalised, as
- * the version actions match it (`DES-RELEASE`, "Dependents"). Among several
+ * the version actions match it. Among several
  * that match, as in several target tables, one with a version requirement
  * and a `registry` key comes first.
  */

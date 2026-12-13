@@ -29,8 +29,8 @@ export function physicalPath(path: string): string {
 }
 
 /**
- * A Cargo directory as the outputs and the plugin's messages name it
- * (`DES-OUTPUTS`): the folder that the system reaches through `directory`
+ * A Cargo directory as the outputs and the plugin's messages name it: the folder that the
+ * system reaches through `directory`
  * ({@link physicalPath}), relative to the real path of `repositoryRoot`
  * where it lies inside the repository, and absolute where it lies outside.
  * Graph creation and the executor both name a directory with it, so that
@@ -49,8 +49,7 @@ export function repositoryFolder(
 
 /**
  * One of Cargo's directories as the messages about a directory inside the
- * repository name it (`DES-DIAGNOSTICS`, paragraph "Directories that Nx does
- * not ignore"), or `undefined` where it lies outside the repository.
+ * repository name it, or `undefined` where it lies outside the repository.
  *
  * `path` is the folder that the system reaches through `directory`
  * ({@link physicalPath}), relative to the real path of `repositoryRoot`, and

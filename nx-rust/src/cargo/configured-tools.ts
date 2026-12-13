@@ -5,8 +5,7 @@ import { BuildSetting, buildSettings } from "./build-settings";
  * The programs that `build.rustc` and `build.rustdoc` in Cargo's
  * configuration name for a command started in a workspace root, which cargo
  * runs in place of `rustc` and `rustdoc` unless `RUSTC`, `CARGO_BUILD_RUSTC`,
- * `RUSTDOC` or `CARGO_BUILD_RUSTDOC` names another (`DES-INPUTS`,
- * `EVD-CARGO-COMPILER-SELECTION`).
+ * `RUSTDOC` or `CARGO_BUILD_RUSTDOC` names another.
  *
  * Each list names every program that a setting makes cargo run, once: none
  * where no file sets the key, and otherwise the one that the files give.
@@ -37,7 +36,7 @@ export const noConfiguredTools: ConfiguredTools = { rustc: [], rustdoc: [] };
  * @param env Where `CARGO_HOME` is read from; the variables that name a
  *   compiler are read by the toolchain input with the task's environment.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-TOOLCHAIN-KEY
 export function configuredTools(workspaceRoot: string, env: NodeJS.ProcessEnv): ConfiguredTools {
   return {
     rustc: configuredPrograms(buildSettings(workspaceRoot, env, "rustc")),

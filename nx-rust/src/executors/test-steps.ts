@@ -22,8 +22,7 @@ import {
 import type { RecordEntry } from "./test-runner";
 
 /**
- * What the selecting runner recorded in the test binaries' step
- * (`DES-TEST-RUN`, "The selecting runner"): one record per start, or why
+ * What the selecting runner recorded in the test binaries' step: one record per start, or why
  * the record folder could not be read.
  */
 export type RunnerRecords = { records: RunnerRecord[] } | { unreadable: string };
@@ -59,8 +58,7 @@ export interface RunnerSetup {
  * set, every warning, as {@link deniedWarningsLine} reads its first line,
  * goes to every crate before any of these rules, since
  * each fails the whole step and its location need not be in the folder of
- * the crate that cargo compiled it for (`DES-TEST-RUN`, "Denied warnings in
- * a test step").
+ * the crate that cargo compiled it for.
  */
 export function attributeText(
   lines: readonly string[],
@@ -194,12 +192,11 @@ function describeNotCompiled(names: readonly string[], outsideNames: ReadonlySet
 /**
  * Fails every crate because a test step stopped before any test ran, with a
  * message that names the crates that did not compile, `what` being the
- * command, and says which of them are outside the group (`DES-BATCH`, "Test
- * runs"); where cargo says that it denies warnings (`stopped`), the message
+ * command, and says which of them are outside the group; where cargo says that it denies
+ * warnings (`stopped`), the message
  * also names the packages with warnings, those that are no crate of the
  * group as outside the selection of a step that selects the whole workspace
- * (`selectsWorkspace`) or its crates, and what denies them (`DES-TEST-RUN`,
- * "Denied warnings in a test step").
+ * (`selectsWorkspace`) or its crates, and what denies them.
  */
 export function failStopped(
   crates: readonly OutputCrate[],
@@ -236,19 +233,19 @@ export function failStopped(
 
 /**
  * Reads the build step of `test` under `workspace-build`, `cargo test
- * --workspace --no-run` (`DES-TEST-RUN`, "Under `workspace-build`"): every
+ * --workspace --no-run`: every
  * crate passes the step where cargo exits with status 0, and every crate
  * fails otherwise, since a compile error stops the step and no test can run;
  * the message names the crates that did not compile, says which of them are
- * outside the selection, and that the tests of the others were not run
- * (`DES-BATCH`, "Test runs"). Where cargo says that it denies warnings,
+ * outside the selection, and that the tests of the others were not run. Where cargo says
+ * that it denies warnings,
  * the message also names the packages with warnings and what denies them,
- * as `setting` names it (`DES-TEST-RUN`, "Denied warnings in a test step").
+ * as `setting` names it.
  * Each crate's output holds the compiler's messages about it and those that
  * the output does not attribute to one crate ({@link attributeText}).
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-BATCH
+// @mara implements REQ-TEST-RUNNER
+// @mara implements REQ-BATCHING
 export function readTestsBuildStep(
   output: string,
   end: CommandEnd,
@@ -322,8 +319,7 @@ interface StepMessage {
 }
 
 /**
- * Reads the test binaries' step under `workspace-build` (`DES-TEST-RUN`,
- * "Evidence for test binaries"), from cargo's JSON messages, the selecting
+ * Reads the test binaries' step under `workspace-build`, from cargo's JSON messages, the selecting
  * runner's record and cargo's exit status only, never from a line that cargo
  * writes for people or that a test writes.
  *
@@ -345,9 +341,7 @@ interface StepMessage {
  * does not attribute to one crate; the `Running` lines of the executables of
  * other members, which the runner skipped, are left out.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-BATCH
-// @mara implements DES-DIAGNOSTICS
+// @mara implements ADR-TEST-SELECTING-RUNNER
 export function readTestBinariesStep(
   output: string,
   end: CommandEnd,
@@ -614,7 +608,7 @@ function shownList(list: readonly string[], crates: readonly OutputCrate[]): rea
 
 /**
  * Reads the doctest step under `workspace-build`, `cargo test --workspace
- * --doc --no-fail-fast` (`DES-TEST-RUN`, "Doctest results"): cargo decides
+ * --doc --no-fail-fast`: cargo decides
  * every doctest as for a plain `cargo test --doc`. Where cargo exits with 0,
  * every crate passes; where it exits with 101, a crate passes where cargo's
  * list of failed targets, the last one and only where it ends the output,
@@ -623,14 +617,13 @@ function shownList(list: readonly string[], crates: readonly OutputCrate[]): rea
  * without a list that ends the output, where the list is not what its first
  * line announces, and where it names a package that is no member. A failing
  * doctest of a member outside the group fails no task: each crate gets a
- * warning that names it (`DES-DIAGNOSTICS`).
+ * warning that names it.
  *
  * Each crate's output holds the block after a `Doc-tests` line that names
  * its library, and the lines that the output does not attribute to one
  * crate; the blocks of other members are left out.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DOCTESTS
 export function readDoctestStep(
   output: string,
   end: CommandEnd,

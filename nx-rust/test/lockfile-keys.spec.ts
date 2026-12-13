@@ -17,9 +17,9 @@ import {
 /** What a state does once its files are in place. */
 type Prepare = NonNullable<WorkspaceState["prepare"]>;
 
-// The rows of VER-CACHE-KEYS about Cargo.lock, checked with Nx's own task
+// Cache keys for Cargo.lock, checked with Nx's own task
 // hasher after the lockfile tasks have run, as they do before the crate
-// tasks in a real run (DES-LOCKFILE-HASHING). The external crates come from
+// tasks in a real run. The external crates come from
 // a local registry that replaces crates.io in a Cargo home of its own, so
 // that versions can be locked, bumped and published without the network.
 // The digest's own rules, such as a change of only a checksum, are checked
@@ -164,6 +164,7 @@ const subfolderBase = {
   env,
 };
 
+// @mara verifies REQ-EXTERNAL-DEPS
 describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
   {
     change:
@@ -260,8 +261,7 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
         lockedAt("rust", "gitlib", gitCommits[1])(workspace, stateEnv),
     },
     // A new commit of a package that only another member reaches can switch
-    // on a feature of a shared dependency in a build of the whole workspace
-    // (EVD-HAKARI-UNIFICATION, "A sibling's lockfile change").
+    // on a feature of a shared dependency in a build of the whole workspace.
     keys: { "model:test": "must differ", "testkit:test": "must differ" },
   },
   {
@@ -373,10 +373,8 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
   },
 ]);
 
-// Under the workspace-build strategy, which every workspace uses until the
-// strategies of DES-UNIFICATION are implemented, a crate's key holds the
-// digests of every member of its workspace (DES-INPUTS, "Whole-workspace
-// builds"). Under hakari these rows must not differ (nxr-k64tm5).
+// Under the workspace-build strategy, a crate's key holds the
+// digests of every member of its workspace. Under hakari these rows must not differ (nxr-k64tm5).
 describeCacheKeyMatrix(
   "keys with the lockfile task under the workspace-build strategy: must differ after",
   [
@@ -435,8 +433,7 @@ describeCacheKeyMatrix(
 );
 
 // Under hakari, a crate's key holds its own digest, which the hack crate
-// complements while the drift check passes (DES-INPUTS, "External
-// dependencies"): the rows above that differ under workspace-build stay the
+// complements while the drift check passes: the rows above that differ under workspace-build stay the
 // same.
 describeCacheKeyMatrix("keys with the lockfile task under the hakari strategy", [
   {

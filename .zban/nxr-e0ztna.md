@@ -1,6 +1,6 @@
 ---
-title: Decide whether nx format should cover Rust
-status: todo
+title: After 1.0, evaluate Rust formatting through nx format
+status: draft
 type: task
 priority: deferred
 tags:
@@ -9,13 +9,10 @@ discovered_from: nxr-vwr8wk
 created_at: 2026-11-12T19:14:27Z
 ---
 
-v1 formats Rust only through the `fmt-check` and `fmt` targets. `nx format:check` and `nx format:write` cannot run rustfmt in Nx 24.0.6: `EVD-NX-FORMAT` (`nx-rust/docs/decisions.mara.md`) records why, and `ADR-V1-SCOPE` puts formatting Rust through `nx format` outside v1. The user asked on 2026-11-12 to keep the idea for after v1.
+The maintainer requested this investigation on 12 November. Nx 24.0.6 filters out Rust files before Prettier sees them. A plain Prettier plugin worked in the experiment at c48a27ef. In v1 use `fmt` and `fmt-check`.
 
-What the evidence leaves open: a prettier plugin that pipes `.rs` files through rustfmt works with the plain `prettier` CLI, but Nx drops `.rs` files before prettier sees them, and workspaces that use oxfmt cannot be covered at all.
+- [ ] Check whether newer Nx versions pass plugin extensions through the filter or expose a formatter hook.
+- [ ] If support is missing, ask before drafting an upstream proposal for the maintainer to file.
+- [ ] Decide with the maintainer how to handle crate editions, per-folder toolchains and oxfmt workspaces. Record a decline here or seek approval for a draft requirement and decision before implementation.
 
-- [ ] Check whether a newer Nx passes configured prettier plugins to its file filter, or offers a formatter hook
-- [ ] If not: ask the user whether to propose that change to Nx, and draft the proposal for them to file
-- [ ] Decide with the user whether nx-rust ships a rustfmt plugin for prettier: edition per crate, the toolchain per folder, and what `nx format` then means in a workspace that uses oxfmt
-- [ ] If it goes ahead: a draft need and decision in Mara first, for the user to accept
-
-Done when: the user has decided, and the decision is recorded in Mara or this issue is cancelled with the reason.
+See `ADR-V1-SCOPE`.

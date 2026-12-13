@@ -100,7 +100,7 @@ export interface CargoDependency {
    * The index URL of the registry that the entry names with `registry`,
    * crates.io's for `registry = "crates-io"`, and `null` for an entry
    * without the key, also where the entry inherits it from
-   * `[workspace.dependencies]` (`EVD-CARGO-PUBLISH-REGISTRIES`).
+   * `[workspace.dependencies]`.
    */
   registry?: string | null;
 }
@@ -121,7 +121,8 @@ export function metadataArguments(manifest: string): string[] {
  * @throws {SyntaxError} When cargo's output is no report.
  * @throws {UnsupportedCargoError} When the report comes from a Cargo older than 1.91.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-INFERRED-PROJECTS
+// @mara implements ADR-METADATA-NO-DEPS
 export async function requestMetadata(manifest: string, cwd: string): Promise<CargoMetadata> {
   const output = await runCargoForGraph(metadataArguments(manifest), cwd);
   const report = JSON.parse(output) as CargoMetadata;

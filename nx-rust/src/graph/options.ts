@@ -21,7 +21,7 @@ export type TargetNames = Readonly<Record<string, string>>;
  *   inferred target, or `nx-release-publish`, or a value that is no name,
  *   naming the keys.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-TARGET-NAMES
 export function readTargetNames(options: unknown): TargetNames {
   const value = isObject(options) ? options.targetNames : undefined;
   if (value === undefined) {
@@ -61,16 +61,15 @@ export function readTargetNames(options: unknown): TargetNames {
 
 /**
  * Reads `locked` from the options of the plugin's entry in `nx.json`: locked
- * mode for the commands of the tasks of the projects that this entry creates
- * (`DES-INVOCATION`). The environment variable `NX_RUST_LOCKED` replaces it
+ * mode for the commands of the tasks of the projects that this entry creates. The
+ * environment variable `NX_RUST_LOCKED` replaces it
  * for one run, which the executor decides when a task starts.
  *
  * @param options The `options` of the entry, as Nx passes them to `createNodes`.
  * @returns `false` when the entry does not set it.
  * @throws {Error} When `locked` is set to anything but `true` or `false`.
  */
-// @mara implements DES-INVOCATION
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-EXTERNAL-DEPS
 export function readLocked(options: unknown): boolean {
   const value = isObject(options) ? options.locked : undefined;
   if (value === undefined) {

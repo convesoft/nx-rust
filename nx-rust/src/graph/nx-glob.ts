@@ -11,7 +11,7 @@ const matchers = new Map<string, SegmentMatcher>();
 
 /**
  * Nx's own glob matching for one segment of a fileset, as the hasher and
- * `nx affected` apply it (`EVD-NX-24-FILESET-SCOPE`): `matchGlobPaths` of
+ * `nx affected` apply it: `matchGlobPaths` of
  * Nx's native module runs the engine that builds the globs of filesets
  * (`build_glob_set` in Nx's `native/glob.rs`), with its conversion of
  * extended groups such as `@(a|b)`, `!(a)` and `*(a)`, of classes and of
@@ -23,7 +23,7 @@ const matchers = new Map<string, SegmentMatcher>();
  *
  * @param workspaceRoot The repository root, from which Nx is resolved as Nx resolves itself.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export function nxSegmentMatcher(workspaceRoot: string): SegmentMatcher {
   let matcher = matchers.get(workspaceRoot);
   if (matcher === undefined) {
@@ -99,7 +99,7 @@ export function globSegmentMatches(segment: string, name: string): boolean {
  * name and not as a pattern, its escapes resolved; `undefined` for a
  * pattern. As Nx's `literal_segment`: `*`, `?`, a class, a brace or a group
  * make a pattern, while `!`, `+` and `@` count as characters unless a `(`
- * follows (`EVD-NX-24-FILESET-SCOPE`).
+ * follows.
  */
 export function literalSegment(segment: string): string | undefined {
   if (segment === "" || !/[*?[\]{}()!+@\\]/.test(segment)) {

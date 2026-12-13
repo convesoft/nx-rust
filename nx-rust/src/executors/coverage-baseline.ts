@@ -60,23 +60,22 @@ const executor: PluginExecutor = {
 
 /**
  * The coverage baseline target on the workspace project of a workspace with
- * `affectedTests` (`REQ-BASELINE`, `DES-BASELINE`), which the lockfile
+ * `affectedTests` (`REQ-BASELINE`), which the lockfile
  * executor, `@convesoft/nx-rust:lockfile`, runs: it has no batch
  * implementation, so that a collection never joins a batch, and the empty
  * entry that `init` adds for it in `targetDefaults` covers the target.
  *
  * In the workspace root, it computes the context that the collection runs
- * in, the record that step 1 of `DES-TEST-RUN` compares
+ * in, the record that the test executor compares
  * (`ADR-AFFECTED-BASELINE-CONTEXT`), takes the workspace's collection lock,
  * asks `cargo affected status` whether `collect --diff` can run
  * ({@link collectionChoice}), removes the record, and for a full collection
  * the database, runs `cargo affected collect` with git's `diff.relative`,
- * and writes the record only after cargo-affected has ended successfully
- * ("Order of writing"). A collection that fails or is interrupted leaves no
+ * and writes the record only after cargo-affected has ended successfully.
+ * A collection that fails or is interrupted leaves no
  * record. Collection sets no Cargo directory of its own unless
  * `separateBuildDir` is on.
  */
-// @mara implements DES-BASELINE
 // @mara implements REQ-BASELINE
 export async function collectBaseline(
   options: CargoTargetOptions,
@@ -153,7 +152,7 @@ export async function collectBaseline(
     // The record that is there before the collection, read before it is
     // removed: `--diff` keeps old rows, which the new record then vouches
     // for, so it runs only where that record equals this collection's
-    // context (`DES-BASELINE`, `ADR-AFFECTED-BASELINE-CONTEXT`).
+    // context (`ADR-AFFECTED-BASELINE-CONTEXT`).
     const previous =
       prepared.options.fullCollect === true ? undefined : previousRecordProblem(cwd, collected);
     const choice: CollectionChoice | { kind: "stopped"; signal: string } =
@@ -213,7 +212,7 @@ export async function collectBaseline(
 
 /**
  * The context of the collection, as the record holds it
- * (`ADR-AFFECTED-BASELINE-CONTEXT`, `DES-BASELINE`): its cargo options, the
+ * (`ADR-AFFECTED-BASELINE-CONTEXT`): its cargo options, the
  * target triple that cargo builds for, and, from the inputs of the `test`
  * tasks of the workspace's crates as Nx expands them, the hash of each
  * environment input and of the output of each runtime input but the test

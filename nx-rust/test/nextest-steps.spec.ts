@@ -25,7 +25,7 @@ import {
 } from "../src/executors/nextest";
 import { toolchainCommand } from "../src/graph/inputs";
 
-// The parts of VER-TESTING and VER-BATCHING about the nextest runner that need
+// Tests for the nextest runner that need
 // no nextest: the commands of its steps, the reading of the JUnit report and
 // of nextest's end, and the attribution of its output. nextest-runs.spec.ts
 // runs the real tool.

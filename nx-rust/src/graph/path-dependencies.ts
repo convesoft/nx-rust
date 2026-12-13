@@ -28,20 +28,19 @@ export interface PathDependency {
    * The root manifest of the workspace it belongs to, where that is not its
    * own manifest, relative to the repository root and inside it: cargo
    * applies the fields that the crate inherits from there, also when
-   * another workspace builds it (`EVD-CARGO-DEPENDENCY-SIDE`).
+   * another workspace builds it.
    */
   workspaceManifest?: string;
   /**
    * The filesets for the `fileInputs` of its own table and of its
-   * workspace's, which travel with its folder (`DES-INPUTS`, "Declared
-   * files"); none where no report describes it or Nx does not see it.
+   * workspace's, which travel with its folder; none where no report describes it or Nx does not see it.
    */
   declared: InputDefinition[];
   /**
    * An `env` input for each variable and a `runtime` input for each command
    * that its own table and its workspace's add with `envInputs` and
    * `runtimeInputs`, each once, which an edge would have brought in its
-   * named input (`DES-INPUTS`, "Added variables and commands"): also where
+   * named input: also where
    * Nx does not see its files, and none where no report describes it.
    */
   added: InputDefinition[];
@@ -68,8 +67,7 @@ export interface CrateFolders {
   /**
    * The path crates outside a crate's workspace that any member of the
    * workspace reaches, with a project or without, which a build of the
-   * whole workspace compiles with the crate (`DES-INPUTS`, "Crates outside
-   * the workspace"), without those whose folders the crate's inputs hold
+   * whole workspace compiles with the crate, without those whose folders the crate's inputs hold
    * already, by the key of `wholeWorkspaceKey` in `inputs.ts`: the crate's
    * manifest, or the root manifest of a virtual workspace for its
    * workspace project. Each comes as a path dependency without a project
@@ -90,8 +88,7 @@ export interface CrateFolders {
 
 /**
  * The crates whose files reach a crate's key through its inputs rather than
- * through an edge (`DES-INPUTS`, "Path dependencies" and "Redirected
- * crates"), for each crate with a project.
+ * through an edge, for each crate with a project.
  *
  * A crate without a project is excluded by `exclude` on the plugin's entry,
  * ignored by Nx, outside the repository, or a package of a directory source
@@ -119,7 +116,7 @@ export interface CrateFolders {
  * @param uses The redirected uses of the members (`redirectedUses`), for the
  *   projects that this plugin entry creates.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-CROSS-WORKSPACE-DEPS
 export async function findCrateFolders(
   discovery: CargoDiscovery,
   uses: readonly RedirectedUse[],
@@ -284,7 +281,7 @@ export async function findCrateFolders(
 
   // The folders, as `PathDependency.folder` names them, that the inputs of
   // the project whose crate's manifest, or whose workspace's root manifest,
-  // is `key` hold already (`DES-INPUTS`, "Crates outside the workspace"):
+  // is `key` hold already:
   // those of the crates without a project and the left-out edges on its
   // own targets, and through its `^` inputs those of every project that it
   // reaches through edges, to any depth, with the crates without a project
@@ -459,13 +456,13 @@ export function crateInputs(crate: PathDependency): Input[] {
 }
 
 /**
- * The warning for a crate without a project whose files Nx does not see
- * (`DES-DIAGNOSTICS`), naming the crate and the dependency.
+ * The warning for a crate without a project whose files Nx does not see, naming the crate
+ * and the dependency.
  *
  * @param crate The crate with a project that reaches it.
  * @param manifest The crate's manifest, relative to the repository root.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function unseenPathDependencyWarning(
   crate: string,
   manifest: string,
@@ -524,7 +521,7 @@ function reachedWithoutProject(
 
 // The path crates outside `workspace` that its members reach, each once, in
 // the order the walk meets them, by package name and the real path of its
-// folder (`DES-INPUTS`, "Crates outside the workspace"): through the path
+// folder: through the path
 // dependencies of every kind of each member, the members without a project
 // included, and the redirected crates that any member may use (`uses`), and
 // behind those through normal and build path dependencies, through any

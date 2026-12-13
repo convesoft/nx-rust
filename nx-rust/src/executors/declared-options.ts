@@ -11,15 +11,14 @@ let declared: ReadonlyMap<string, ReadonlySet<string>> | undefined;
  * The options that the schema of each of the plugin's executors declares, by
  * the executor's full name, such as `@convesoft/nx-rust:cargo`: the keys of
  * the `properties` of the schema file that `executors.json` names for it,
- * which is the file Nx checks a task's options against
- * (`DES-UNKNOWN-OPTIONS`). The executors and the check of the target tables
+ * which is the file Nx checks a task's options against. The executors and the check of the target tables
  * in Cargo metadata both take their options from here, so they cannot
  * disagree.
  *
  * @throws {Error} When `executors.json` or a schema cannot be read, or a
  *   schema declares no properties.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
+// @mara implements REQ-UNKNOWN-OPTIONS
 export function declaredExecutorOptions(): ReadonlyMap<string, ReadonlySet<string>> {
   declared ??= readDeclaredOptions();
   return declared;

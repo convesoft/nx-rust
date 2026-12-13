@@ -1,6 +1,6 @@
 /**
  * What is wrong with the structure of one `targets.<name>` table of a
- * metadata table, which `DES-PLUGIN-OPTIONS` and `DES-METADATA-TABLES` shape
+ * metadata table, which the plugin reads
  * like an Nx target: each field that an Nx 24 target has is checked against
  * the type that Nx's project schema (`nx/schemas/project-schema.json`) gives
  * it, before the table is merged. A field that an Nx target does not have is
@@ -13,7 +13,7 @@
  *   table, such as `rust/Cargo.toml: "options" in [workspace.metadata.nx.targets.test]`.
  * @returns One message per field of the wrong shape.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-METADATA-OVERRIDES
 export function targetFieldProblems(
   target: Record<string, unknown>,
   where: (field: string) => string,

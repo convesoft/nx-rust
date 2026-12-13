@@ -20,7 +20,7 @@ import {
   workspaceTestSteps,
 } from "./harness";
 
-// VER-UNKNOWN-OPTIONS: real Nx runs in the crate-shapes fixture, whose tasks
+// Real Nx runs in the crate-shapes fixture, whose tasks
 // run cargo through the logging wrapper of the harness, on their own and in a
 // batch (`--batch`). That an ignored option splits no group of several crates
 // is checked where groups are formed, in group-run.spec.ts, since the batch
@@ -55,8 +55,7 @@ const rust = (args: string[]) => ({ cwd: "rust", args });
 
 /**
  * `-p` and the package ID specification with which cargo commands other
- * than `cargo fmt` select `crate` of crate-shapes' workspace in the copy
- * (`DES-INVOCATION`).
+ * than `cargo fmt` select `crate` of crate-shapes' workspace in the copy.
  */
 const select = (workspace: FixtureWorkspace, crate: string): string[] => [
   "-p",
@@ -117,6 +116,7 @@ function hostTriple(): string {
   return host;
 }
 
+// @mara verifies REQ-UNKNOWN-OPTIONS
 describe("an option that the executor does not know", () => {
   it(
     "is left out of every Rust task's command, with a line per option that says where it came from",

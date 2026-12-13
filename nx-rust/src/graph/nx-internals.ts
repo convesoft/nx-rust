@@ -11,7 +11,7 @@ import {
 export interface NxGraphInternals {
   /**
    * Nx's rule for laying one configuration of a target over another, as it
-   * lays a `project.json` over a plugin's target (`EVD-NX-24-OPTION-SEMANTICS`).
+   * lays a `project.json` over a plugin's target.
    * With `deferSpreadsWithoutBase` false, a `"..."` without a base value
    * stands for nothing.
    */
@@ -35,8 +35,7 @@ export interface NxGraphInternals {
   /**
    * The files that Nx chooses for an entry before {@link findMatchingConfigFiles}:
    * those of Nx's workspace context that the entry's `createNodes` pattern
-   * matches, where Nx globs a narrow `include` natively first
-   * (`EVD-NX-24-ENTRY-CONTEXT`). Nx's own `globPluginFiles`, called through
+   * matches, where Nx globs a narrow `include` natively first. Nx's own `globPluginFiles`, called through
    * `retrieveProjectConfigurationPaths` of
    * `nx/src/project-graph/utils/retrieve-workspace-files` with the entry
    * alone, relative to the repository root. That module is loaded on the

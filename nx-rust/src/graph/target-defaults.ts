@@ -67,7 +67,7 @@ interface Pending {
 /**
  * Checks what the `targetDefaults` of `nx.json`, and the layers that Nx
  * merges after the plugin's, did to the inferred targets of one plugin
- * entry's projects (`DES-TARGET-DEFAULT-GUARD`).
+ * entry's projects.
  *
  * What changed is read from the targets that Nx merged, as
  * `createDependencies` receives them, and from nothing else: caching that
@@ -117,7 +117,7 @@ interface Pending {
  * @param internals Nx's internal parts, loaded only when they are needed.
  * @throws {Error} When they are needed and the installed Nx lacks them.
  */
-// @mara implements DES-TARGET-DEFAULT-GUARD
+// @mara implements REQ-TARGET-DEFAULT-GUARD
 export async function findTargetDefaultChanges(
   graph: CargoGraph,
   context: TargetDefaultsContext,
@@ -127,7 +127,7 @@ export async function findTargetDefaultChanges(
   const none: TargetDefaultChanges = { findings: [], unattributed: [] };
   const nxJson = context.nxJsonConfiguration ?? {};
   // Without entries the check still runs: another layer can take away what
-  // the plugin declares (DES-TARGET-DEFAULT-GUARD, "Other layers").
+  // the plugin declares.
   const targetDefaults: Record<string, unknown> = isRecord(nxJson.targetDefaults)
     ? nxJson.targetDefaults
     : {};
@@ -161,8 +161,7 @@ export async function findTargetDefaultChanges(
       }
       const inferred = declared(project, inferredTarget);
       // What the lists mean, against what the plugin declares: a quick
-      // test, which the rebuilds below then decide (DES-TARGET-DEFAULT-GUARD,
-      // "Other layers").
+      // test, which the rebuilds below then decide.
       const narrows = listFields.some(
         (field) =>
           !isEmptyWeakening(

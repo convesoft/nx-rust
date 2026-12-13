@@ -11,7 +11,7 @@ export type ListField = (typeof listFields)[number];
  * than the plugin declared, by a lost entry, an added negated pattern or a
  * named input defined anew, where neither a `targetDefaults` entry nor the
  * `project.json` or `package.json` in the project's folder did it, as
- * another plugin can (`DES-TARGET-DEFAULT-GUARD`, "Other layers").
+ * another plugin can.
  */
 export interface OtherLayerLoss {
   target: string;
@@ -158,8 +158,7 @@ function leavesOut(field: "inputs" | "outputs", entry: unknown): boolean {
 }
 
 /**
- * What one list of the merged target means less than the expected one
- * (`DES-TARGET-DEFAULT-GUARD`, "Other layers"): the entries of the expected
+ * What one list of the merged target means less than the expected one: the entries of the expected
  * list that the merged one lacks, and the negated patterns of the merged
  * list that the expected one lacks, `inputs` compared after Nx's expansion
  * with each side's named inputs. An added entry that is no negated pattern
@@ -282,7 +281,7 @@ export function describeWeakening(
 /**
  * The project references in the `dependsOn` and `inputs` of a target that
  * the plugin declares, with the names that Nx's merge gives them where that
- * is certain (`EVD-NX-24-PLUGIN-NODES`). Nx replaces each reference with
+ * is certain. Nx replaces each reference with
  * the project that had its name when the plugin's projects were merged,
  * and writes the final name of that project in its place once every layer
  * is merged. A name that the plugin gave one of the projects of this entry

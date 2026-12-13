@@ -70,8 +70,7 @@ export interface SeedOptions {
 /**
  * The registries that the server serves beside the main one, each under a
  * path of its own, with its own index, publish endpoint, token and log of
- * uploads, which the Cargo homes name as they are named here (`VER-RELEASE`,
- * group 9).
+ * uploads, which the Cargo homes name as they are named here.
  */
 export const namedRegistries = ["alpha", "beta"] as const;
 
@@ -83,7 +82,7 @@ export type NamedRegistryName = (typeof namedRegistries)[number];
  * {@link namedRegistries}, or `spare`, which no Cargo home and no variable
  * of {@link SparseRegistry.env} names, for a case that configures a name of
  * its own for an index, as two names for one index make cargo refuse an
- * upload (`EVD-CARGO-PUBLISH-REGISTRIES`).
+ * upload.
  */
 export type ServedRegistryName = NamedRegistryName | "spare";
 
@@ -105,7 +104,7 @@ export interface NamedRegistry {
  * - `no-default`: sets no `registry.default`;
  * - `alpha-replaced`: sets no `registry.default` either, and replaces
  *   `alpha` with `beta` through a `[source]` table that holds `alpha`'s
- *   index, `alpha-src`, as in `EVD-CARGO-PUBLISH-REGISTRIES`.
+ *   index, `alpha-src`.
  */
 export type CargoHomeKind = "default" | "no-default" | "alpha-replaced";
 
@@ -150,8 +149,7 @@ export interface RegistryEnvOptions {
  * Give cargo and Nx {@link SparseRegistry.env}. The Cargo home's
  * `config.toml` names the registry {@link SparseRegistry.registryName},
  * replaces crates.io with it (`[source.crates-io] replace-with`) and makes it
- * `registry.default`, so that `cargo publish` needs no `--registry`, as in
- * `EVD-CARGO-PUBLISH`; its `credentials.toml` holds {@link token}, the only
+ * `registry.default`, so that `cargo publish` needs no `--registry`; its `credentials.toml` holds {@link token}, the only
  * token that the registry takes. The registry is also cargo's HTTP proxy
  * (`http.proxy`), which refuses every host but its own:
  * `cargo publish --registry crates-io` does not follow source replacement
@@ -171,8 +169,7 @@ export interface RegistryEnvOptions {
  * The same server serves the registries of {@link namedRegistries},
  * `alpha` and `beta`, each under a path of its own with its own index,
  * publish endpoint, token and log of uploads, which records the registry,
- * the token and the registry that the upload gives each dependency
- * (`VER-RELEASE`, group 9). Every Cargo home names them, and
+ * the token and the registry that the upload gives each dependency. Every Cargo home names them, and
  * {@link env} pins their indexes and tokens as it pins the main registry's;
  * {@link seed}, {@link index} and {@link uploads} take the registry's name.
  * The variants of {@link env} choose a Cargo home without `registry.default`
@@ -343,8 +340,7 @@ export class SparseRegistry {
    * that would override the Cargo home's registries, token, proxy or network
    * settings, and `no_proxy`, with which cargo would bypass the proxy. Then
    * they pin, with environment variables, which take precedence over every
-   * configuration file, also over one in a folder above the working folder
-   * (`EVD-CARGO-PUBLISH`):
+   * configuration file, also over one in a folder above the working folder:
    *
    * - the proxy (`CARGO_HTTP_PROXY`), through which every HTTP and HTTPS
    *   request goes, and `net.offline` off;

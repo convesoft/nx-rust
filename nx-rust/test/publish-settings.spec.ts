@@ -7,8 +7,7 @@ import {
 
 // Checks which variables count as Cargo's settings when the publish executor
 // compares the environment of a crate's task with that of a dependency's
-// task (`DES-RELEASE`, "A dependency's environment"), as group 9 of
-// VER-RELEASE relies on.
+// task.
 
 describe("the Cargo settings that the publish executor compares", () => {
   it("counts Cargo's and rustup's variables, HOME and PATH, but not credentials", () => {

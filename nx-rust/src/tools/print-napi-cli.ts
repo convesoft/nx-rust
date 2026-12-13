@@ -10,10 +10,9 @@ import { installedNapiCli } from "./napi-cli";
  *
  * The runtime input of `napi-build` runs it in the repository root with the
  * crate's folder, relative to the repository root, as its argument, so that
- * the target's key holds the CLI's version (`REQ-ARTIFACT-CACHE`,
- * `DES-NAPI`).
+ * the target's key holds the CLI's version (`REQ-ARTIFACT-CACHE`).
  */
-// @mara implements DES-NAPI
+// @mara implements REQ-ARTIFACT-TARGETS
 function printNapiCli(): void {
   const cli = installedNapiCli(resolve(process.cwd(), process.argv[2] ?? "."));
   process.stdout.write(

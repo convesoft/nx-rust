@@ -76,7 +76,7 @@ supported, but CI covers Linux only for the moment. Every machine that runs
 | 0.3       | Done   | nextest, affected tests and the coverage baseline.                                                      |
 | 0.4       | Done   | napi and wasm artifacts.                                                                                |
 | 0.5       | Done   | Releasing with Nx release.                                                                              |
-| 1.0       | Open   | The open assumptions are checked and closed.                                                            |
+| 1.0       | Open   | Validate the plugin in real repositories.                                                               |
 
 ## Documentation
 
@@ -110,8 +110,9 @@ pnpm install
 pnpm nx run-many -t build lint test
 pnpm nx e2e nx-rust-e2e          # publishes to a local registry and installs from it
 pnpm nx format:check --all
-pnpm mara schema validate && pnpm mara project validate
-zban check
+pnpm mara --no-daemon schema validate && pnpm mara --no-daemon project validate
+pnpm mara --no-daemon query view enforcement-map --limit 100
+pnpm zban check
 ```
 
 Outside CI, the Nx daemon that the first `nx` command in a checkout starts

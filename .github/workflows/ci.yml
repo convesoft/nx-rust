@@ -213,7 +213,7 @@ jobs:
           key: jest-timings-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}-${{ github.run_id }}
 
   # The suite runs against the latest stable Cargo and against 1.91.0, the
-  # oldest Cargo the plugin supports (REQ-COMPATIBILITY, VER-SETUP), in two
+  # oldest Cargo the plugin supports (REQ-COMPATIBILITY), in two
   # jobs that run at the same time. They are two jobs rather than a matrix so
   # that `e2e` can check the result of each one: GitHub does not document how
   # it combines the legs of a matrix into one result, and a leg cancelled
@@ -245,6 +245,7 @@ jobs:
   # cancelled or was skipped, so that it reports a failure instead of being
   # skipped itself, which the branch protection of `main` would count as a
   # pass. Each result has to be exactly `success`.
+  # @mara enforces ADR-COMPATIBILITY
   e2e:
     name: End-to-end tests
     needs: [e2e-stable, e2e-msrv]

@@ -18,7 +18,7 @@ import { defaultWasmTarget, producesWasmPackage, wasmPackageFolder, wasmTriple }
 
 /**
  * The plugin's cargo executor, which runs every inferred target but `build`
- * and `doc`, `run` and `lockfile`. It has a batch implementation (`DES-BATCH`).
+ * and `doc`, `run` and `lockfile`. It has a batch implementation.
  */
 export const cargoExecutor = "@convesoft/nx-rust:cargo";
 
@@ -26,8 +26,7 @@ export const cargoExecutor = "@convesoft/nx-rust:cargo";
  * The executor of `build` and `doc`, the targets whose files Nx stores: the
  * cargo executor under a name of its own, with the same implementation,
  * batch implementation and schema, so that Nx batches and stores these
- * tasks apart from the tasks that wait for them (`DES-BATCH`, "Two batch
- * executors"; `ADR-TEST-AFTER-BUILD`).
+ * tasks apart from the tasks that wait for them (`ADR-TEST-AFTER-BUILD`).
  */
 export const cargoOutputsExecutor = "@convesoft/nx-rust:cargo-outputs";
 
@@ -45,42 +44,39 @@ export const outputsTargets: ReadonlySet<InferredTargetName> = new Set([
 /**
  * The executor of the lockfile task, of `hakari-check` and of the coverage
  * baseline target, which has no batch implementation, so that none of these
- * tasks ever joins a batch (`DES-LOCKFILE-HASHING`, `DES-UNIFICATION`,
- * "Drift", `DES-BASELINE`).
+ * tasks ever joins a batch.
  */
 export const lockfileExecutor = "@convesoft/nx-rust:lockfile";
 
 /**
  * The executor of `run`, which has no batch implementation: `cargo run`
- * takes one package only (`DES-TARGET-COMMANDS`).
+ * takes one package only.
  */
 export const runExecutor = "@convesoft/nx-rust:run";
 
 /**
  * The executor of `nx-release-publish`, with a batch implementation of its
  * own that publishes the crates of each Cargo workspace and registry with
- * one `cargo publish` (`DES-RELEASE`, `ADR-BATCHED-PUBLISH`).
+ * one `cargo publish` (`ADR-BATCHED-PUBLISH`).
  */
 export const releasePublishExecutor = "@convesoft/nx-rust:release-publish";
 
 /**
  * The commits that the oldest collection of a baseline may lie behind `HEAD`
  * before the coverage baseline target collects everything in place of
- * `collect --diff`, where the option `fullCollectThreshold` sets none
- * (`DES-BASELINE`).
+ * `collect --diff`, where the option `fullCollectThreshold` sets none.
  */
 export const defaultFullCollectThreshold = 100;
 
 /**
  * The name of the publish target, which Nx release runs under this name
- * only, so that `targetNames` cannot rename it (`DES-RELEASE`, "Publish
- * target"; `DES-PLUGIN-OPTIONS`, "Target names").
+ * only, so that `targetNames` cannot rename it.
  */
 export const releasePublishTarget = "nx-release-publish";
 
 /**
- * The inferred targets by their default names, in the order of the table in
- * `DES-TARGETS`: first those of a crate, then those of the workspace project.
+ * The inferred targets by their default names. List first those of a crate, then those of
+ * the workspace project.
  * They are also the keys that `targetNames` accepts (`readTargetNames` in
  * `options.ts`), apart from {@link releasePublishTarget}, which keeps its
  * name.
@@ -111,7 +107,7 @@ export type InferredTargetName = (typeof inferredTargetNames)[number];
 
 /**
  * The inferred targets that compile, which take the feature and profile
- * options (`DES-PLUGIN-OPTIONS`) and get the configuration for all features
+ * options and get the configuration for all features
  * ({@link allFeaturesConfiguration}).
  */
 export const compilingTargets: readonly InferredTargetName[] = [
@@ -130,7 +126,7 @@ export const compilingTargets: readonly InferredTargetName[] = [
 /**
  * The configuration that every compiling target of every crate and
  * workspace gets, the feature set of all features, beside the default
- * features of its options (`DES-FEATURE-SETS`): `nx run-many -t test -c
+ * features of its options: `nx run-many -t test -c
  * all-features`. A target table can lay its own configuration of that name
  * over it.
  */
@@ -143,17 +139,16 @@ export const targetCargoMetadataKey = "cargo";
  * What each inferred target carries in its Nx metadata, under
  * {@link targetCargoMetadataKey}. The executor reads it to know which
  * command a task runs, because `targetNames` can give the target another
- * name. Nx keeps a target's metadata out of task hashes
- * (`EVD-NX-OPTION-VALIDATION`), but the name of the task's target and
+ * name. Nx keeps a target's metadata out of task hashes, but the name of the task's target and
  * `nx.json`, where `targetNames` is set, are part of each hash, so a change
  * of what a target runs always changes the key.
  */
 export interface TargetCargoMetadata {
-  /** The target's default name in `DES-TARGETS`. */
+  /** The target's default name. */
   target: InferredTargetName;
   /**
    * The `locked` option of the plugin entry that created the project, which
-   * `NX_RUST_LOCKED` replaces for one run (`DES-INVOCATION`). It is no input
+   * `NX_RUST_LOCKED` replaces for one run. It is no input
    * of a task's key; `nx.json`, where it is set, is part of every key anyway.
    */
   locked: boolean;
@@ -170,13 +165,13 @@ export interface TargetCargoMetadata {
    * the graph's environment pick, whose folders the outputs name where a run
    * names no triple; absent where they pick none. The executor fails a
    * cached task whose environment and configuration pick other triples when
-   * it starts (`DES-OUTPUTS`).
+   * it starts.
    */
   triples?: string[];
   /**
    * On `build` and `doc`, what picks a triple whose folder the plugin cannot
    * name, and why. The executor fails a cached task of the target whose run
-   * names no triple (`DES-OUTPUTS`).
+   * names no triple.
    */
   tripleProblem?: string;
   /**
@@ -185,15 +180,14 @@ export interface TargetCargoMetadata {
    * `pickText` in `target-triples.ts` writes them; absent where it picked
    * none. The executor tells by it
    * whether a cached task's triples differ because the configuration
-   * changed after graph creation or because of the task's environment
-   * (`DES-OUTPUTS`).
+   * changed after graph creation or because of the task's environment.
    */
   configuredPick?: string;
   /**
    * On `build` and `doc`, the workspace's artifact directory whose folders
    * the outputs name, relative to the repository's real path; absent where
    * it lies outside the repository. The executor fails a cached task for
-   * which cargo reports another directory when it starts (`DES-OUTPUTS`).
+   * which cargo reports another directory when it starts.
    */
   artifactDirectory?: string;
   /**
@@ -202,19 +196,18 @@ export interface TargetCargoMetadata {
    * and `CARGO_HOME`, with their values; absent where none is set. The
    * executor tells by them whether a cached task's artifact directory
    * differs because Cargo's configuration changed after graph creation or
-   * because of the task's environment (`DES-OUTPUTS`).
+   * because of the task's environment.
    */
   directoryVariables?: Record<string, string>;
   /**
-   * On the lockfile task: the workspace's members, whose digests it writes
-   * (`DES-LOCKFILE-HASHING`).
+   * On the lockfile task: the workspace's members, whose digests it writes.
    */
   members?: PackageVersion[];
   /**
    * On a cached target that depends on the lockfile task: the crate's own
    * member, whose digest its key holds, or nothing for a workspace project
    * without a crate. The executor computes the digests again after cargo's
-   * call, the crate's own first (`DES-LOCKFILE-HASHING`, "Post-check").
+   * call, the crate's own first.
    */
   digests?: PackageVersion[];
   /**
@@ -229,13 +222,13 @@ export interface TargetCargoMetadata {
   /**
    * On a crate's `build`: what the executor names the dependency files of
    * the crate's library and binaries from, which it compares with the
-   * task's inputs after cargo's call (`DES-BUILD-INPUT-CHECK`).
+   * task's inputs after cargo's call.
    */
   records?: BuildRecordSource;
   /**
    * On a crate's `test`: `true` where `cargo test` replaces the executables
    * that the crate's `build` declares ({@link testReplacesExecutables}), so
-   * that the target depends on that `build` (`DES-TARGETS`).
+   * that the target depends on that `build`.
    */
   waitsForBuild?: boolean;
   /**
@@ -244,7 +237,7 @@ export interface TargetCargoMetadata {
    * commands replace the executables that it declares ({@link testBuilds}),
    * the crate's own among them where it has such executables. The executor
    * fails a task whose run holds one of those `build` tasks without an order
-   * between the two (`DES-TARGETS`, "Guard").
+   * between the two.
    */
   waitsForBuilds?: string[];
   /**
@@ -252,14 +245,14 @@ export interface TargetCargoMetadata {
    * put into the folders of its artifact directory, with whether they are
    * executables and whether `build` declares them (`namedArtifacts` in
    * `artifact-names.ts`). The executor compares them with those of other
-   * projects when a cached task starts (`DES-OUTPUTS`, "Files of one name").
+   * projects when a cached task starts.
    */
   artifactFiles?: NamedArtifact[];
   /**
    * On `napi-build`: the addon's file in the crate's folder, which the
    * outputs name, and the host triple whose name it holds; absent where
    * graph creation could not name it. The executor fails a cached task
-   * whose installed napi CLI names the addon otherwise (`DES-NAPI`).
+   * whose installed napi CLI names the addon otherwise.
    */
   napiAddon?: string;
   /** On `napi-build`: the host triple that {@link TargetCargoMetadata.napiAddon} comes from. */
@@ -268,14 +261,13 @@ export interface TargetCargoMetadata {
    * On `napi-build`: the `dtsHeaderFile` of the crate's napi settings,
    * relative to the repository root, where the target's inputs hold it, or
    * absolute outside the repository, where the executor fails the cached
-   * task before cargo (`DES-NAPI`).
+   * task before cargo.
    */
   napiHeaderFile?: string;
   /**
    * On `napi-build` and `wasm-build`: why the crate's library has the file
    * name of another crate's file, so that cargo builds one file for both;
-   * the executor fails the task before cargo runs (`DES-NAPI`, "Library
-   * names"; `DES-WASM`).
+   * the executor fails the task before cargo runs.
    */
   sharedLibrary?: string;
   /**
@@ -285,13 +277,13 @@ export interface TargetCargoMetadata {
    * the workspace's root `Cargo.toml`, both of which every key of the
    * crate's `test` holds, and the nextest runner gives the target inputs of
    * its own, the variables that start with `NEXTEST_` and the workspace's
-   * `.config/nextest.toml` (`DES-INPUTS`).
+   * `.config/nextest.toml`.
    */
   testRunner?: "nextest";
   /**
    * On a crate's `test`: `true` where the workspace uses the selection of
    * affected tests (`affectedTests`), so that the executor decides the test
-   * mode as the target's mode input does (`DES-TEST-MODE`); absent
+   * mode as the target's mode input does; absent
    * otherwise. Like `testRunner`, it is no input of a key: the setting lies
    * in a file that every key of the crate's `test` holds, and it gives the
    * target the mode input.
@@ -299,32 +291,28 @@ export interface TargetCargoMetadata {
   affectedTests?: true;
   /**
    * On a crate's `test` where the workspace uses the selection of affected
-   * tests: the filesets of the crate's `fileInputs` patterns
-   * (`DES-PLUGIN-OPTIONS`), which coverage never narrows (`DES-TEST-RUN`,
-   * step 2); absent where it declares none.
+   * tests: the filesets of the crate's `fileInputs` patterns, which coverage never
+   * narrows; absent where it declares none.
    */
   declaredFiles?: string[];
 }
 
 /**
  * Whether `cargo test` for the crate replaces the executables in the
- * artifact directory that its `build` declares as outputs (`DES-OUTPUTS`),
+ * artifact directory that its `build` declares as outputs,
  * read from the crate's report: the crate has a target of kind `bin`, and a
  * target of kind `test`, whatever its `test` flag, or of kind `bench` whose
  * `test` flag is on. Cargo builds the crate's binaries for such a target,
  * with what dev-dependencies turn on and with the `test` profile, and
- * replaces the uplifted files even when their units are fresh
- * (`EVD-CARGO-ARTIFACT-WRITERS`). A test target with `test = false` counts
+ * replaces the uplifted files even when their units are fresh. A test target with `test = false` counts
  * because the `test` option, which can come from the command line where the
- * graph never sees it, makes cargo build and run it with `--test`
- * (`DES-TEST-RUN`, "One test target"; `EVD-CARGO-TEST-TARGET-SELECTOR`).
+ * graph never sees it, makes cargo build and run it with `--test`.
  * The `required-features` of either target do not count: whether cargo
  * builds them depends on the features of the run, and a crate counted
  * without need only orders two tasks. A flag that the report lacks counts as on. Examples, unit tests,
  * doctests and `cdylib` and `staticlib` files never make cargo replace them.
  */
-// @mara implements DES-TARGETS
-// @mara implements DES-OUTPUTS
+// @mara implements ADR-TEST-AFTER-BUILD
 export function testReplacesExecutables(pkg: CargoPackage): boolean {
   return (
     pkg.targets.some((target) => target.kind.includes("bin")) &&
@@ -336,9 +324,7 @@ export function testReplacesExecutables(pkg: CargoPackage): boolean {
 }
 
 /**
- * The inferred targets that the plugin caches, as `DES-TARGETS` and
- * `DES-OUTPUTS` give them, with the inputs of `DES-INPUTS` and the outputs
- * of `DES-OUTPUTS` (`configureCaching` in `caching.ts`). `build` and `doc`
+ * The targets that `configureCaching` in `caching.ts` caches by default. `build` and `doc`
  * are left uncached for a project where the plugin cannot name or store
  * their artifacts, and `build` and `test` for a crate whose artifacts share
  * a file name with another crate's in its artifact directory
@@ -346,8 +332,7 @@ export function testReplacesExecutables(pkg: CargoPackage): boolean {
  * `metadata.cargo.uncached`. Graph
  * creation fails for a `targetDefaults` entry in `nx.json` that turns caching
  * on for a target that the plugin leaves uncached in a project
- * (`DES-TARGET-DEFAULT-GUARD`, which compares with the `cache` that
- * {@link inferTargets} sets), and the executor fails a task of such a target
+ * (which compares with the `cache` that {@link inferTargets} sets), and the executor fails a task of such a target
  * that its configuration caches after all, so that Nx stores no result for it.
  */
 export const cachedTargets: ReadonlySet<InferredTargetName> = new Set<InferredTargetName>([
@@ -383,16 +368,13 @@ export interface TargetSubject {
  * when it has a binary target, `bench` when it has a bench target, and
  * `nx-release-publish` unless its manifest sets `publish = false`, which the
  * report gives as an empty `publish` list, or it is the hack crate that the
- * workspace's cargo-hakari configuration names (`DES-RELEASE`, "Publish
- * target", "Hack crate"), `napi-build` where it produces a Node addon and
+ * workspace's cargo-hakari configuration names, `napi-build` where it produces a Node addon and
  * `wasm-build` where it produces a wasm package, with the wasm target of
- * `wasm-bindgen`'s own default in its options (`DES-ARTIFACT-STEPS`,
- * `DES-WASM`). The
+ * `wasm-bindgen`'s own default in its options. The
  * workspace project gets `doc`, `lockfile`, `audit` and `update`, `deny`
  * where a cargo-deny configuration file is in the workspace root, and
- * `hakari-check` where the workspace uses the `hakari` strategy
- * (`DES-UNIFICATION`, "Drift"), and `coverage-baseline` where it uses the
- * selection of affected tests (`affectedTests`, `DES-BASELINE`); a root
+ * `hakari-check` where the workspace uses the `hakari` strategy, and `coverage-baseline` where it uses the
+ * selection of affected tests (`affectedTests`); a root
  * manifest's crate gets both sets. Whether a tool is installed decides
  * nothing.
  *
@@ -403,7 +385,7 @@ export interface TargetSubject {
  * (`REQ-NO-RUST-TASK-DEPS`), come from `configureCaching` in `caching.ts`.
  * Where `cargo test` replaces the executables of the crate's `build`
  * ({@link testReplacesExecutables}), `test` also depends on that `build`,
- * cached or not, so that the two never run at the same time (`DES-TARGETS`).
+ * cached or not, so that the two never run at the same time.
  *
  * @param context What the caching of the graph's projects shares.
  * @param caching What the project's settings change in its caching.
@@ -412,10 +394,8 @@ export interface TargetSubject {
  * @param targetNames The names that the plugin options give the inferred
  *   targets, under which `test` names the `build` it depends on.
  */
-// @mara implements DES-TARGETS
-// @mara implements DES-TARGET-COMMANDS
-// @mara implements DES-WORKSPACE-TARGETS
-// @mara implements DES-BASELINE
+// @mara implements REQ-INFERRED-TARGETS
+// @mara implements ADR-NO-RUST-BUILD-DEPS
 export function inferTargets(
   subject: TargetSubject,
   context: CacheContext,
@@ -594,15 +574,14 @@ export function inferTargets(
 
 /**
  * The roots, relative to the repository root and sorted, of the crates whose
- * `build` a crate's `test` waits for (`DES-TARGETS`, `ADR-WORKSPACE-TEST-EXECUTABLES`):
+ * `build` a crate's `test` waits for (`ADR-WORKSPACE-TEST-EXECUTABLES`):
  * every member of its workspace that has a project and for which `cargo
  * test` replaces the executables that its `build` declares
  * ({@link testReplacesExecutables}), the crate itself among them where it is
  * one. Under `workspace-build`, every step of a `test` group selects the
  * whole workspace, and such a command replaces those executables of every
  * such member, of no other crate, and no `cdylib` or `staticlib` file, on
- * Cargo 1.91.0 and 1.100.0 (`EVD-CARGO-ARTIFACT-WRITERS`, "Commands that
- * select the whole workspace"); the rule counts a crate whatever the
+ * Cargo 1.91.0 and 1.100.0; the rule counts a crate whatever the
  * `required-features` of its targets, so that the set is a superset of the
  * crates whose files cargo replaces. Under `hakari` and `cargo`, whose
  * commands select their crates with `-p`, a `cargo test` replaces the
@@ -610,7 +589,7 @@ export function inferTargets(
  * its own tasks, each of which waits for its own crate's `build`: the crate
  * itself, where it is one.
  */
-// @mara implements DES-TARGETS
+// @mara implements ADR-WORKSPACE-TEST-EXECUTABLES
 export function testBuilds(
   subject: TargetSubject,
   repositoryRoot: string,
@@ -638,7 +617,6 @@ export function testBuilds(
  *   name, naming every such project, its targets and the name.
  */
 // @mara implements REQ-TARGET-NAMES
-// @mara implements DES-PLUGIN-OPTIONS
 export function nameTargets<P extends { name: string; manifest: string }>(
   projects: readonly { project: P; targets: Map<InferredTargetName, TargetConfiguration> }[],
   targetNames: TargetNames,

@@ -13,9 +13,9 @@ const outcomes = new Map<string, string | undefined>();
  * One warning for each runtime input of the task's target that runs one of
  * the plugin's Node scripts and fails when the executor runs its command
  * again, in the repository root with the task's environment, as Nx runs it
- * when it hashes the task (`DES-INPUTS`, "Failing runtime inputs"). Nx shows
+ * when it hashes the task. Nx shows
  * nothing of a runtime input, neither its status nor its standard error, and
- * keys the task on what it prints (`EVD-RUNTIME-INPUT-SCRIPTS`), so where
+ * keys the task on what it prints, so where
  * the script fails, the command prints a value that never repeats and Nx
  * never restores the task. The executor cannot see what Nx hashed, so the
  * warning says what this run of the command gave, the command and what the
@@ -24,7 +24,7 @@ const outcomes = new Map<string, string | undefined>();
  *
  * The commands are recognised by the line they print when they fail
  * ({@link failedInputLine}). The environment leaves out the command id of
- * the plugin's hook, so that the mode command of `DES-TEST-MODE` adds
+ * the plugin's hook, so that the mode command adds
  * nothing to the command's record. A failure that is gone by the time the
  * task runs gives no warning.
  *
@@ -32,7 +32,7 @@ const outcomes = new Map<string, string | undefined>();
  * @param root The repository root.
  * @param env The task's environment.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export function failedInputWarnings(
   task: string,
   inputs: readonly unknown[] | undefined,

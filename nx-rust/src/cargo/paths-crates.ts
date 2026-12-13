@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 
 /**
  * The folders that hold the crates which cargo finds below the folder of a
- * `paths` entry, walked as cargo walks it (`EVD-CARGO-REDIRECTIONS`), by
+ * `paths` entry, walked as cargo walks it, by
  * their real paths, in the order of the walk: the folder first, each folder
  * before what lies in it, and the entries of a folder sorted by name.
  *
@@ -19,15 +19,15 @@ import { basename, dirname, join } from "node:path";
  *
  * It also takes a folder whose manifest is a virtual one or one that cargo
  * cannot parse, and every crate of a name that two crates share, where cargo
- * takes one: each such folder only adds a crate that cargo may use
- * (`DES-METADATA-REPORT`). The path dependencies that cargo also takes from
+ * takes one: each such folder only adds a crate that cargo may use. The path dependencies
+ * that cargo also takes from
  * each crate it finds are not walked here (`pathsCandidates` in
  * `discovery.ts`).
  *
  * @param folder The folder of the entry, an absolute path.
  * @returns No folder where `folder` does not exist.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-DEPENDENCY-EDGES
 export function cratesBelowPathsFolder(folder: string): string[] {
   let start: string;
   try {

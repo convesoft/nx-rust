@@ -16,7 +16,7 @@ import { filesNxSees } from "./visibility";
 /** A Cargo workspace, which may be a standalone crate: a workspace of one. */
 /**
  * A workspace as far as the comparison of artifact directories needs it:
- * its root folder and its report (`DES-OUTPUTS`).
+ * its root folder and its report.
  */
 export interface ReportedWorkspace {
   /** The folder of the root manifest, relative to the repository root: `.` for the root itself. */
@@ -188,7 +188,8 @@ export interface CargoDiscovery {
  * @throws {Error} When cargo cannot be started or a report fails, naming the
  *   manifest, or when a manifest or configuration file is no valid TOML.
  */
-// @mara implements DES-DISCOVERY
+// @mara implements REQ-MULTI-WORKSPACE
+// @mara implements REQ-SKIP-CRATES
 export async function discoverWorkspaces(
   manifests: readonly string[],
   workspaceRoot: string,
@@ -259,7 +260,7 @@ export async function discoverWorkspaces(
  * unclaimed manifest is read until every manifest is claimed. Nothing else
  * of the workspaces is read. For the workspaces that other entries of the
  * plugin receive, whose artifact directories graph creation compares with
- * its own (`DES-OUTPUTS`, "Files of one name").
+ * its own.
  *
  * @throws {Error} As {@link discoverWorkspaces} does for a report.
  */
@@ -309,7 +310,7 @@ async function* claimWorkspaces(
  * The top-level keys of a Cargo configuration file whose settings can
  * change what cargo builds or checks: the compiler, its flags and the
  * linker, the profiles, the environment, the sources and the unstable
- * features (`DES-DIAGNOSTICS`). `[resolver]`, `[registry]` and
+ * features. `[resolver]`, `[registry]` and
  * `[registries]` change only what `Cargo.lock` records, which the keys
  * follow through the lockfile task's digests.
  */
@@ -336,7 +337,7 @@ const buildTables = [
  * ({@link filesNxSees}). A result cached before a change to such a file can
  * be restored after it, and where the file redirects dependencies, the Nx
  * daemon keeps the graph's edges until it creates the graph again for
- * another reason (`EVD-CARGO-REDIRECTIONS`, `RISK-HOST-ENVIRONMENT`).
+ * another reason (`RISK-HOST-ENVIRONMENT`).
  *
  * Each warning joins the {@link CargoWorkspace.configurationWarnings} of
  * the workspaces it names, and stays out of their projects' keys, so that a
@@ -344,7 +345,7 @@ const buildTables = [
  * printed at the start of every task, so it is kept to a few lines, and
  * points to the caching guide for more.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 async function unhashedConfigurationWarnings(
   workspaces: CargoWorkspace[],
   workspaceRoot: string,
@@ -454,7 +455,7 @@ export function describeWorkspaces(folders: string[]): string {
  * real path of the entry's folder, each folder walked once. Without a
  * `paths` entry, nothing is walked.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-DEPENDENCY-EDGES
 function pathsFolderCrates(workspaces: CargoWorkspace[]): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const workspace of workspaces) {
@@ -473,8 +474,7 @@ function pathsFolderCrates(workspaces: CargoWorkspace[]): Map<string, string[]> 
  * that cargo finds below its folder (`found`) and, as cargo takes them as
  * well, the path dependencies of each, of every kind, dev-dependencies and
  * those for other platforms included, to any depth, inside or outside the
- * folder, through crates with a project or without
- * (`EVD-CARGO-REDIRECTIONS`). A crate that no report describes counts,
+ * folder, through crates with a project or without. A crate that no report describes counts,
  * but what it depends on is not known.
  *
  * This is not the walk that says what cargo builds with a crate, which
@@ -482,7 +482,6 @@ function pathsFolderCrates(workspaces: CargoWorkspace[]): Map<string, string[]> 
  * `reached-projects.ts`): cargo takes these crates as candidates whether or
  * not it compiles the crate that names them.
  */
-// @mara implements DES-METADATA-REPORT
 function pathsCandidates(
   found: readonly string[],
   known: ReadonlyMap<string, CargoPackage>,
@@ -543,7 +542,7 @@ function pathsCandidates(
  * member gets no report ({@link isDirectorySourcePackage}); like any crate
  * without a project, its folder is an input of the crates that use it.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-CROSS-WORKSPACE-DEPS
 async function readPathDependencies(
   workspaces: CargoWorkspace[],
   workspaceRoot: string,
@@ -693,7 +692,6 @@ async function readPathDependencies(
  * the source that the directory replaces, not a crate of the repository,
  * whatever configuration names the folder and wherever it lies.
  */
-// @mara implements DES-DISCOVERY
 function isDirectorySourcePackage(manifest: string): boolean {
   return existsSync(join(dirname(manifest), ".cargo-checksum.json"));
 }
@@ -706,9 +704,8 @@ function isDirectorySourcePackage(manifest: string): boolean {
  * workspace's tasks run cargo, and replaces the first: cargo takes its
  * configuration files, a relative `CARGO_TARGET_DIR` and rustup its
  * toolchain from the folder it starts in, so only that report names the
- * artifact and build directories that the tasks use (`DES-DISCOVERY`).
+ * artifact and build directories that the tasks use.
  */
-// @mara implements DES-DISCOVERY
 async function readWorkspace(
   manifest: string,
   workspaceRoot: string,
@@ -750,8 +747,8 @@ async function requestWorkspace(
 /**
  * Whether cargo refused the report of a crate for a reason that it checks
  * only for the crate it reports, never for a path dependency or patch that
- * it builds for another workspace, so that such a crate builds as before
- * (`EVD-CARGO-UNREPORTED-CRATES`). Cargo 1.91 and later state each reason
+ * it builds for another workspace, so that such a crate builds as before. Cargo 1.91 and
+ * later state each reason
  * with one message:
  *
  * - "current package believes it's in a workspace when it's not": the crate

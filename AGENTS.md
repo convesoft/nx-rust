@@ -16,11 +16,9 @@ add to the guide.
 
 nx-rust (`@convesoft/nx-rust`) is an Nx plugin that makes Cargo workspaces
 first-class Nx projects while Cargo stays the build tool. It is written first
-for Nx monorepos that mix JS/TS and Rust. The design is specified in Mara.
-Milestones 0.1 to 0.5 are implemented on `main`, and 1.0 release candidates are
-published on npm under the `next` dist-tag (`ADR-PUBLISHING-AT-1-0`); what is
-left of v1 is real-repository validation in 1.0. v1 was delivered in 0.x
-milestones, each of them an epic in zban, none published on its own.
+for Nx monorepos that mix JS/TS and Rust. Mara records the product contracts.
+Milestones 0.1 to 0.5 landed on `main`. Release candidates for 1.0 ship on npm
+under `next` (`ADR-PUBLISHING-AT-1-0`). Real-repository validation remains.
 
 The principles every change has to respect:
 
@@ -35,31 +33,26 @@ The principles every change has to respect:
 
 ## Where things live
 
-| Path                     | Owns                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `nx-rust/`               | The plugin package, published as `@convesoft/nx-rust`                                                                                |
-| `nx-rust/src/`           | The implementation                                                                                                                   |
-| `nx-rust/docs/*.mara.md` | Goals, needs, terms, scenarios, requirements, design, decisions, risks, evidence and verification as Mara items, plus the user guide |
-| `nx-rust-e2e/`           | End-to-end tests, which install the built plugin from a local registry                                                               |
-| `tools/scripts/`         | The local registry scripts the end-to-end tests use                                                                                  |
-| `.mara/`                 | Mara schema, rules and policies. Do not change these as a side effect of other work.                                                 |
-| `.zban/`                 | This repository's backlog, in zban's issue format                                                                                    |
+| Path                     | Owns                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `nx-rust/`               | The plugin package, published as `@convesoft/nx-rust`                                |
+| `nx-rust/src/`           | The implementation                                                                   |
+| `nx-rust/docs/*.mara.md` | User guide, goals, requirements, decisions and risks                                 |
+| `nx-rust-e2e/`           | End-to-end tests, which install the built plugin from a local registry               |
+| `tools/scripts/`         | The local registry scripts the end-to-end tests use                                  |
+| `.mara/`                 | Mara schema, rules and policies. Do not change these as a side effect of other work. |
+| `.zban/`                 | This repository's backlog, in zban's issue format                                    |
 
 ## Knowledge versus backlog
 
-- Durable knowledge lives only in Mara: what nx-rust must do and why, how it is
-  designed, and how that is checked.
-- Issues in `.zban/` say what to do next and cite Mara IDs such as `DES-INPUTS` or
-  `VER-CACHE-KEYS`. Never copy requirement or design text into an issue. An issue
-  body holds only task-specific steps, notes and the result summary.
-- If work reveals a new or changed product decision, update the Mara items first
-  (in the same change), then cite them. Do not leave decisions only in an issue,
-  a commit message or a PR.
-- A spike ends in knowledge, not only in a closed issue: record what was found as
-  an evidence item (`EVD-`) and update the risks, designs and decisions it
-  concerns.
-- Read a cited item with the Mara MCP `get` tool or `pnpm mara get <ID>`, and
-  follow `relation list` (`pnpm mara relation list <ID>`) for its context.
+- Keep durable intent in Mara. Record work, task-specific notes and actual
+  check results in zban. Cite IDs such as `REQ-INPUT-FILES` instead of copying
+  the contract into an issue.
+- Update Mara before changing a product decision. After a spike, revise the
+  affected requirements, decisions or risks and record the run in the issue.
+- Read cited items with Mara MCP `get` or `pnpm mara get <ID>`. Follow
+  `pnpm mara relation list <ID>` for context. For historical IDs removed in
+  the four-type migration, consult git history and ground on the current files.
 
 ## Working on an issue
 
@@ -87,55 +80,66 @@ manifests outside generators and release, cross-compiling Node addons, wasm
 tests, tests on triples other than the host, npm publishing, migration from
 `@monodon/rust`, formatting Rust through `nx format` and distributed execution.
 Do not add such capabilities, even when similar plugins have them.
-If something seems necessary, propose a draft need and decision in Mara and ask
+If something seems necessary, propose a draft requirement and decision in Mara and ask
 the user before implementing it.
 
 ## Mara
 
-- Use the Mara MCP tools (when pointed at `@convesoft/mara` 0.4) or `pnpm mara`
-  (run `pnpm mara prime` for the workflow guide) with the repository root as the
-  project root. Inspect `pnpm mara schema get <name>` before choosing a type or
-  relation.
-- After changing knowledge, run `pnpm mara schema validate` and
-  `pnpm mara project validate` and require 0 errors. The engineering invariants
-  in `.mara/rules/knowledge.dl` require every accepted requirement to have an
-  accepted basis and an accepted verification, every accepted design to have an
-  accepted basis, and an accepted item to point only at accepted items through
-  `Satisfies`, `Verifies`, `Mitigates`, `Threatens`, `Accepts` and similar
-  relations.
-- `Accepted` means agreed, not implemented or tested. Cite actual test runs as
-  evidence of completion.
-- `Draft` items are areas that are named but not designed. Each ends with its
-  open questions. Settling one means rewriting the item, removing its `Open:`
-  paragraph and accepting it together with whatever the policies then require,
-  after the user has agreed to the answers.
-- Never make up a MID, change one, or copy an anchor (`<a id="…"></a>`) to
-  another item. Create items with `pnpm mara item create`, or write the item by
-  hand separated by `---` and run `pnpm mara project fix`.
-- Link implementing code with comment markers on their own comment line, for
-  example `// @mara implements DES-DISCOVERY`. `.mara/config.toml` scans
-  TypeScript sources for these markers under `[code.languages.typescript]`.
-  Confirm the link with `pnpm mara relation list <ID>` or
-  `pnpm mara query execute implemented --id <ID>`.
+Start at the repository root. Check `pnpm mara query list` for the views.
+Pass one repository-relative file or directory to `file-grounding`. If it
+returns nothing, try the parent directory and then `pnpm mara search <term>`.
+Use `grounding` for a requirement or decision. For a goal use `get` and
+`relation list`. Read the items behind the returned IDs before editing.
+
+```sh
+pnpm mara --no-daemon query view file-grounding --input path=nx-rust/src/graph/inputs.ts
+pnpm mara --no-daemon query view grounding --id REQ-INPUT-FILES
+pnpm mara --no-daemon query view enforcement-map --limit 100
+pnpm mara --no-daemon query execute enforcement-links --id REQ-INPUT-FILES
+```
+
+Inspect `pnpm mara schema get <name>` before choosing a type or relation.
+Create items with `pnpm mara item create`, or separate handwritten items with
+`---` and run `pnpm mara project fix`. Never invent, change or reuse a MID.
+
+- A goal (`GOAL`) names a durable outcome or priority.
+- A requirement (`REQ`) states an observable contract. Give it an accepted
+  basis, such as a `Contributes to` link to a goal.
+- A decision (`ADR`) records a choice, its limits and why an alternative lost.
+  Use `Justifies` to connect it to requirements. Omit `Enforcement` for a
+  pure scope or tradeoff decision.
+- A risk (`RISK`) names an active failure mode. Link it with `Threatens` to
+  an accepted goal, requirement or decision. Use `Kind: operational` for
+  ordinary risks.
+
+Keep open questions in drafts. Accept an item once agreed and its required
+checks are linked. Accepted items need accepted targets for strict relations.
+Retire a superseded item and redirect its incoming strict links.
+
+Place each marker on its own comment line above the relevant declaration.
+Use `// @mara implements REQ-INPUT-FILES` at a production boundary,
+`// @mara verifies REQ-INPUT-FILES` on a test, and
+`# @mara enforces ADR-COMPATIBILITY` on a CI gate. Configure each marked
+file family in `.mara/config.toml`.
+
+Every accepted requirement and every decision with `Enforcement: behavioral`
+needs a test or a structural check. Use `Enforcement: structural` when a
+type, visibility boundary, lint or CI gate must enforce the rule. Only
+`@mara enforces` satisfies that constraint. Implementation links give
+context only. For an intentional gap, an accepted `Kind: verification-gap`
+risk must threaten the item and a separate accepted decision must link to
+the risk with `Accepts`. Review exceptions in `enforcement-map`.
 
 ## Documentation layout
 
-Each topic page in `nx-rust/docs/` serves users and engineering at once. It
-opens with user-facing guidance (examples and tables) and then has
-`## Requirements`, `## Design` and, where useful, `## Scenario` sections holding
-the Mara items. The guidance explains and the items are normative; keep them
-consistent and avoid restating item text at length. Goals, needs and terms
-belong in `product.mara.md`; decisions, risks, evidence and sources in
-`decisions.mara.md`; and checks in `verification.mara.md`. Add a page only for a
-new user-visible topic, and list it in `nx-rust/docs/index.mara.md` and in the
-root `README.md`. Remove a page's "not implemented yet" note once the feature
-works.
+Open each topic with user guidance, examples and tables. Keep observable
+contracts under `## Requirements`. Put goals in `product.mara.md` and
+decisions and risks in `decisions.mara.md`. Keep `verification.mara.md`
+as a guide to running and locating checks. Tests own the assertions.
 
-`nx-rust/README.md` is what npm shows. Keep it short, and link to the docs with
-absolute URLs. The root `README.md` is the repository's front page.
-
-Markdown is formatted with oxfmt, which Nx runs: `pnpm nx format:write` formats
-the files you changed. Validate with Mara again afterwards.
+List new user topics in `nx-rust/docs/index.mara.md` and the root `README.md`.
+Keep the npm page in `nx-rust/README.md` short and use absolute links.
+Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
 ## TypeScript and Nx
 
@@ -150,14 +154,14 @@ the files you changed. Validate with Mara again afterwards.
   not write code that assumes Linux.
 - Before reporting work as done, run `pnpm nx run-many -t build lint test` and
   `pnpm nx format:check --all`. Run `pnpm nx e2e nx-rust-e2e` when behaviour of
-  the built plugin changed. Run `pnpm mara schema validate`,
-  `pnpm mara project validate` and `zban check` when knowledge or issues
+  the built plugin changed. Run `pnpm mara --no-daemon schema validate`,
+  `pnpm mara --no-daemon project validate` and `pnpm zban check` when knowledge or issues
   changed. Report which checks ran.
 - Run Nx as `pnpm nx <command>`; `pnpm exec` is not needed. Formatting goes
   through Nx as well: `nx format:check` and `nx format:write` run oxfmt, and
   without `--all` they cover only the files you changed. Do not add package
   scripts that call oxfmt directly.
-- Write tests for behaviour named by the cited `VER-` items. Prefer a real
+- Link tests to the requirements and decisions they check. Prefer a real
   `cargo`, the real Nx hasher and fixture workspaces over mocks for those
   checks (`verification.mara.md`).
 
@@ -182,8 +186,8 @@ the files you changed. Validate with Mara again afterwards.
   rm -r "$rh"
   ```
 
-  `--skip-nx-cache` is needed because the cache keys of the `test` and `e2e`
-  targets name no toolchain.
+  Use `--skip-nx-cache` to force a fresh run on the chosen toolchain. The
+  `rustToolchains` input in `nx.json` also records Cargo versions.
 
 - If you give an Nx command in a checkout its own `NX_CACHE_DIRECTORY`, set
   `NX_DAEMON=false` with it, or use the same value for every Nx command in that

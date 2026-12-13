@@ -26,12 +26,12 @@ import { failOnAffectedTestsOption } from "./graph/target-tables";
  * merged the projects of all plugins and entries, which only the projects
  * and files that Nx passes here can show, when a `fileInputs` pattern names
  * files in the folder of a project of another plugin or entry that its
- * filesets do not cover (`DES-INPUTS`), and when what Nx merged over a
+ * filesets do not cover, and when what Nx merged over a
  * crate's `test` target turns on `affectedTests` where the workspace does
  * not use selection, and when it gives an inferred target a `pluginVersion`
- * that the plugin did not set (`DES-PLUGIN-OPTIONS`). It then reports the
+ * that the plugin did not set. It then reports the
  * `targetDefaults` entries of `nx.json` that change the inferred targets,
- * which only the merged projects show (`DES-TARGET-DEFAULT-GUARD`), and keeps
+ * which only the merged projects show, and keeps
  * their warnings for {@link createMetadata}.
  *
  * Nx calls it as a method of its copy of the plugin for the entry, which is
@@ -39,6 +39,8 @@ import { failOnAffectedTestsOption } from "./graph/target-tables";
  * does not, the plugin cannot tell the entry and fails
  * ({@link entryRegistration}).
  */
+// @mara implements REQ-DEPENDENCY-EDGES
+// @mara implements REQ-TARGET-DEFAULT-GUARD
 function createDependencies(
   this: unknown,
   options: unknown,
@@ -70,15 +72,14 @@ function createDependencies(
  * those warnings in its metadata, under `cargo.targetWarnings`, each with
  * its target, so that the executor prints each at the start of a task of
  * its target, where the Nx daemon keeps graph creation's output from the
- * terminal (`DES-DIAGNOSTICS`, "Warnings where they are seen"). Nx merges
+ * terminal. Nx merges
  * the metadata into the project's own and keeps it out of task keys.
  *
  * Nx calls it after `createDependencies`, in the same process, as a method
  * of its copy of the plugin for the entry, which is `this`, with the entry's
  * options, as {@link createDependencies}.
  */
-// @mara implements DES-DIAGNOSTICS
-// @mara implements DES-TARGET-DEFAULT-GUARD
+// @mara implements REQ-DIAGNOSTICS
 function createMetadata(
   this: unknown,
   _graph: ProjectGraph,
@@ -108,7 +109,7 @@ function createMetadata(
  * `createNodes` is a getter: Nx copies the module's properties once for each
  * entry in `nx.json`, so that each entry gets a registration of its own
  * ({@link Registration}). Nx passes the hooks nothing else that tells the
- * entries apart (EVD-NX-24-PLUGIN-ENTRIES). Nx reads it when it loads the plugin for an entry,
+ * entries apart. Nx reads it when it loads the plugin for an entry,
  * and an unsupported Nx stops the plugin there, which fails graph creation
  * also where Nx calls none of its hooks ({@link checkNxOnLoad}).
  *
@@ -117,6 +118,7 @@ function createMetadata(
  * afterwards `postTasksExecution` removes what the command's lockfile tasks
  * kept under that id ({@link postTasksExecution}).
  */
+// @mara implements REQ-INFERRED-PROJECTS
 const plugin = {
   get createNodes(): CreateNodes {
     checkNxOnLoad();

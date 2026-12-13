@@ -14,8 +14,7 @@ import { FixtureWorkspace, withoutColours } from "./workspace";
 
 /**
  * A copy of the fixture `publish-crates`, committed to a git repository of
- * its own, with an empty harness registry (`VER-RELEASE`, groups 6, 7
- * and 9). Every cargo and Nx command of a test runs with {@link env}: the
+ * its own, with an empty harness registry. Every cargo and Nx command of a test runs with {@link env}: the
  * registry's Cargo home and variables, which the fixture's `registry` keys
  * need for every cargo command, graph creation included, and git's identity.
  */
@@ -117,7 +116,7 @@ export function registryCalls(copy: PublishCopy): CargoCall[] {
     .filter((call) => call.args[0] === "publish" || call.args[0] === "info");
 }
 
-/** Whether a logged `cargo publish` is the probe of the target registry (`DES-RELEASE`, "Target registry"). */
+/** Whether a logged `cargo publish` is the probe of the target registry. */
 export function isProbe(call: CargoCall): boolean {
   return call.args[0] === "publish" && call.args.includes("--no-verify");
 }

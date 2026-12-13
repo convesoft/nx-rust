@@ -30,7 +30,7 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// The napi parts of VER-ARTIFACTS, VER-TARGETS and VER-CONFIGURATION, with a
+// Node addon builds with a
 // real cargo, the real @napi-rs/cli of this repository's devDependencies and
 // real Nx. In napi-addons, the rust/ workspace has the addons addon-a and
 // addon-b, cdylib crates with a build script that calls napi_build::setup()
@@ -144,7 +144,7 @@ describe("a copy of napi-addons", () => {
           // state the copy still had would count as compiled already.
           backdateSources(rust);
           // As the plugin runs it: in a stage, with the copy's target folder
-          // as the build directory (DES-BATCH, "Staged builds").
+          // as the build directory.
           const stage = join(rust, "target", ".nx-rust-stage", "guard");
           const build = buildFreshness(rust, workspace.root, [
             "build",
@@ -207,7 +207,7 @@ describe("napi-build in a stage", () => {
         expect(Object.keys(before).length).toBeGreaterThan(0);
         const second = await nx(workspace, ["run", "addon-a:napi-build", "--skip-nx-cache"]);
         expectSuccess(second);
-        // One configuration, one folder, as before stages (DES-NAPI).
+        // One configuration, one folder, as before stages.
         expect(folders()).toHaveLength(1);
         // addon-b, which the whole workspace's compile builds but addon-a's
         // closure does not hold, is not compiled again.
@@ -220,6 +220,8 @@ describe("napi-build in a stage", () => {
   );
 });
 
+// @mara verifies REQ-ARTIFACT-TARGETS
+// @mara verifies REQ-ARTIFACT-CACHE
 describe("napi-build", () => {
   it(
     "exists on the addon crates only, unless artifacts says otherwise, with the addon's files as outputs and no inputs, and can be renamed",
@@ -584,6 +586,7 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-NAPI-SHARED-BUILD-DIR
   it(
     "leaves plain cargo to compile again only the napi crates and what depends on them",
     async () => {
@@ -614,6 +617,7 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies ADR-NAPI-RS-3
   it(
     "fails before cargo without a supported @napi-rs/cli, for napi-derive 2 and for another triple",
     async () => {
@@ -847,7 +851,7 @@ describe("napi-build under the hakari strategy", () => {
         );
 
         // A build and a napi-build of one crate share a batch: the compile
-        // writes nothing that the build stores (DES-BATCH, "Staged builds").
+        // writes nothing that the build stores.
         const same = await nx(
           workspace,
           ["run-many", "-t", "build", "napi-build", "-p", "addon-a", "--skip-nx-cache"],

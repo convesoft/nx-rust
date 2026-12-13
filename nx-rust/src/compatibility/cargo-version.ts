@@ -47,15 +47,14 @@ export class UnsupportedCargoError extends Error {
  * Fails when `report`, a `cargo metadata` report that cargo produced in
  * `cwd`, comes from a Cargo older than 1.91.
  *
- * The report of a stable Cargo has `build_directory` from 1.91 on
- * (`EVD-CARGO-DIRECTORIES`), so a report with it costs no further cargo
+ * The report of a stable Cargo has `build_directory` from 1.91 on, so a report with it
+ * costs no further cargo
  * call. Only a report without it makes a second call, to name the version
  * that the error reports.
  *
  * @throws {UnsupportedCargoError} When the report has no `build_directory`.
  */
 // @mara implements REQ-COMPATIBILITY
-// @mara implements DES-DIAGNOSTICS
 export async function checkCargoReport(
   report: { build_directory?: unknown },
   cwd: string,

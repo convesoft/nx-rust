@@ -43,7 +43,7 @@ export const elementKey = "\u0000[]";
 
 /**
  * Puts each edit's value in place of the string at its path and changes no
- * other character of `text` (`DES-RELEASE`, "Requirements"): comments,
+ * other character of `text`: comments,
  * layout, the order of keys, the quotes around each string, line endings
  * and a missing final newline stay as they are. A string between `"` or
  * `"""` gets its value escaped where needed; one between `'` or `'''` takes
@@ -58,7 +58,7 @@ export const elementKey = "\u0000[]";
  *   scanner read alike, when a path holds no single string, or when a value
  *   cannot be written between the string's quotes.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function replaceStrings(text: string, edits: readonly StringEdit[]): string {
   if (edits.length === 0) {
     return text;

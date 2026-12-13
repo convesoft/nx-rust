@@ -348,7 +348,7 @@ export class FixtureWorkspace {
    * The command gets `TERM=xterm-256color`, as from a terminal emulator,
    * unless `env` sets `TERM`: with `TERM` unset or `dumb`, Nx 24.0.6's
    * terminal UI shows every task done and stays open, whatever
-   * `--tui-auto-exit` says (`EVD-NX-24-BATCHES`, "Tasks left out").
+   * `--tui-auto-exit` says.
    * `script` gives the terminal no size, with which Nx 24.0.6 does not start
    * its terminal UI where `--tui` or the `dynamic` style asks for it and runs
    * another output style: with `--tui` it warns that the terminal UI is "not

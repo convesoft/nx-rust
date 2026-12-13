@@ -46,7 +46,7 @@ export interface Requirement {
 
 /**
  * Every version requirement on `crate` that names it by the real path of
- * its folder (`DES-RELEASE`, "Requirements"): in the dependency tables of
+ * its folder: in the dependency tables of
  * every kind of every member of the repository's workspaces and their
  * `[target.*]` forms, in each root manifest's `[workspace.dependencies]` and
  * `[patch.<source>]` tables, and in the `[patch.<source>]` tables of the
@@ -54,7 +54,7 @@ export interface Requirement {
  * the repository or not. Cargo ignores `[patch]` in a member's manifest, and
  * so do the version actions.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function requirementsOn(
   tree: Tree,
   repository: ReleaseRepository,
@@ -136,22 +136,21 @@ export function requirementsOn(
 
 /**
  * The reasons why `crate` cannot get `newVersion` that no rewritten
- * requirement removes (`DES-RELEASE`, "Requirements"), each as a line for
+ * requirement removes, each as a line for
  * the message:
  *
  * - a `[replace]` entry that replaces a package with the crate's folder:
  *   cargo takes a replacement only with the version that it replaces, and
  *   fails after the bump, while an entry with the new version would be left
- *   unused (`EVD-CARGO-PATCH-AFTER-BUMP`);
+ *   unused;
  * - a registry or git requirement that a `[patch]` entry naming the crate
  *   by path redirects to it, which the old version satisfies and the new one
  *   does not: cargo would then take the package from the registry instead,
- *   without an error (`EVD-CARGO-PATCH-AFTER-BUMP`);
+ *   without an error;
  * - a profile's package table whose specification names the crate with a
  *   version that the new one does not match: cargo would only warn, and the
  *   profile's settings would stop applying to the crate.
  */
-// @mara implements DES-RELEASE
 export function blockers(
   tree: Tree,
   repository: ReleaseRepository,
@@ -285,7 +284,7 @@ export function readDocument(tree: Tree, repository: ReleaseRepository, file: st
  * relative to the real path of the repository root, with `/`. Nx stages the
  * paths that its tree changed, and git keeps a link apart from the file it
  * leads to, so a write through the path of a link would change the file
- * without putting it into the commit (`DES-RELEASE`, "Writes"). A file that
+ * without putting it into the commit. A file that
  * lies outside the repository, which the run does not write, keeps its path.
  *
  * @param file Relative to the repository root.
@@ -404,7 +403,7 @@ export function memberEntries(
  * Where a file that the run would write lies, links followed, where that is
  * outside the repository: the real path of the file, or of the deepest
  * folder of it that exists, compared with the real path of the repository
- * root (`DES-RELEASE`, "Writes"). `undefined` inside.
+ * root. `undefined` inside.
  *
  * @param file Relative to the repository root.
  */
@@ -421,7 +420,7 @@ export function outsideDestination(root: string, file: string): string | undefin
  * crates.io, otherwise the URL of the git repository or of the registry's
  * index without query, fragment, trailing slashes and `.git`, keeping
  * `sparse+` for a sparse index, because a plain URL does not name a sparse
- * registry for cargo (`EVD-CARGO-PATCH-AFTER-BUMP`).
+ * registry for cargo.
  */
 export function sourceKey(source: string): string {
   const kind = /^(registry|sparse|git)\+/.exec(source);

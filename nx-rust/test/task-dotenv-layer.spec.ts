@@ -10,8 +10,7 @@ import {
   taskEnvironments,
 } from "../src/executors/task-env";
 
-// VER-BATCHING: the batch builds a task's dotenv layer (DES-BATCH, "Dotenv
-// files") as Nx 24's own getTaskSpecificEnv builds it, on a copy of the
+// The batch builds a task's dotenv layer as Nx 24's own getTaskSpecificEnv builds it, on a copy of the
 // batch process's environment, which the plugin itself never changes
 // (dotenv does, where a vault lies beside the files: nxr-gcknzm).
 
@@ -226,7 +225,7 @@ it("fails where getEnvFilesForTask of the installed Nx fails or gives no list", 
 });
 
 // A tripwire on the three facts that taskDotenvLayer repeats from Nx's
-// wrapper (DES-BATCH, "Dotenv files"): the root files that Nx unloads, the
+// wrapper: the root files that Nx unloads, the
 // order of the calls, and the load switch. They live in these functions of
 // the installed `nx/src/tasks-runner/task-env.js`, as Nx 24.0.0 to 24.0.6
 // compile them. The comparison above would miss a fourth root file or a new
@@ -266,7 +265,7 @@ it.each(Object.keys(wrapper))("finds Nx's %s as taskDotenvLayer repeats it", (na
   // A top-level function of the compiled module, from its first line to
   // the closing brace at the start of a line.
   const found = new RegExp(`^function ${name}\\([^]*?^}$`, "m").exec(source)?.[0];
-  const advice = `Nx's ${name} in ${file} is not the one that taskDotenvLayer in nx-rust/src/executors/task-env.ts repeats. Re-read getTaskSpecificEnv and the functions it calls, bring taskDotenvLayer (and rootDotenvFiles) in line with them, update DES-BATCH ("Dotenv files") if what the plugin repeats changed, and then record the new source text here.`;
+  const advice = `Nx's ${name} in ${file} is not the one that taskDotenvLayer in nx-rust/src/executors/task-env.ts repeats. Re-read getTaskSpecificEnv and the functions it calls, bring taskDotenvLayer (and rootDotenvFiles) in line with them, and then record the new source text here.`;
   // The advice shows beside the difference where the texts differ.
   expect({ advice, source: found ?? "<no such function>" }).toEqual({
     advice,

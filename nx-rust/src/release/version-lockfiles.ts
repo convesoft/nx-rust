@@ -45,7 +45,7 @@ export interface LockfileRun {
 
 /**
  * Brings the `Cargo.lock` of each Cargo workspace that `run` changed up to
- * date (`DES-RELEASE`, "Lockfile"), for `afterAllProjectsVersioned`.
+ * date, for `afterAllProjectsVersioned`.
  */
 export function updateVersionedLockfiles(
   run: LockfileRun | undefined,
@@ -192,7 +192,7 @@ function lockfileOf(workspace: ReleaseWorkspace): string {
  * files are among `files`, and those that lock the crate as a path package
  * at its old version, as the lockfile of a workspace does whose member
  * depends on the crate by path without a version requirement, whose
- * manifests stay as they are (`EVD-CARGO-LOCKFILE-UPDATE`). A workspace
+ * manifests stay as they are. A workspace
  * without a `Cargo.lock` has none. A lockfile that cannot be read or parsed
  * is among `unreadable`, with the reason, because then nx-rust can tell
  * neither whether it is stale nor bring it up to date; only a lockfile that

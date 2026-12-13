@@ -17,9 +17,7 @@ import {
   writeBaselineContext,
 } from "./harness";
 
-// The parts of VER-TESTING that the plugin decides with a report of
-// cargo-affected in hand (DES-TEST-RUN, steps 1 to 4) and the diagnostics of
-// DES-DIAGNOSTICS for affectedTests: a stand-in replays a report of the schema
+// For affectedTests, a stand-in replays a report of the schema
 // that cargo-affected 0.4.1 writes, so that these runs need cargo-nextest and
 // no coverage. affected-coverage.spec.ts runs the real cargo-affected.
 

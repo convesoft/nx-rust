@@ -92,6 +92,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm nx build @convesoft/nx-rust --skip-nx-cache
 
+      # @mara enforces ADR-BUNDLED-DOCS
       - name: Stamp version and inspect packed tarball
         env:
           VERSION: ${{ inputs.version }}

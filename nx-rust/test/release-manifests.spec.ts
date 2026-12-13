@@ -19,7 +19,7 @@ import { requirementChange } from "../src/release/requirements";
 import { elementKey, replaceStrings, scanStrings, TomlEditError } from "../src/release/toml-edit";
 
 // Checks how the version actions edit a manifest and what they make of a
-// requirement (VER-RELEASE, group 3, "Requirements" in DES-RELEASE), without
+// requirement, without
 // Nx: release-version.spec.ts runs them through `nx release version`.
 
 /** Every `Cargo.toml` of the fixtures, by path relative to the fixtures folder. */
@@ -209,7 +209,6 @@ describe("replacing strings in a manifest", () => {
 });
 
 describe("what becomes of a requirement on a crate whose version changes", () => {
-  // The table of DES-RELEASE, and the cases around it.
   it.each([
     ["0.1.0", "0.1.4", true, { kind: "keep" }],
     ["^0.1", "0.1.4", true, { kind: "keep" }],

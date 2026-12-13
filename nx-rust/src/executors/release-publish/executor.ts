@@ -15,11 +15,9 @@ import {
  * The executor of `nx-release-publish`, `@convesoft/nx-rust:release-publish`,
  * for a task that Nx runs on its own, as with `NX_BATCH_MODE=false`: the task
  * runs the same checks as in a batch and one `cargo publish --locked -p
- * <crate>` for its own crate, with its target registry (`DES-RELEASE`,
- * "Without a batch"), after the dotenv check of the cargo executors
- * (`DES-RELEASE`, "Dotenv files").
+ * <crate>` for its own crate, with its target registry, after the dotenv check of the cargo executors.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export default async function releasePublish(
   options: Record<string, unknown>,
   context: ExecutorContext,
@@ -75,16 +73,14 @@ export default async function releasePublish(
 
 /**
  * The batch implementation of `@convesoft/nx-rust:release-publish`, which
- * receives the runnable `nx-release-publish` tasks of one release group
- * (`EVD-NX-24-PUBLISH-BATCHES`) and publishes the crates of each Cargo
- * workspace and registry with one `cargo publish` (`DES-RELEASE`, "Batch";
- * `ADR-BATCHED-PUBLISH`). Each task gets the environment that it gets when
- * it runs on its own (`DES-BATCH`), checked as there (`DES-RELEASE`,
- * "Dotenv files"), and a result of its own, also where its environment cannot
+ * receives the runnable `nx-release-publish` tasks of one release group and publishes the
+ * crates of each Cargo
+ * workspace and registry with one `cargo publish` (`ADR-BATCHED-PUBLISH`). Each task gets
+ * the environment that it gets when
+ * it runs on its own, checked as there, and a result of its own, also where its environment cannot
  * be rebuilt.
  */
-// @mara implements DES-RELEASE
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export async function* batch(
   taskGraph: TaskGraph,
   inputs: Record<string, Record<string, unknown>>,
@@ -126,16 +122,14 @@ export async function* batch(
     }
     return { id, task, options: inputs[id] ?? {}, env };
   });
-  // Decided once for the batch, from the batch process's own environment
-  // (`DES-INVOCATION`, "Printing the command").
+  // Decided once for the batch, from the batch process's own environment.
   const verbose = batchRunsVerbosely(process.env);
   yield* publishTasks(publishInputs, { context, ...(verbose ? { announce: printCommand } : {}) });
 }
 
 /**
  * The task's environment, or why its dotenv files fail the check that the
- * cargo executors run on a task's environment before cargo runs
- * (`DES-RELEASE`, "Dotenv files"; `DES-BATCH`, "Dotenv files").
+ * cargo executors run on a task's environment before cargo runs.
  */
 function checkedEnvironment(
   task: Task,

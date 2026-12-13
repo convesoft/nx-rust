@@ -5,8 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { clippyConfigurationCommand, configuredClippyFolders } from "../src/graph/clippy-input";
 import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls } from "./harness";
 
-// The row of VER-CACHE-KEYS about CLIPPY_CONF_DIR (DES-INPUTS, "Clippy's
-// configuration folder"), with the real Nx hasher and a real cargo clippy:
+// Cache keys for CLIPPY_CONF_DIR, with the real Nx hasher and a real cargo clippy:
 // the key of lint follows the file that clippy takes in the folder that the
 // variable names, which lies outside the repository (nxr-rpcfg4).
 

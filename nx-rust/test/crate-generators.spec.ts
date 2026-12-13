@@ -14,7 +14,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks the parts of VER-SETUP about the library and binary generators.
+// Tests for the library and binary generators.
 
 const pluginName = "@convesoft/nx-rust";
 
@@ -163,6 +163,7 @@ describe.each([
   );
 });
 
+// @mara verifies REQ-CRATE-GENERATORS
 describe("the crate generators", () => {
   it(
     "leave members as they are where a glob covers the crate",

@@ -52,7 +52,7 @@ export interface WorkspaceRedirections {
   /**
    * Every configuration file that cargo reads for the workspace and that
    * exists, those that `include` adds among them, each once, with the keys
-   * it sets (`DES-DIAGNOSTICS`).
+   * it sets.
    */
   configFiles: ConfigFile[];
   /** One message for each included file that the plugin skipped. */
@@ -85,7 +85,7 @@ export interface WorkspaceRedirections {
  * @throws {Error} When the root manifest or a configuration file that cargo
  *   reads in any version is no valid TOML, naming the file.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-DEPENDENCY-EDGES
 export async function readRedirections(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv = process.env,

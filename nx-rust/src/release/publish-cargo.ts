@@ -16,12 +16,11 @@ export const cratesIo: Registry = { kind: "crates-io" };
 /**
  * The index that a lookup on crates.io names, in place of `--registry`,
  * because `cargo info` without either describes a workspace's own crate of
- * that name on Cargo 1.100, and `--registry crates-io` is never passed
- * (`DES-RELEASE`, "Lookups").
+ * that name on Cargo 1.100, and `--registry crates-io` is never passed.
  */
 export const cratesIoIndexArgument = "sparse+https://index.crates.io/";
 
-/** The index URLs by which `cargo metadata` names crates.io for a dependency (`EVD-CARGO-PUBLISH-REGISTRIES`). */
+/** The index URLs by which `cargo metadata` names crates.io for a dependency. */
 const cratesIoIndexUrls = new Set([
   "https://github.com/rust-lang/crates.io-index",
   "sparse+https://index.crates.io/",
@@ -66,8 +65,7 @@ export interface CapturedCargo {
 
 /**
  * Runs cargo with `args` in `cwd` with `env`, without a terminal, and
- * collects what it prints (`DES-INVOCATION`: the task's environment, passed
- * on unchanged apart from what the invocation sets).
+ * collects what it prints (the task's environment, passed on unchanged apart from what the invocation sets).
  */
 export function runCapturedCargo(
   invocation: CargoInvocation,
@@ -120,7 +118,7 @@ export function runCapturedCargo(
  * What the first line of cargo's output that starts with `Updating` shows
  * about the registry that cargo asked: ``Updating `<name>` index``, a named
  * registry or source; `Updating crates.io index`; another text; or no such
- * line (`EVD-CARGO-PUBLISH-REGISTRIES`, "The first line").
+ * line.
  */
 export type ShownRegistry =
   | { kind: "crates-io" }
@@ -129,7 +127,7 @@ export type ShownRegistry =
   | { kind: "none" };
 
 /** What the first `Updating` line of `stderr`, where cargo writes its status lines, shows. */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function shownRegistry(stderr: string): ShownRegistry {
   const line = stderr
     .split("\n")
@@ -168,14 +166,12 @@ export function showsRegistry(shown: ShownRegistry, registry: Registry): boolean
 
 /**
  * The registry that the executor names to cargo for a crate with the
- * `publish` list `list`, after the probe showed `shown` (`DES-RELEASE`,
- * "Target registry"): for a one-entry list its entry, which cargo has
+ * `publish` list `list`, after the probe showed `shown`: for a one-entry list its entry, which cargo has
  * accepted once the line appears; for a list of several entries the entry
  * that the line names literally, `crates-io` for crates.io; without a list
  * the registry that the line shows. `undefined` where none of these holds,
  * so that the crate fails.
  */
-// @mara implements DES-RELEASE
 export function registryFromProbe(
   list: readonly string[] | null,
   shown: ShownRegistry,
@@ -193,7 +189,7 @@ export function registryFromProbe(
   return shown.kind === "named" ? registryNamed(shown.name) : undefined;
 }
 
-/** The outcome of a lookup of a crate's version in a registry (`DES-RELEASE`, "Lookups"). */
+/** The outcome of a lookup of a crate's version in a registry. */
 export type Lookup =
   | { kind: "found" }
   | { kind: "missing" }
@@ -206,7 +202,7 @@ export type Lookup =
  * The arguments of the lookup of `crate@version` in `registry`:
  * `cargo info <crate>@<version> --registry <name> --locked`, or with
  * `--index sparse+https://index.crates.io/` for crates.io, never with
- * `--offline` (`DES-RELEASE`, "Lookups").
+ * `--offline`.
  */
 export function lookupArguments(crate: string, version: string, registry: Registry): string[] {
   return [
@@ -225,9 +221,8 @@ export function lookupArguments(crate: string, version: string, registry: Regist
  * passed and, for a version found in a named registry, the `version:` line
  * says ``from registry `<name>` `` with the same name. Then exit status 0
  * means found, 101 with "could not find `<crate>@<version>`" missing, and
- * anything else a failure with cargo's message (`DES-RELEASE`, "Lookups").
+ * anything else a failure with cargo's message.
  */
-// @mara implements DES-RELEASE
 export function readLookup(
   crate: string,
   version: string,
@@ -281,7 +276,7 @@ export type Probe =
   | { kind: "shown"; shown: ShownRegistry; output: string }
   | { kind: "failed"; output: string };
 
-/** The arguments of the probe for `crate` (`DES-RELEASE`, "Target registry"). */
+/** The arguments of the probe for `crate`. */
 export function probeArguments(crate: string): string[] {
   return ["publish", "--dry-run", "--no-verify", "--locked", "-p", crate];
 }
@@ -293,12 +288,11 @@ export function probeArguments(crate: string): string[] {
  * naming a new folder of the plugin's own in the system's folder for
  * temporary files, which it removes afterwards: cargo writes the packaged
  * crate into its build directory and overwrites what lies there, files that
- * the repository tracks included (`DES-RELEASE`, "Target registry";
- * `EVD-CARGO-PUBLISH-REGISTRIES`). The first `Updating` line shows the
+ * the repository tracks included. The first `Updating` line shows the
  * registry, also where cargo goes on to fail; without one, cargo could not
  * choose, and its output says why.
  */
-// @mara implements DES-RELEASE
+// @mara implements ADR-PUBLISH-REPLACED-CRATES-IO
 export async function probeRegistry(
   crate: string,
   cwd: string,
@@ -327,8 +321,7 @@ export async function probeRegistry(
  * The arguments of one publish call: `cargo publish --locked` with
  * `--dry-run` for a dry run, `--registry <name>` for a named registry and
  * none for crates.io, never `--registry crates-io`, no token and no
- * `--allow-dirty`, and a `-p` with the real package name of each crate
- * (`DES-RELEASE`, "Batch", "Target registry", "Tracked files").
+ * `--allow-dirty`, and a `-p` with the real package name of each crate.
  */
 export function publishArguments(
   crates: readonly string[],
@@ -360,8 +353,7 @@ export function uploadedCrates(output: string): Set<string> {
 
 /**
  * The crates whose verification cargo's output shows complete, by
- * {@link crateKey} (`DES-RELEASE`, "Batch": a task passes only where cargo's
- * output shows that its crate passed): a `Verifying <name> v<version>` line
+ * {@link crateKey} (a task passes only where cargo's output shows that its crate passed): a `Verifying <name> v<version>` line
  * followed, before the next `Verifying` line, by a `Finished` line, which
  * cargo prints once the crate's verification build has succeeded; and a
  * crate whose `Uploading <name> v<version>` line cargo reached, which it does
@@ -369,7 +361,6 @@ export function uploadedCrates(output: string): Set<string> {
  * fails, cargo prints its errors and no `Finished` line for that crate, and
  * stops before the crates after it.
  */
-// @mara implements DES-RELEASE
 export function verifiedCrates(output: string): Set<string> {
   const verified = new Set<string>();
   let current: string | undefined;
@@ -408,7 +399,7 @@ export function refusedUncommittedChanges(output: string): boolean {
 /**
  * Whether cargo refused a crate because the registry that it would publish
  * to is not in the crate's `publish` list, as where `registry.default` in a
- * configuration file wins over the list (`EVD-CARGO-PUBLISH-REGISTRIES`).
+ * configuration file wins over the list.
  */
 export function refusedPublishList(output: string): boolean {
   return /is not listed in the `package\.publish` value/.test(output);

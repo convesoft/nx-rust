@@ -24,7 +24,7 @@ export interface StrayPluginVersion extends OptionPlace {
  * The places where, once Nx has merged `targetDefaults`, `project.json` and
  * `package.json` over the plugin's projects, an inferred target that still
  * runs the plugin's executor holds a `pluginVersion` that the plugin did not
- * give it (`DES-PLUGIN-OPTIONS`): among its options a value other than the
+ * give it: among its options a value other than the
  * plugin's, also where the plugin set none because Nx has a node for its
  * package, and any value in one of its configurations.
  *
@@ -78,7 +78,7 @@ function strayPluginVersions(
  * @param loadInternals Loads Nx's internal parts, only when a value is found.
  * @throws {Error} Naming each place, target and project.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-UNKNOWN-METADATA-OPTIONS
 export async function failOnPluginVersionOption(
   graph: CargoGraph,
   context: TargetDefaultsContext,

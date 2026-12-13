@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-// cargo-affected's database for the tests of the test mode (DES-TEST-MODE),
+// cargo-affected's database for the tests of the test mode,
 // written with Node's SQLite and the schema of cargo-affected 0.4.1
 // (src/db.rs), so that no test needs cargo-affected.
 

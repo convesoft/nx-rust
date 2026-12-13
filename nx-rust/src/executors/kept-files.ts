@@ -75,7 +75,7 @@ interface StoringBuild {
 /**
  * The files that a `test` or `bench` group of a batch keeps while its
  * commands run, so that they are as the command's builds left them
- * afterwards (`DES-BATCH`, "Files that a test batch puts back").
+ * afterwards.
  *
  * The candidates are the final files that the group's cargo commands can
  * link again: for each crate that the group can build for its tests, every
@@ -103,7 +103,7 @@ interface StoringBuild {
  * @returns The candidates that a build stores, with the group's
  *   directories, or the problem with which the group's tasks fail.
  */
-// @mara implements DES-BATCH
+// @mara implements ADR-TEST-AFTER-BUILD
 export function filesToKeep(
   members: readonly GroupMember[],
   ids: readonly string[],
@@ -174,7 +174,7 @@ export function filesToKeep(
     }
   }
   // Any other triple whose folder the plugin cannot name, such as a target
-  // specification file, gives no candidate (`DES-OUTPUTS`).
+  // specification file, gives no candidate.
   const triples = picked.kind === "none" ? [""] : picked.kind === "triples" ? picked.triples : [];
   const profile = profileFolder(options.profile ?? (target === "bench" ? "bench" : undefined));
   const root = physicalPath(context.root);
@@ -214,7 +214,6 @@ export function filesToKeep(
  * @returns What is kept, or the problem with the first file that could not
  *   be looked at or kept, in which case nothing is kept any more.
  */
-// @mara implements DES-BATCH
 export function keepFiles(
   files: readonly KeptCandidate[],
   directories: CargoDirectories | undefined,
@@ -282,7 +281,6 @@ export function keepFiles(
  *   kept copy changed while the commands ran, and a warning where the stage
  *   could not be removed.
  */
-// @mara implements DES-BATCH
 export function putBack(keeping: Keeping): { problems: string[]; warning?: string } {
   const { stage } = keeping;
   if (stage === undefined) {

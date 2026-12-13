@@ -41,7 +41,7 @@ interface ReceivingEntry {
 /**
  * Fails where two or more entries of the plugin in `nx.json` receive
  * manifests of one Cargo workspace, its root manifest or a member's: each
- * workspace belongs to one entry (`DES-PLUGIN-OPTIONS`, "Several entries").
+ * workspace belongs to one entry.
  *
  * Each entry learns of the others from the `plugins` of `nx.json`, which
  * the context of its `createNodes` holds, also under plugin isolation. It
@@ -49,7 +49,7 @@ interface ReceivingEntry {
  * choosing an entry's files: `globPluginFiles`, which globs a narrow
  * `include` natively and keeps the files that the `createNodes` pattern
  * matches, then `findMatchingConfigFiles` with the entry's `include` and
- * `exclude` (`EVD-NX-24-ENTRY-CONTEXT`). It compares them with the root
+ * `exclude`. It compares them with the root
  * manifests and members of the workspaces that it discovered. An entry that
  * receives a manifest of a workspace discovers that workspace, so every
  * entry that takes part fails, with the same paragraph for the workspace,
@@ -68,7 +68,7 @@ interface ReceivingEntry {
  * @throws {Error} Naming each workspace and the entries that receive its
  *   manifests by their place, or what could not be determined.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-MULTI-WORKSPACE
 export async function checkEntries(
   discovery: CargoDiscovery,
   handed: readonly string[],
@@ -149,7 +149,7 @@ export async function checkEntries(
 /**
  * The workspaces that the other entries of the plugin in `nx.json` receive,
  * each with its root folder and report, for the comparison of artifact
- * directories (`DES-OUTPUTS`, "Files of one name"). They are read from the
+ * directories. They are read from the
  * manifests that {@link checkEntries} works out for the other entries, none
  * of which is a manifest of this entry's workspaces, so every entry
  * compares the same workspaces, whatever the order in which Nx runs them.
@@ -160,7 +160,7 @@ export async function checkEntries(
  * one process request each once. A workspace whose report fails is left
  * out: the entry that receives it fails graph creation with that error.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 export async function otherEntriesWorkspaces(
   discovery: CargoDiscovery,
   view: EntryView | undefined,
@@ -206,12 +206,12 @@ export async function otherEntriesWorkspaces(
  * Whether this entry prints a warning that concerns the crates of
  * `manifests`, relative to the repository root, which can belong to the
  * workspaces of several entries of the plugin, as a warning about files of
- * one name does (`DES-DIAGNOSTICS`, "Warnings where they are seen"): it
+ * one name does: it
  * does where it is the first of those entries by its place in `nx.json`, so
  * that each such warning is printed once. As the plugin's only entry, it
  * prints every warning.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function warnsHere(view: EntryView | undefined, manifests: readonly string[]): boolean {
   if (view === undefined) {
     return true;

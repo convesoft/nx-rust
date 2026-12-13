@@ -48,12 +48,12 @@ export class DirectoryReportError extends Error {
 /**
  * The directories that cargo uses for a command started in `workspaceRoot`
  * with `env`, from its `cargo metadata --no-deps` report, as graph creation
- * reads them from its own report (`DES-METADATA-REPORT`). Cargo resolves
+ * reads them from its own report. Cargo resolves
  * every source of them itself: `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`,
  * `CARGO_BUILD_BUILD_DIR`, the configuration files of the folder, of the
  * folders above it and of the Cargo home that `CARGO_HOME` names, the files
  * they include as the cargo version reads them, and the templates of
- * `build.build-dir` (`EVD-CARGO-DIRECTORIES`). With `--no-deps` cargo needs
+ * `build.build-dir`. With `--no-deps` cargo needs
  * no network and leaves `Cargo.lock` alone.
  *
  * @param env The whole environment of the call, also where rustup may
@@ -61,7 +61,7 @@ export class DirectoryReportError extends Error {
  * @throws {DirectoryReportError} When cargo cannot be started, fails or
  *   prints no report.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CARGO-UNCHANGED
 export function reportedDirectories(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv,

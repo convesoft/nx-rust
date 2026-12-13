@@ -61,8 +61,7 @@ export interface CargoProject {
   /** What the plugin options and the metadata tables give the project. */
   settings: ProjectSettings;
   /**
-   * The project's named inputs, which its targets and its dependents hash
-   * (`DES-INPUTS`), and, once {@link withWarningsInputs} has added it, the
+   * The project's named inputs, which its targets and its dependents hash, and, once {@link withWarningsInputs} has added it, the
    * one that holds the digest of its warnings where it has any
    * (`warningsInput` in `warnings.ts`).
    */
@@ -70,7 +69,7 @@ export interface CargoProject {
   /**
    * The warnings found while creating the graph that concern the project,
    * which the executor prints again at the start of each of its tasks, and
-   * which the project's keys hold through a digest (`DES-DIAGNOSTICS`).
+   * which the project's keys hold through a digest.
    */
   warnings: string[];
   /** Its own `fileInputs` patterns, as resolved (`declaredFiles` in `declared-files.ts`). */
@@ -125,7 +124,9 @@ export interface CargoGraph {
  *   project the same name, or a target table breaks a rule of
  *   `applyTargetTables`.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-INFERRED-PROJECTS
+// @mara implements REQ-WORKSPACE-PROJECT
+// @mara implements REQ-MIXED-PROJECTS
 export function inferProjects(
   discovery: CargoDiscovery,
   settings: GraphSettings,
@@ -231,8 +232,7 @@ export function inferProjects(
 /**
  * The projects, each with the named input that holds the digest of its
  * warnings and of the `targetDefaults` causes of the warnings that only
- * `createDependencies` finds, where it has any (`DES-DIAGNOSTICS`,
- * "Warnings where they are seen").
+ * `createDependencies` finds, where it has any.
  *
  * @param repositoryRoot The absolute path of the repository root.
  * @param causes By project root (`targetDefaultCauses` in `target-defaults.ts`).
@@ -254,10 +254,9 @@ export function withWarningsInputs(
 /**
  * The settings that change a project's inputs: the variables and commands
  * that the plugin options and the metadata tables add, the filesets for the
- * patterns of `fileInputs` in both tables (`DES-PLUGIN-OPTIONS`, "Added
- * inputs"), the workspace's test runner, and the feature-unification
+ * patterns of `fileInputs` in both tables, the workspace's test runner, and the feature-unification
  * strategy that its workspace uses, with the files of cargo-hakari under
- * `hakari` (`DES-INPUTS`, "Hack crate").
+ * `hakari`.
  *
  * @param fileInputs The filesets of `declaredFiles` in `declared-files.ts`.
  * @param strategy The workspace's strategy; `workspace-build` where absent.
@@ -295,8 +294,7 @@ function targetTables(settings: ProjectSettings, name: string): TargetConfigurat
 }
 
 /**
- * The module that Nx release loads as a crate's version actions
- * (`DES-RELEASE`, "Registration"), named through the plugin's package, so
+ * The module that Nx release loads as a crate's version actions, named through the plugin's package, so
  * that Nx resolves it from the repository root and every checkout gives the
  * project the same configuration.
  */
@@ -310,9 +308,9 @@ export const versionActionsModule = `${pluginPackageName}/src/release/version-ac
  * another entry of the plugin needs to recognise it ({@link cargoMetadata})
  * and the warnings that concern it, among them, apart from the others, those
  * about its workspace's Cargo configuration that Nx does not hash, which stay
- * out of every key, as project metadata does (`EVD-NX-24-WARNING-CHANNELS`).
+ * out of every key, as project metadata does.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function projectNodes(projects: readonly CargoProject[]): CreateNodesResultArray {
   return projects.map((project) => {
     return [

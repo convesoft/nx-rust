@@ -13,8 +13,8 @@ import {
 } from "../compatibility/nx-bridge";
 import { NxTaskFilesError, toTaskFilesError } from "./nx-task-files";
 
-// Which `test` tasks have a path among their inputs (`DES-TEST-RUN`, step 2;
-// `DES-INPUTS`), from the installed Nx: its `HashPlanInspector` lists the
+// Which `test` tasks have a path among their inputs, from the installed Nx: its
+// `HashPlanInspector` lists the
 // files of a task's key with Nx's own matching, dependency sources reached
 // through `^` included. A path that no longer exists, a deleted file or the
 // old path of a rename, is in no such list; it is placed with Nx's own
@@ -22,7 +22,7 @@ import { NxTaskFilesError, toTaskFilesError } from "./nx-task-files";
 // plugin trusts only where that expansion gives every task exactly the
 // files that the inspector lists.
 
-/** The inputs of one task as far as step 2 and the context check need them. */
+/** Task inputs used to widen the selection and check the baseline context. */
 export interface TaskInputs {
   /** The files of the task's key, relative to the repository root. */
   files: ReadonlySet<string>;
@@ -32,7 +32,7 @@ export interface TaskInputs {
   runtime: readonly string[];
 }
 
-/** What step 2 asks of the tasks' inputs. */
+/** Task inputs grouped for selection widening. */
 export interface InputPlacement {
   /** The inputs of each inspected project's `test`, by project name. */
   inputs: ReadonlyMap<string, TaskInputs>;
@@ -51,7 +51,7 @@ export interface InputPlacement {
  * @throws {NxTaskFilesError} When the installed Nx lacks a part, or a part
  *   gives a result of another shape.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-SELECTION-SAFETY
 export async function inputPlacement(
   root: string,
   projectGraph: ProjectGraph,

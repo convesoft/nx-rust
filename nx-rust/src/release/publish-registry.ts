@@ -40,8 +40,8 @@ export function createRegistryStore(
 }
 
 /**
- * The target registry of `crate` for commands with `task`'s environment
- * (`DES-RELEASE`, "Target registry"): the name in `CARGO_REGISTRY_DEFAULT`,
+ * The target registry of `crate` for commands with `task`'s environment: the name in
+ * `CARGO_REGISTRY_DEFAULT`,
  * without a probe, where it holds one; otherwise what the probe shows, as
  * the crate's `publish` list allows it.
  */
@@ -147,8 +147,7 @@ async function probe(store: RegistryStore, crate: Crate, task: Runner): Promise<
 
 /**
  * Looks `crate`'s version up in `registry`, started in the root of the
- * crate's Cargo workspace with `task`'s environment (`DES-RELEASE`,
- * "Lookups"). A version once found is not asked again.
+ * crate's Cargo workspace with `task`'s environment. A version once found is not asked again.
  */
 export async function lookupVersion(
   store: RegistryStore,

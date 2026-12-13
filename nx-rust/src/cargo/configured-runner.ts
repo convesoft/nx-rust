@@ -22,8 +22,7 @@ export function runnerVariable(triple: string): string {
 
 /**
  * Where a runner for the host is or may be configured for a cargo command
- * started in `workspaceRoot` with `env` (`DES-TEST-RUN`, "A runner the user
- * configured"), the first that the plugin finds, or `undefined`:
+ * started in `workspaceRoot` with `env`, the first that the plugin finds, or `undefined`:
  *
  * - `CARGO_TARGET_<HOST>_RUNNER` in `env`, whatever its value;
  * - a configuration file that cargo may read there that sets `runner` in the
@@ -39,10 +38,9 @@ export function runnerVariable(triple: string): string {
  *   sets a runner is unknown.
  *
  * Reading the user's runner as cargo applies it is not attempted: no reading
- * gives what cargo uses in every case on Cargo 1.91 and 1.100
- * (`EVD-WORKSPACE-TEST-SELECTION`), so every place where one may be counts.
+ * gives what cargo uses in every case on Cargo 1.91 and 1.100, so every place where one may be counts.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-TEST-RUNNER
 export function configuredRunner(
   workspaceRoot: string,
   env: Readonly<Record<string, string | undefined>>,

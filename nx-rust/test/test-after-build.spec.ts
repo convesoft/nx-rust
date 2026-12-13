@@ -16,8 +16,8 @@ import {
 } from "./harness";
 
 // Runs of a crate whose cargo test replaces the executable of its build, with
-// a real cargo and real Nx runs: the checks of VER-TARGETS about the
-// dependency of test on the crate's own build (DES-TARGETS) and the
+// a real cargo and real Nx runs: checks for the
+// dependency of test on the crate's own build and the
 // executor's guard for it. In binary-tests, app's dev-dependency turns on
 // the feature that makes its executable print "extra", and its integration
 // test runs CARGO_BIN_EXE_app and expects "extra", as plain cargo test
@@ -40,7 +40,7 @@ function calls(workspace: FixtureWorkspace): string[] {
 /**
  * The cargo commands of a build group under workspace-build, which builds
  * the whole workspace, and of a test group of binary crates, which have no
- * doctest step (DES-TEST-RUN).
+ * doctest step.
  */
 const buildCall = workspaceArgs("build").join(" ");
 const testCalls = workspaceTestSteps([], false);
@@ -118,6 +118,7 @@ function pluginOptions(options: object): (nxJson: string) => string {
   };
 }
 
+// @mara verifies ADR-TEST-AFTER-BUILD
 describe("a crate whose cargo test replaces the executable of its build", () => {
   it.each<[string, string[]]>([
     ["", []],
@@ -162,13 +163,11 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         expect(output).toMatch(/test runs_the_executable_that_cargo_test_built \.\.\. ok/);
         // Task by task, the artifact directory holds what cargo test wrote
         // last, as plain cargo build and then cargo test leave it; a test
-        // run on its own puts back nothing (DES-BATCH, "Files that a test
-        // batch puts back").
+        // run on its own puts back nothing.
         expect(prints(workspace)).toBe("extra");
 
         // The entry stored for app:build holds what cargo build writes. A run
-        // that excludes task dependencies stores what no later run restores
-        // (DES-LOCKFILE-HASHING).
+        // that excludes task dependencies stores what no later run restores.
         if (flags.length > 0) {
           return;
         }
@@ -367,7 +366,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
  * A cached JS target `pack` that depends on app's build, and on its test so
  * that it runs after the test batch, with app as an implicit dependency and
  * the inputs `default` and `^default`, and writes what app's executable
- * prints to `dist/out.txt` (EVD-BATCH-FILES-ON-DISK).
+ * prints to `dist/out.txt`.
  */
 const pack = {
   "tools/pack/project.json": `${JSON.stringify({
@@ -432,7 +431,7 @@ function plainCompiles(workspace: FixtureWorkspace, ...args: string[]): string[]
   return run.stderr.split("\n").filter((line) => /^\s*Compiling /.test(line));
 }
 
-// VER-BATCHING, "Files that a test batch puts back" of DES-BATCH: a test
+// Restoring executables after a test batch: a test
 // batch puts back the executables of the command's builds when it ends, so
 // that a cached task outside the plugin that depends on such a build and
 // starts after the batch reads what the build stored (ADR-TEST-AFTER-BUILD,
@@ -485,7 +484,7 @@ describe("a test batch after the builds of its command", () => {
 
   // Cargo builds for the host's triple where its configuration says
   // host-tuple, into that triple's folder, which a build that names the
-  // triple stores (DES-BATCH, "Files that a test batch puts back").
+  // triple stores.
   it(
     "puts back the executable of a build that names the host's triple where Cargo's configuration says host-tuple",
     async () => {

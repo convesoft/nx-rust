@@ -6,8 +6,7 @@ import {
   taskRunsVerbosely,
 } from "../src/executors/cargo-invocation";
 
-// The lines that a verbose run prints for a task's cargo command
-// (DES-INVOCATION, "Printing the command"; VER-CARGO-UNCHANGED).
+// The lines that a verbose run prints for a task's cargo command.
 // verbose-command.spec.ts runs them through Nx and by hand.
 
 /** Words of every kind that a command, its folder or a variable can hold. */

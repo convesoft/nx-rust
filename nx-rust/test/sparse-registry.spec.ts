@@ -28,7 +28,7 @@ import {
   withSharedRegistry,
 } from "./harness";
 
-// Checks the harness's sparse registry, which the tests of VER-RELEASE
+// Checks the harness's sparse registry, which release tests
 // publish to in place of crates.io, against the real cargo of the default
 // toolchain and of 1.91, the oldest that the plugin supports.
 

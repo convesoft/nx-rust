@@ -23,9 +23,9 @@ import {
 /**
  * What the `targetDefaults` of `nx.json` add to the `dependsOn` of each
  * project's inferred targets, as far as `createNodes` can see it: the
- * cause of the warning of `DES-TARGET-DEFAULT-GUARD` for an entry that adds
+ * cause of the warning of the target default check for an entry that adds
  * dependencies on other projects' tasks, which the digest of the project's
- * warnings covers (`DES-DIAGNOSTICS`, "Warnings where they are seen").
+ * warnings covers.
  * `createDependencies` finds the warning itself, once Nx has merged the
  * projects of every plugin, too late to change a key.
  *
@@ -49,7 +49,7 @@ import {
  * @returns By project root, one line for each target that entries add such
  *   dependencies to, naming the target, the entry and what it adds.
  */
-// @mara implements DES-TARGET-DEFAULT-GUARD
+// @mara implements REQ-TARGET-DEFAULT-GUARD
 export async function targetDefaultCauses(
   projects: readonly CargoProject[],
   nxJson: NxJsonConfiguration | undefined,
@@ -160,8 +160,7 @@ export async function targetDefaultCauses(
  * other projects' tasks: each counts as a cause for every target that its
  * key can reach, by the target's executor, its name or a glob, unless Nx's
  * synthesis applied it already. That errs towards a run without a warning,
- * never towards a cache hit that shows an earlier state of the warning
- * (`DES-TARGET-DEFAULT-GUARD`).
+ * never towards a cache hit that shows an earlier state of the warning.
  *
  * @param applied The elements that Nx's synthesis laid over the target.
  */

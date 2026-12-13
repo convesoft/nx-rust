@@ -33,8 +33,7 @@ import {
   writeBaseline,
 } from "./harness";
 
-// The rows of VER-CACHE-KEYS that the inputs and outputs of nxr-fy4t4k
-// decide, checked with Nx's own task hasher on the plugin's inferred targets.
+// Compare cache keys with Nx's own task hasher on the plugin's inferred targets.
 // lockfile-keys.spec.ts holds the rows about Cargo.lock, which need the
 // lockfile task and a registry. The rows that need envInputs and
 // runtimeInputs read from Cargo metadata (nxr-xyq7c8) and the artifact
@@ -109,6 +108,8 @@ const withLeaf: FileChanges = {
   "rust/crates/model/Cargo.toml": appended('\n[dependencies]\nleaf = { path = "../leaf" }\n'),
 };
 
+// @mara verifies REQ-INPUT-FILES
+// @mara verifies ADR-DECLARED-INPUTS
 describeCacheKeyMatrix("keys must differ after", [
   ...[
     ["a source file", "rust/crates/api/src/lib.rs"],
@@ -395,8 +396,7 @@ describeCacheKeyMatrix("keys must differ after", [
   },
   // Under the workspace-build strategy, a crate's key holds the folders of
   // the path crates outside its workspace that any member reaches, which a
-  // build of the whole workspace compiles with it (DES-INPUTS, "Whole-
-  // workspace builds"); fmt-check reads no digest and holds none.
+  // build of the whole workspace compiles with it; fmt-check reads no digest and holds none.
   ...(
     [
       ["a crate without a project that only another member depends on", "vendor/parser/src/lib.rs"],
@@ -480,7 +480,7 @@ describeCacheKeyMatrix("keys must differ after", [
 
 // Under hakari, a crate's key holds the hack crate's manifest and the
 // configuration of cargo-hakari in place of the other members' manifests,
-// and its own digest (DES-INPUTS, "Member manifests", "Hack crate").
+// and its own digest.
 // subfolder-workspace's rust/ gets a hack crate in crates/hack.
 const hakariBase = { files: hakariSetup("rust") };
 
@@ -605,8 +605,9 @@ describeCacheKeyMatrix("keys must not differ after", [
   },
 ]);
 
+// @mara verifies REQ-ENV-ALLOWLIST
 describe("keys with the environment", () => {
-  // The environment list of DES-INPUTS, typed here rather than taken from
+  // The environment list for cache keys, typed here rather than taken from
   // the plugin, so that a variable missing from the plugin's list fails.
   const listed = [
     "RUSTFLAGS",
@@ -930,6 +931,7 @@ describeCacheKeyMatrix("keys with what the repository adds", [
 // other depends on neither.
 const declaredFileTasks = (crate: string) => [`${crate}:build`, `${crate}:check`, `${crate}:test`];
 
+// @mara verifies REQ-BUILD-SCRIPT-INPUTS
 describeCacheKeyMatrix("keys with declared files", [
   {
     change:
@@ -1304,6 +1306,7 @@ describeCacheKeyMatrix("keys with the repository's own default named input", [
   },
 ]);
 
+// @mara verifies REQ-TOOLCHAIN-KEY
 describe("keys with the toolchain", () => {
   /**
    * A folder with a `rustc` that prints `rustc fake $FAKE_RUSTC_VERSION` in
@@ -1708,7 +1711,7 @@ const installed = (
   "node_modules/.modules.yaml": "{}\n",
 });
 
-// The test mode of DES-TEST-MODE: a test in a workspace that selects
+// A test in a workspace that selects
 // affected tests has a runtime input that prints `full` or
 // `affected:<baseline commits>`, from NX_RUST_TEST_MODE, Nx's CI detection
 // and cargo-affected's database, written here with its schema.
@@ -1728,6 +1731,8 @@ const baseline =
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
 
+// @mara verifies REQ-TEST-MODE-KEY
+// @mara verifies ADR-ONE-TEST-TARGET
 describeCacheKeyMatrix("keys with the test mode", [
   {
     change: "a switch of test mode from full to affected, with a baseline",
@@ -1930,7 +1935,7 @@ describe("keys with the plugin's version", () => {
   ]);
 });
 
-// The accepted limit of DES-INPUTS, "A project at the repository root": a
+// The accepted limit for cache keys, "A project at the repository root": a
 // crate or workspace project there shares its folder with the JS package, so
 // its folder input covers package.json and the JS lockfile, and the edges that
 // Nx's JS plugin draws from it to npm packages reach its ^default. These rows

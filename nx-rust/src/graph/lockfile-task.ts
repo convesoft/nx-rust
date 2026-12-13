@@ -3,20 +3,17 @@ import { posix } from "node:path";
 
 /**
  * The folder under the repository root that holds the lockfile tasks'
- * digests, one folder per workspace (`DES-LOCKFILE-HASHING`, "Where the
- * digests live"). Nx hashes a dependency's output only inside the
- * repository, and leaves `.nx/workspace-data` out of its file map
- * (`EVD-NX-24-LOCKFILE-TASK`).
+ * digests, one folder per workspace. Nx hashes a dependency's output only inside the
+ * repository, and leaves `.nx/workspace-data` out of its file map.
  */
 export const digestRoot = ".nx/workspace-data/nx-rust/lockfile";
 
-/** The variable that marks a run that excludes task dependencies (`DES-LOCKFILE-HASHING`, "Excluded dependencies"). */
+/** The variable that marks a run that excludes task dependencies. */
 export const runIdVariable = "NX_RUST_RUN_ID";
 
 /**
  * The variable that gives each `nx` command an id of its own, under which
- * its lockfile tasks keep a private copy of the digests they write
- * (`DES-LOCKFILE-HASHING`, "Post-check"). No target names it as an input,
+ * its lockfile tasks keep a private copy of the digests they write. No target names it as an input,
  * so it never reaches a cache key.
  */
 export const commandIdVariable = "NX_RUST_COMMAND_ID";
@@ -88,7 +85,7 @@ export function commandDigestFolder(workspaceRoot: string, commandId: string): s
  * that name of the project whose root is the workspace's root folder. Nx
  * matches `directory:` patterns against project roots when it builds the
  * task graph, so the entry holds when a `package.json` or `project.json`
- * gives the workspace project another name (`DES-PROJECT-GRAPH`). A root
+ * gives the workspace project another name. A root
  * that Nx's glob matching would read specially is escaped.
  *
  * @param workspaceRoot The workspace's root folder relative to the repository root, `.` for the root itself.

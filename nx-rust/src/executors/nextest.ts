@@ -14,14 +14,14 @@ import { stoppedByWarnings } from "./denied-warnings";
 import { attributeText, failStopped, notCompiled, splitLines } from "./test-steps";
 
 /**
- * How `cargo nextest run` ended, as the reading of its step trusts it
- * (`DES-TEST-RUN`, step 4): with 0, which nextest gives only where every
+ * How `cargo nextest run` ended, as the reading of its step trusts it: with 0, which
+ * nextest gives only where every
  * test that the run was to run finished and passed; with 100, which it
  * gives where a test failed and where the run ended before every test had
  * run, as on a global timeout, a signal or an interrupt; with 101, where
  * the build of the test binaries failed; with 105, where a setup script
  * failed; or otherwise, as by a signal, with another status or without
- * starting at all (`EVD-NEXTEST-RUNNER-STEPS`).
+ * starting at all.
  */
 export type NextestEnd =
   | { kind: "succeeded" }
@@ -87,15 +87,14 @@ export interface NextestToolConfiguration {
 
 /**
  * Writes the plugin's tool configuration for one nextest step into a new
- * folder under the system's temporary folder (`DES-TEST-RUN`, "nextest's
- * configuration"): it sets only `junit.path` of the `default` profile, to an
+ * folder under the system's temporary folder: it sets only `junit.path` of the `default` profile, to an
  * absolute path in that folder, which every profile inherits unless it sets
  * its own. nextest gives the repository's configuration precedence over a
  * tool configuration, so that the file adds the report and changes no test
- * that runs (`EVD-TEST-STREAM-AND-NEXTEST`). No other task's files are
+ * that runs. No other task's files are
  * written: the folder is the step's own.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-TEST-RUNNER
 export function writeToolConfiguration(): NextestToolConfiguration {
   const folder = mkdtempSync(join(tmpdir(), "nx-rust-nextest-"));
   const file = join(folder, "nextest.toml");
@@ -293,8 +292,7 @@ function decodeEntities(value: string): string {
 
 /**
  * The package of a test binary: the part of its binary ID before the first
- * `::`, which was the package name of every binary in nextest's reports
- * (`EVD-CARGO-AFFECTED-REPORT`, "Tests to crates").
+ * `::`, which was the package name of every binary in nextest's reports.
  */
 export function binaryPackage(binary: string): string {
   const at = binary.indexOf("::");
@@ -302,8 +300,7 @@ export function binaryPackage(binary: string): string {
 }
 
 /**
- * What a suite of nextest's JUnit report stands for, by its name
- * (`EVD-NEXTEST-RUNNER-STEPS`): a test binary, named by its binary ID; a
+ * What a suite of nextest's JUnit report stands for, by its name: a test binary, named by its binary ID; a
  * setup script, `@setup-script:<id>`; either with `@stress-<n>` after it in a
  * stress run; or something else, which the plugin does not know.
  */
@@ -343,7 +340,7 @@ export type ListedTests = { tests: ListedTest[] } | { unreadable: string };
  * nextest list --message-format json`, whose format nextest keeps stable:
  * `rust-suites` by binary ID, each with its `package-name` and its
  * `testcases`, each of which matches the run's filters or not, with the
- * reason (`EVD-NEXTEST-RUNNER-STEPS`). An output of another shape cannot be
+ * reason. An output of another shape cannot be
  * read.
  */
 export function parseNextestList(stdout: string): ListedTests {
@@ -383,8 +380,7 @@ export function parseNextestList(stdout: string): ListedTests {
 
 /**
  * Reads the step `cargo nextest run` of a group of several crates or of the
- * whole workspace (`DES-TEST-RUN`, steps 3 and 4, "nextest's
- * configuration"), from nextest's exit status, its JUnit report and, where
+ * whole workspace, from nextest's exit status, its JUnit report and, where
  * it exits with 100, its list of the tests that the run was to run, never
  * from a line that nextest or cargo writes for people:
  *
@@ -400,9 +396,9 @@ export function parseNextestList(stdout: string): ListedTests {
  *   failed test of its own where the list cannot be read;
  * - with 101, the build of the test binaries failed, which stops the step
  *   before any test runs, and every task fails with the crates that did not
- *   compile (`DES-BATCH`, "Test runs"), and where cargo says that it denies
+ *   compile, and where cargo says that it denies
  *   warnings, with the packages with warnings and what denies them, as
- *   `setting` names it (`DES-TEST-RUN`, "Denied warnings in a test step");
+ *   `setting` names it;
  * - with 105, a setup script failed, and every task fails with the scripts
  *   that the report names;
  * - with any other status, by a signal or without a start, every task fails.
@@ -419,14 +415,11 @@ export function parseNextestList(stdout: string): ListedTests {
  * summary; and the task's message gives the number of its crate's tests in
  * the report, so that a crate whose tests the configuration skips shows 0.
  *
- * @param selection Whether the step runs a selection of affected tests
- *   (`DES-TEST-RUN`, step 3), which the count's wording then names.
+ * @param selection Whether the step runs a selection of affected tests, which the count's
+ * wording then names.
  * @param setting What denies warnings for the step's command, asked only
  *   where cargo says that it denies them.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-DIAGNOSTICS
-// @mara implements REQ-TEST-RUNNER
 export function readNextestStep(
   output: string,
   end: NextestEnd,

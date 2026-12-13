@@ -14,15 +14,14 @@ import {
   testEnvironment,
 } from "./harness";
 
-// The test steps of VER-BATCHING ("Denied warnings") where cargo applies
-// build.warnings itself (DES-TEST-RUN, "Denied warnings in a test step"):
+// Test steps where cargo applies
+// build.warnings itself:
 // every test task of a step that denied warnings stop fails, and its message
 // names the packages with warnings, as cargo's own lines name them, and what
 // denies warnings. Cargo honours the setting from 1.97 on, and CI also runs
 // on 1.91, where every task passes as plain cargo does. cargo-nextest is not
 // needed: the reading of a nextest build that failed is checked from the
-// lines that cargo prints under json-render-diagnostics, as nextest builds
-// (EVD-CARGO-TARGET-COMMANDS, "build.warnings in the test steps").
+// lines that cargo prints under json-render-diagnostics, as nextest builds.
 
 const member = (name: string): CargoPackage =>
   ({

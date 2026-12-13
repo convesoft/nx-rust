@@ -14,7 +14,7 @@ import { testModeRecordRoot } from "./test-mode";
 /**
  * The variable in which the plugin's `preTasksExecution` hook records the
  * arguments of the `nx` command for the command's tasks, as a JSON list of
- * strings (`DES-UNKNOWN-OPTIONS`, paragraph "Record").
+ * strings.
  */
 export const nxCommandVariable = "NX_RUST_NX_COMMAND";
 
@@ -35,16 +35,15 @@ export const maxRecordBytes = 64 * 1024;
  * environment by an earlier command, such as in the Nx daemon, which runs the
  * hook in its own process, never reaches a task:
  *
- * - `NX_RUST_NX_COMMAND`, the arguments as a JSON list (`DES-UNKNOWN-OPTIONS`);
+ * - `NX_RUST_NX_COMMAND`, the arguments as a JSON list;
  * - `NX_RUST_RUN_ID`, a value that no other run has when the command excludes
- *   task dependencies, and the empty string otherwise
- *   (`DES-LOCKFILE-HASHING`, "Excluded dependencies"). Every cached target
+ *   task dependencies, and the empty string otherwise. Every cached target
  *   that depends on the lockfile task hashes it, so that such a run, which
  *   runs no lockfile task, runs those tasks and stores nothing that is
  *   restored again, while a normal run keeps its keys;
  * - `NX_RUST_COMMAND_ID`, an id of the command's own, under which its
  *   lockfile tasks keep a private copy of their digests for the check after
- *   cargo's call (`DES-LOCKFILE-HASHING`, "Post-check"). It starts with the
+ *   cargo's call. It starts with the
  *   id that Nx gives the command's hooks, so that
  *   {@link postTasksExecution} finds the copies, and ends with a random
  *   value, because Nx makes that id from the arguments and the millisecond.
@@ -52,7 +51,7 @@ export const maxRecordBytes = 64 * 1024;
  *
  * @param commandId The `id` that Nx gives the command's hooks.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function commandRecords(
   argv: readonly string[],
   commandId = "",
@@ -96,11 +95,11 @@ export function excludesTaskDependencies(argv: readonly string[], workspaceRoot?
  * such an assignment to the `nx` process, whose tasks inherit it, also when
  * the hook runs in the daemon or in a plugin worker, where Nx records the
  * assignment and applies it to the `nx` process; a deletion would not be
- * carried (`EVD-NX-OPTION-VALIDATION`). The command's record enters no
+ * carried. The command's record enters no
  * task's cache key; `NX_RUST_RUN_ID` enters the keys of the targets that
  * depend on the lockfile task. Every task of a command gets the same values.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
+// @mara implements REQ-UNKNOWN-OPTIONS
 export function preTasksExecution(_options: unknown, context: PreTasksExecutionContext): void {
   for (const [name, value] of Object.entries(
     commandRecords(context.argv ?? [], context.id ?? "", context.workspaceRoot),
@@ -113,21 +112,20 @@ export function preTasksExecution(_options: unknown, context: PreTasksExecutionC
  * The plugin's `postTasksExecution` hook, which Nx calls once per entry of
  * the plugin after a command has run its tasks, with the `id` that the
  * command's `preTasksExecution` got. It removes the private copies of the
- * digests that the command's lockfile tasks wrote (`DES-LOCKFILE-HASHING`),
+ * digests that the command's lockfile tasks wrote,
  * and the command's record of test modes with those that stopped commands
- * left more than a day ago (`DES-TEST-MODE`). It removes what it can and
+ * left more than a day ago. It removes what it can and
  * never fails the command.
  * A command that does not get here, because it was stopped, leaves its
  * copies to the next lockfile task of the workspace, which removes those
  * older than a day.
  */
-// @mara implements DES-LOCKFILE-HASHING
 export function postTasksExecution(_options: unknown, context: PostTasksExecutionContext): void {
   const prefix = commandIdPrefix(context.id ?? "");
   if (prefix === "-") {
     return;
   }
-  // The records of the test mode (`DES-TEST-MODE`): this command's, and
+  // The records of the test mode: this command's, and
   // those that a stopped command left more than a day ago.
   const records = join(context.workspaceRoot, testModeRecordRoot);
   const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
@@ -150,7 +148,7 @@ export function postTasksExecution(_options: unknown, context: PostTasksExecutio
 
 // Removes a folder where it can: the cleanup never fails the command, and a
 // record left in place makes later tasks in affected mode run their full
-// suite at worst (`DES-TEST-MODE`).
+// suite at worst.
 function removeQuietly(folder: string): void {
   try {
     rmSync(folder, { recursive: true, force: true });

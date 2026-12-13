@@ -9,7 +9,7 @@
  * operator. Build metadata on `version` is ignored, as Cargo ignores it. A
  * pre-release, on either side, and every other form give `undefined`.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-DEPENDENCY-EDGES
 export function satisfies(req: string, version: string): boolean | undefined {
   const parsed = /^(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim());
   if (!parsed) {

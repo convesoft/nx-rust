@@ -2,8 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import * as ts from "typescript";
 
-// Checks the part of VER-SETUP by which no diagnostic carries an error code
-// (ADR-NO-ERROR-CODES): no string in the plugin's sources, where every
+// No diagnostic carries an error code. No string in the plugin's sources, where every
 // message the plugin prints is written, holds a code where a message would
 // carry one. A word such as ISO8601 elsewhere in a string is no code.
 
@@ -50,6 +49,7 @@ function literals(file: string): string[] {
   return texts;
 }
 
+// @mara enforces ADR-NO-ERROR-CODES
 describe("the plugin's messages", () => {
   const files = readdirSync(sources, { recursive: true, encoding: "utf8" })
     .filter((path) => path.endsWith(".ts") && !path.endsWith(".d.ts"))

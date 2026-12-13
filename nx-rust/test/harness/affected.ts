@@ -25,7 +25,7 @@ import { environmentVariables } from "../../src/graph/inputs";
 import { testEnvironment } from "./environment";
 import type { FixtureWorkspace } from "./workspace";
 
-// Helpers for the selection of affected tests (DES-TEST-RUN, steps 1 to 4):
+// Helpers for the selection of affected tests:
 // the real tools that a collection needs, a stand-in for cargo-affected that
 // replays a report, git in a fixture copy and the record of a baseline's
 // context, written with the plugin's own functions.
@@ -104,7 +104,7 @@ export function llvmTools(): { folder: string } | { problem: string } {
  * file that `NX_RUST_STUB_AFFECTED_LOG` names, and exits with
  * `NX_RUST_STUB_AFFECTED_STATUS`, 0 by default.
  *
- * `cargo affected collect` (DES-BASELINE) appends to the file that
+ * `cargo affected collect` appends to the file that
  * `NX_RUST_STUB_COLLECT_LOG` names a JSON line with its arguments, the
  * variables `GIT_CONFIG_*` and `CARGO_BUILD_BUILD_DIR` it got, and which of
  * the database's files and the context record existed when it started;
@@ -301,8 +301,8 @@ export const affectedTestTasks = ["basics", "macros", "app", "runner", "consumer
 );
 
 /**
- * Writes the record of the context of a collection in `workspaceRoot`
- * (`DES-BASELINE`) for a collection run with `env` and `cargo`: every
+ * Writes the record of the context of a collection in `workspaceRoot` for a collection
+ * run with `env` and `cargo`: every
  * variable that a `test` task hashes and the prefixed ones of `env`, the
  * declared ones in `declared` included, and the output of every runtime
  * input of `tasks` but the test mode's, run as Nx runs them, with the

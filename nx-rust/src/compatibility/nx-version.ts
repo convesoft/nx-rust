@@ -86,7 +86,7 @@ export interface InstalledNx {
  *   be read. The message names the path, the value found if any, the
  *   supported majors and what to do.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function installedNx(workspaceRoot: string): InstalledNx {
   const unreadable = (problem: string) =>
     new Error(
@@ -148,7 +148,6 @@ export type NxVerdict =
  * warning. The messages name the version found and the supported majors.
  */
 // @mara implements REQ-COMPATIBILITY
-// @mara implements DES-DIAGNOSTICS
 export function nxVerdict(
   installed: InstalledNx,
   supported: readonly number[],
@@ -215,7 +214,6 @@ export function nxVerdictFor(workspaceRoot: string, env: NodeJS.ProcessEnv): NxV
  *
  * @throws {Error} With the message of the error.
  */
-// @mara implements DES-DIAGNOSTICS
 export function checkNxOnLoad(): void {
   const verdict = nxVerdictFor(nxWorkspaceRoot(process.cwd(), process.env), process.env);
   if (verdict.kind === "error") {
@@ -235,12 +233,10 @@ const warnedComputations = new WeakSet<object>();
  *
  * @param computation An object that stands for the graph computation.
  * @returns The warning, for every entry, which gives it to each of its
- *   projects, so that their tasks print it and their keys hold it
- *   (`DES-DIAGNOSTICS`, "Warnings where they are seen"); `undefined` for a
+ *   projects, so that their tasks print it and their keys hold it; `undefined` for a
  *   supported Nx.
  * @throws {Error} With the message of an error.
  */
-// @mara implements DES-DIAGNOSTICS
 export function checkNxForGraph(workspaceRoot: string, computation: object): string | undefined {
   const verdict = nxVerdictFor(workspaceRoot, process.env);
   if (verdict.kind === "error") {

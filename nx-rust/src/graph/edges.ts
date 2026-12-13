@@ -16,8 +16,8 @@ import { redirectedUses } from "./redirected-uses";
 // file. For a file whose hash is unchanged, Nx puts back the records it
 // cached in an earlier computation in place of the new ones, while a crate's
 // edges also depend on other files, such as the `[workspace.dependencies]` of
-// its workspace and the ignore files that decide which crates are projects
-// (EVD-NX-EDGE-CACHE). Implicit edges are taken as returned every time.
+// its workspace and the ignore files that decide which crates are projects. Implicit
+// edges are taken as returned every time.
 const implicit = "implicit" as DependencyType.implicit;
 
 /**
@@ -42,7 +42,9 @@ const implicit = "implicit" as DependencyType.implicit;
  *
  * @param projects The projects that `createDependencies` receives, by name.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-DEPENDENCY-EDGES
+// @mara implements REQ-CROSS-WORKSPACE-DEPS
+// @mara implements ADR-ALL-DEP-KINDS
 export function projectEdges(
   graph: CargoGraph,
   projects: CreateDependenciesContext["projects"],

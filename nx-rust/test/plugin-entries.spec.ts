@@ -17,8 +17,8 @@ import {
   workspaceCall,
 } from "./harness";
 
-// Checks the part of VER-GRAPH about several entries of the plugin in
-// nx.json (DES-DISCOVERY, DES-PROJECT-GRAPH, EVD-NX-24-PLUGIN-ENTRIES):
+// Tests for several entries of the plugin in
+// nx.json:
 // each entry's createDependencies and createMetadata find what its own
 // createNodes discovered, and where a call cannot be told to be an entry's
 // own, the hook fails instead of answering with another entry's projects.

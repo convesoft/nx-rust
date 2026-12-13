@@ -3,9 +3,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskOutput } from "./harness";
 
-// The part of VER-SETUP about a rustfmt configuration outside the
-// repository (DES-DIAGNOSTICS, "Rustfmt configuration outside the
-// repository", RISK-HOST-ENVIRONMENT), with a real rustfmt: graph creation
+// Tests for a rustfmt configuration outside the
+// repository (RISK-HOST-ENVIRONMENT), with a real rustfmt: graph creation
 // and the fmt-check and fmt tasks of the crates warn, no other task does,
 // and no key holds the file or the warning (nxr-rpcfg4).
 

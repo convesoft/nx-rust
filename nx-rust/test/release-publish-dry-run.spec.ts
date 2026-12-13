@@ -19,7 +19,7 @@ import {
   removeSharedRegistry,
 } from "./harness";
 
-// Checks group 6 of VER-RELEASE: `nx release publish --dry-run` with the
+// Release checks: `nx release publish --dry-run` with the
 // plugin's publish executor, with the real Nx and cargo, in copies of the
 // fixture publish-crates, each with an empty harness registry
 // (`SparseRegistry`), whose server the file's tests share, and whose variables every command gets: crates.io replaced
@@ -263,8 +263,7 @@ describe("nx release publish --dry-run", () => {
             // environment the task of pub-plain cannot rebuild, so the checks
             // before the first call stop every task, as for any crate of
             // another run that depends on a crate of the repository and whose
-            // dotenv files give other Cargo settings (`DES-RELEASE`, "Checks
-            // before the first call"). This pins that accepted rule; it is not
+            // dotenv files give other Cargo settings. This pins that accepted rule; it is not
             // a defect.
             copy.workspace.cargo.clear();
             const alone = await run(copy, { NX_BATCH_MODE: "false" });

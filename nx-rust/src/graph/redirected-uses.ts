@@ -64,7 +64,7 @@ export interface RedirectedUse {
 
 /**
  * The crates that the members of each workspace use, or may use, through the
- * workspace's redirections (DES-PROJECT-GRAPH).
+ * workspace's redirections.
  *
  * - Behind a redirected crate without a project, the member uses each crate
  *   with a project that cargo builds with it, through its normal and build
@@ -103,7 +103,7 @@ export interface RedirectedUse {
  * @param projectRoots The roots of the projects that Nx knows, relative to
  *   the repository root.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-DEPENDENCY-EDGES
 export function redirectedUses(
   graph: CargoGraph,
   projectRoots: readonly string[],
@@ -168,7 +168,7 @@ export function redirectedUses(
 
 /**
  * The crates whose files a member's targets get in place of a left-out edge
- * to the crate with a project in `folder` (DES-INPUTS, "Redirected crates"):
+ * to the crate with a project in `folder`:
  * what the edge would have brought through `^` inputs, by the real paths of
  * their folders. That is the crate itself and every crate that it reaches
  * through dependencies of kind normal or build, to any depth, with or
@@ -182,7 +182,7 @@ export function redirectedUses(
  * depend on it; at a crate it has met before; and at a crate that no report
  * describes, whose folder counts alone because what it depends on is not
  * known. Registry and git crates that a crate on the way depends on are no
- * folders: the member's lockfile digest covers them (DES-LOCKFILE-HASHING).
+ * folders: the member's lockfile digest covers them.
  */
 function broughtFolders(
   folder: string,

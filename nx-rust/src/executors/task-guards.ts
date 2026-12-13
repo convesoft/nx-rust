@@ -71,8 +71,7 @@ export function singleTaskShape(context: ExecutorContext): TaskShape {
 
 /**
  * Whether the key of a task whose target hashes digests holds them, so that
- * the task checks them after cargo's call (`DES-LOCKFILE-HASHING`,
- * "Post-check"): the lockfile task that it depends on, by its id, with the
+ * the task checks them after cargo's call: the lockfile task that it depends on, by its id, with the
  * members that its metadata names, from which a key that holds every
  * member's digest takes them, or `undefined`. A run that excludes task dependencies, which the plugin's
  * hook marks with a new `NX_RUST_RUN_ID`, runs no lockfile task, and the
@@ -86,7 +85,7 @@ export function singleTaskShape(context: ExecutorContext): TaskShape {
  *   exclude task dependencies: its key then holds no digest, and the task
  *   fails before cargo runs, so that Nx stores no result for it.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function keyHoldsDigests(
   context: ExecutorContext,
   workspaceManifest: string,
@@ -130,18 +129,18 @@ export function keyHoldsDigests(
 /**
  * Fails a cached crate task of a workspace that uses `hakari` before cargo
  * runs where its task graph holds no dependency on the workspace's
- * `hakari-check`, in a run that does not exclude task dependencies
- * (`DES-UNIFICATION`, "Drift"): its key holds the hack crate's manifest in
+ * `hakari-check`, in a run that does not exclude task dependencies: its key holds the
+ * hack crate's manifest in
  * place of the other members', which stands for them only while the drift
  * check passes, so that nothing would have checked the hack crate. The
  * caller runs it only where {@link keyHoldsDigests} found the lockfile task
  * in such a run.
  *
  * @throws {TaskError} Naming the workspace and how to find what replaced the
- *   task's `dependsOn` (`DES-DIAGNOSTICS`).
+ *   task's `dependsOn`.
  */
-// @mara implements DES-UNIFICATION
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-STABLE-FEATURES
+// @mara implements REQ-DIAGNOSTICS
 export function checkHakariDependency(context: ExecutorContext, workspaceManifest: string): void {
   const graphTask = graphTaskOf(context);
   if (graphTask === undefined) {
@@ -178,8 +177,8 @@ export function checkHakariDependency(context: ExecutorContext, workspaceManifes
  * a task of that `build` that Nx neither finishes before the `test` starts
  * nor starts only after the `test` has finished ({@link finishesBefore}),
  * as where a `project.json`, a target table or a `targetDefaults` entry
- * replaces the `dependsOn` that the plugin infers for `test` (`DES-TARGETS`,
- * "Guard"). The crates are those whose `build` the plugin makes the `test`
+ * replaces the `dependsOn` that the plugin infers for `test`. The crates are those whose
+ * `build` the plugin makes the `test`
  * wait for, `roots` (`testBuilds` in `targets.ts`): under
  * `workspace-build`, every crate of the workspace with a binary and an
  * integration test or bench, the test's own crate among them where it is
@@ -187,7 +186,7 @@ export function checkHakariDependency(context: ExecutorContext, workspaceManifes
  * executables of each (`ADR-WORKSPACE-TEST-EXECUTABLES`). Nx could then run
  * the two at the same time, store the test's executable under the key of
  * `build`, or let the tests run the executable of `build` and store their
- * result (`DES-OUTPUTS`). A run whose graph holds no such `build`, such as
+ * result. A run whose graph holds no such `build`, such as
  * `nx test <crate>` with the dependency removed, or one without `build`
  * under `--exclude-task-dependencies`, has nothing to order and passes. A
  * task invoked outside a task graph that holds it is not checked.
@@ -195,8 +194,7 @@ export function checkHakariDependency(context: ExecutorContext, workspaceManifes
  * @param roots The roots of the crates whose `build` the test waits for.
  * @throws {TaskError} Naming the `build` tasks, the reason and the fix.
  */
-// @mara implements DES-TARGETS
-// @mara implements DES-DIAGNOSTICS
+// @mara implements ADR-TEST-AFTER-BUILD
 export function checkBuildOrder(
   task: string,
   context: ExecutorContext,
@@ -241,12 +239,12 @@ export function checkBuildOrder(
 
 /**
  * Whether Nx finishes and stores the task `earlier` before it starts the task
- * `later`, as its task graph decides (`DES-TARGETS`, "Guard"). Nx starts a
+ * `later`, as its task graph decides. Nx starts a
  * task once its ordinary dependencies have completed, which comes after
  * their outputs are stored, and once its continuous dependencies have been
  * started, or have reported ready where the edge waits for that; a continuous
  * task is itself started only once its own ordinary dependencies have
- * completed (`EVD-CARGO-ARTIFACT-WRITERS`). So no task of a path of
+ * completed. So no task of a path of
  * dependencies starts before the task that it depends on has started, and
  * `earlier` has finished before `later` starts where a path leads from
  * `later` to `earlier`, through ordinary and continuous dependencies alike,
@@ -315,12 +313,11 @@ export function configuredOptions(context: ExecutorContext): Record<string, unkn
 
 /**
  * Whether a task runs in locked mode: the `locked` option of the plugin
- * entry, unless `NX_RUST_LOCKED` is set to `true` or `false` for the run
- * (`DES-INVOCATION`). An empty variable counts as unset.
+ * entry, unless `NX_RUST_LOCKED` is set to `true` or `false` for the run. An empty variable counts as unset.
  *
  * @throws {TaskError} When the variable has any other value.
  */
-// @mara implements DES-INVOCATION
+// @mara implements REQ-INFERRED-TARGETS
 export function lockedMode(option: boolean, variable: string | undefined): boolean {
   switch (variable) {
     case undefined:
@@ -345,13 +342,12 @@ export function namesTriple(options: CargoTargetOptions): boolean {
 // Fails a cached `build` or `doc` whose run names no triple when the task's
 // environment and Cargo's configuration, as they are now, pick other
 // triples than those whose folders its outputs name, which graph creation
-// recorded: cargo would write elsewhere, and Nx would store no artifact
-// (`DES-OUTPUTS`). Where the configuration alone picks other triples than
+// recorded: cargo would write elsewhere, and Nx would store no artifact. Where the
+// configuration alone picks other triples than
 // at graph creation, the graph is out of date, as when a file that Nx does
 // not watch changed under the Nx daemon; otherwise the task's environment
 // differs from the graph's, as through a dotenv file of the task.
-// @mara implements DES-OUTPUTS
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-CACHE-OUTPUTS
 export function checkPickedTriples(
   task: string,
   metadata: TargetCargoMetadata,
@@ -399,12 +395,10 @@ export function checkPickedTriples(
 
 // Fails a cached `build` or `doc` whose `targetTriple` option is a value
 // for which cargo writes to another folder than the outputs name, which
-// interpolate the option as the triple's folder (`DES-OUTPUTS`):
+// interpolate the option as the triple's folder:
 // `host-tuple`, for which cargo uses the host's triple, and a target
 // specification file. The option arrives with the task, when Nx has decided
 // to cache it already.
-// @mara implements DES-OUTPUTS
-// @mara implements DES-DIAGNOSTICS
 export function checkOptionTriple(
   task: string,
   target: InferredTargetName,
@@ -442,13 +436,11 @@ export function checkOptionTriple(
 
 // The warnings that graph creation recorded for the task's project, whose
 // digest the task's key holds, then those that `createDependencies` found
-// for the task's target, each once (`DES-DIAGNOSTICS`, "Warnings where they
-// are seen"), and those about its workspace's Cargo configuration that Nx
+// for the task's target, each once, and those about its workspace's Cargo configuration that Nx
 // does not hash, which no key holds, so that a cache hit replays them as the
 // run that stored the result printed them; for `fmt-check` and `fmt`, also
 // the one about a rustfmt configuration outside the repository, which no key
 // holds either.
-// @mara implements DES-DIAGNOSTICS
 export function projectWarnings(context: ExecutorContext): string[] {
   const project = context.projectsConfigurations?.projects?.[context.projectName ?? ""];
   const cargo = project === undefined ? undefined : cargoMetadataOf(project);

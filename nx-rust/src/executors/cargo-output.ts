@@ -3,7 +3,7 @@ import type { CargoPackage, CargoTarget } from "../cargo/metadata";
 import { type BuildSelection, enabledFeatures } from "./build-records";
 
 /**
- * One crate of a cargo command that serves several tasks (`TERM-GROUP`), as
+ * One crate of a cargo command that serves several tasks, as
  * the reading of the command's output needs it.
  */
 export interface OutputCrate {
@@ -89,7 +89,7 @@ export function commandEnd(
 
 /**
  * The members of the workspace of a command that selects the whole
- * workspace (`DES-UNIFICATION`), so that the reading can tell a crate
+ * workspace, so that the reading can tell a crate
  * outside the group from a crate outside the workspace: what concerns only
  * a member outside the group is left out of every task's output, and a
  * failure there is reported as one outside the selection.
@@ -145,7 +145,7 @@ export function targetClass(kind: readonly string[]): TargetClass {
 
 /**
  * The units of a crate that a `build`, `check` or `clippy` command builds
- * whatever else it selects (`DES-BATCH`, "Builds, checks and clippy"): of
+ * whatever else it selects: of
  * the crate's library, binaries, tests, examples and benchmarks, those that
  * the command's flags select and whose required features the task's own
  * selection turns on.
@@ -162,7 +162,7 @@ export function targetClass(kind: readonly string[]): TargetClass {
  * a unit could pass a task whose test units cargo never reached, as when a
  * dev-dependency does not compile and the crate has no other test target.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function expectedUnits(
   pkg: CargoPackage,
   allTargets: boolean,
@@ -313,8 +313,7 @@ function outputLines(output: string): OutputLine[] {
 
 /**
  * Reads the output of a `build`, `check` or `clippy` command with
- * `--keep-going` and `--message-format=json` that selected several crates
- * (`DES-BATCH`, "Builds, checks and clippy"; `EVD-CARGO-BATCH-FAILURES`).
+ * `--keep-going` and `--message-format=json` that selected several crates.
  *
  * The output counts only where it is whole: every crate fails, with a
  * message that says why, where cargo ended in a way that the reading cannot
@@ -338,9 +337,8 @@ function outputLines(output: string): OutputLine[] {
  *
  * @param allTargets Whether the command passed `--all-targets`.
  * @param libraryOnly Whether the command passed `--lib`, as the compile of
- *   `wasm-build` does, so that it builds no binary (`DES-WASM`).
+ *   `wasm-build` does, so that it builds no binary.
  */
-// @mara implements DES-BATCH
 export function readJsonStep(
   output: string,
   end: CommandEnd,
@@ -496,8 +494,7 @@ export function readJsonStep(
 
 /**
  * Reads the output of a `cargo test --no-fail-fast` that selected several
- * crates (`DES-TEST-RUN`, "Attributing the output of `cargo test`";
- * `EVD-CARGO-BATCH-FAILURES`).
+ * crates.
  *
  * The output counts only where it is whole: every crate fails, with a
  * message that says why, where cargo ended in a way that the reading cannot
@@ -518,7 +515,7 @@ export function readJsonStep(
  * or whose build script failed, and says that the tests of the others were
  * not run, and, where cargo says that it denies warnings, gives `warnings`:
  * the packages with warnings and what denies them as a cause, and what to
- * fix (`DES-TEST-RUN`, "Denied warnings in a test step").
+ * fix.
  *
  * Each block of the output, from a `Running` or `Doc-tests` line to the next,
  * goes to the crates that have a target of the name in its header, or to
@@ -527,8 +524,7 @@ export function readJsonStep(
  * belong to, and the lines before the first block and the closing list go
  * to every crate.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-BATCH
+// @mara implements REQ-TEST-RUNNER
 export function readTestStep(
   output: string,
   end: CommandEnd,
@@ -811,8 +807,7 @@ function escape(text: string): string {
  * matches `file`, fresh units included, which cargo reports as well. Cargo
  * reports each file where it puts it, in the folder of a triple where one is
  * selected, also the host's, so the artifact targets post-process the file
- * of this command, never one at a path that the plugin derives
- * (`DES-NAPI`, `DES-WASM`).
+ * of this command, never one at a path that the plugin derives.
  */
 export function reportedCdylibFiles(output: string, file: RegExp): Map<string, string[]> {
   const libraries = new Map<string, string[]>();

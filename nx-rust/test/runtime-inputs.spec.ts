@@ -15,8 +15,7 @@ import {
 } from "./harness";
 
 // The failure branch of the plugin's script inputs and the executor's
-// warning about it, and the variables of the toolchain command
-// (DES-INPUTS, "Failing runtime inputs" and "Variables"; nxr-aqgka5).
+// warning about it, and the variables of the toolchain command (nxr-aqgka5).
 // cache-keys.spec.ts checks the keys that Nx's own hasher computes from them.
 
 /** A value that never repeats, as `od` prints it or as the shell's own fallback does. */

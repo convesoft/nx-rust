@@ -268,7 +268,7 @@ describe("fixtures", () => {
     HARNESS_TIMEOUT,
   );
 
-  // So that fmt and fmt-check leave a fixture as it is (VER-CARGO-UNCHANGED).
+  // So that fmt and fmt-check leave a fixture as it is.
   it.each(fixtureNames)(
     "%s has Rust sources that rustfmt leaves as they are",
     (fixture) => {

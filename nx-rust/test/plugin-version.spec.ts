@@ -17,7 +17,7 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// The pluginVersion cases of VER-CACHE-KEYS and VER-SETUP: a pluginVersion
+// A pluginVersion
 // that the plugin did not set fails graph creation where Nx merges it over
 // an inferred target, and the task where only the run gives it, before cargo
 // runs. Real graph creation and task runs in fixture workspaces, with the
@@ -38,7 +38,7 @@ const reason =
 /**
  * The inferred targets of each crate of `subfolder-workspace` that run the
  * cargo executor, in the order the plugin gives them; `build` runs
- * `@convesoft/nx-rust:cargo-outputs` (DES-BATCH).
+ * `@convesoft/nx-rust:cargo-outputs`.
  */
 const cargoTargets = '"check", "lint", "test", "fmt-check" and "fmt"';
 

@@ -28,7 +28,7 @@ type CargoDirectoryRole = "build" | "artifact";
  *
  * @returns The warnings of each workspace that has any.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function unignoredDirectoryWarnings(
   workspaces: readonly CargoWorkspace[],
   workspaceRoot: string,

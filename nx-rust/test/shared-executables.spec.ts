@@ -18,8 +18,8 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// The checks of VER-CARGO-UNCHANGED about crates whose final artifacts share
-// a file name in one artifact directory (DES-OUTPUTS, "Files of one name"),
+// Tests for crates whose final artifacts share
+// a file name in one artifact directory,
 // with a real cargo and real Nx. In shared-executables, alpha and beta of the
 // rust/ workspace both have a binary called cli, alpha with an integration
 // test that runs CARGO_BIN_EXE_cli, gamma a binary of its own name, and the
@@ -47,8 +47,7 @@ const alphaAndTools = (where: string) =>
 
 /**
  * What the warning about artifact directories that lie one inside the other
- * adds, and that about one directory of two workspaces does not
- * (DES-OUTPUTS, "Nested artifact directories").
+ * adds, and that about one directory of two workspaces does not.
  */
 const firstBuildCanFail =
   'A first build, while these directories do not exist yet, can fail in cargo with "No such file or directory"; run the command again.';
@@ -158,8 +157,8 @@ async function nx(
 
 /**
  * The plugin's `cargo build` of a group of crates of one workspace, which
- * selects the whole workspace under workspace-build (DES-UNIFICATION), in a
- * stage of the artifact directory `artifact` (DES-BATCH, "Staged builds").
+ * selects the whole workspace under workspace-build, in a
+ * stage of the artifact directory `artifact`.
  */
 const buildIn = (artifact: string): string => workspaceArgs("build", [], false, artifact).join(" ");
 const build = buildIn("{workspaceRoot}/rust/target");
@@ -274,7 +273,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         ),
       ]);
       // Commands that create one directory together do not make each other
-      // fail (EVD-CARGO-NESTED-DIRECTORY-CREATION), so its warning does not
+      // fail, so its warning does not
       // say that they can.
       for (const project of ["rust", "tools"]) {
         expect({ project, warnings: warningsOf(graph, project) }).toEqual({
@@ -365,7 +364,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
           });
         }
         // Graph creation prints each workspace's warning once, and a task of
-        // the workspace prints it again (DES-DIAGNOSTICS).
+        // the workspace prints it again.
         const shown = await workspace.nx(["show", "projects"]);
         expectStatus(shown, 0);
         expect(occurrences(withoutColours(shown.output), firstBuildCanFail)).toBe(notes);
@@ -515,7 +514,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         const first = await nx(workspace, ["run-many", "-t", "build"]);
         expectStatus(first, 0);
         // Graph creation prints the warning once; the tasks of alpha and
-        // beta print it again (DES-DIAGNOSTICS).
+        // beta print it again.
         expect(
           occurrences(first.output.slice(0, first.output.indexOf("> nx run ")), alphaAndBeta),
         ).toBe(1);
@@ -616,10 +615,9 @@ describe("crates whose artifacts share a file name in one artifact directory", (
       // Two cargo commands that create these directories at once can fail
       // in cargo itself, before either takes its build lock: rust's renames
       // its new target onto the empty one that tools' has just made for its
-      // own folder inside it (EVD-CARGO-NESTED-DIRECTORY-CREATION). The
+      // own folder inside it. The
       // plugin says so in its warning and leaves the rest to a second run or
-      // to --parallel=1 on a first one (DES-OUTPUTS, "Nested artifact
-      // directories"), so the first run, the only one that creates them,
+      // to --parallel=1 on a first one, so the first run, the only one that creates them,
       // runs its tasks one at a time.
       ["--parallel=1"],
       2,
@@ -662,8 +660,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         const warned = first.output.slice(0, first.output.indexOf("> nx run "));
         expect(occurrences(warned, "put executables called cli into")).toBe(1);
         // Where the directories nest, the warnings of both workspaces say
-        // that a first build can fail, and their tasks print them again
-        // (DES-DIAGNOSTICS); where they are one, none does.
+        // that a first build can fail, and their tasks print them again; where they are one, none does.
         expect(occurrences(warned, firstBuildCanFail)).toBe(firstBuildNotes);
         const byTasks = occurrences(first.output, firstBuildCanFail) - firstBuildNotes;
         expect(byTasks > 0).toBe(firstBuildNotes > 0);

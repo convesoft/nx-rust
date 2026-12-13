@@ -45,8 +45,7 @@ export function programVersion(program: string): string {
  * an installed toolchain. A test names a link in a setting such as `RUSTC`
  * and then points the links at another toolchain, so that the compiler at
  * that path changes while the path and the setting stay the same, as when
- * `rustup update` replaces the compiler of a channel's path
- * (`EVD-CARGO-COMPILER-SELECTION`). A linked rustc finds its toolchain's
+ * `rustup update` replaces the compiler of a channel's path. A linked rustc finds its toolchain's
  * libraries through its real path.
  */
 export class CompilerLinks {
@@ -102,7 +101,7 @@ export class CompilerLinks {
  * `tools/.cargo/config.toml` includes that file and then `extra.toml`, which
  * names rustup's default `rustc`. In `tools`, Cargo 1.97 and later run the
  * default `rustc`, while Cargo 1.91, which ignores `include`, runs the one
- * at `rustc` (`EVD-CARGO-COMPILER-SELECTION`).
+ * at `rustc`.
  */
 export function includedAncestorFiles(rustc: string): FileChanges {
   return {

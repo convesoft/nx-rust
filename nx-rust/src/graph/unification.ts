@@ -8,7 +8,7 @@ import { describeWorkspaces } from "./discovery";
 import { realPath } from "./real-path";
 import type { FeatureUnification, GraphSettings, ProjectSettings } from "./settings";
 
-/** What the `hakari` strategy of a workspace rests on (`DES-UNIFICATION`). */
+/** What the `hakari` strategy of a workspace rests on. */
 export interface HakariSetup {
   /**
    * The configuration file of cargo-hakari, `.config/hakari.toml` or else
@@ -30,7 +30,7 @@ export interface WorkspaceStrategy {
   /** Under `hakari`, the configuration and the hack crate. */
   hakari?: HakariSetup;
   /**
-   * The warnings of `DES-UNIFICATION` that concern every project of the
+   * The warnings of feature unification that concern every project of the
    * workspace: the fallback to `workspace-build`, or under `hakari` a
    * non-host triple that graph creation knows and `platforms` does not list.
    */
@@ -43,7 +43,7 @@ export const workspaceBuildStrategy: WorkspaceStrategy = {
   warnings: [],
 };
 
-/** The configuration files that cargo-hakari reads, in its order (`EVD-HAKARI-UNIFICATION`). */
+/** The configuration files that cargo-hakari reads, in its order. */
 export const hakariConfigurationFiles = [".config/hakari.toml", ".guppy/hakari.toml"];
 
 /**
@@ -57,15 +57,15 @@ export function hakariConfigurationFile(root: string): string | undefined {
 
 /**
  * The package name of the hack crate of the Cargo workspace in `root`,
- * whatever its strategy (`DES-RELEASE`, "Hack crate"): the `hakari-package`
+ * whatever its strategy: the `hakari-package`
  * of the configuration file that cargo-hakari reads there, where that file
  * parses and the name is one of `members`, the package names of the
  * workspace's members; `undefined` otherwise. A configuration that does not
  * parse names no hack crate here; graph creation warns about it where the
  * strategy is `hakari` by default or by setting ({@link workspaceStrategy}).
  */
-// @mara implements DES-RELEASE
-// @mara implements DES-UNIFICATION
+// @mara implements REQ-RELEASE
+// @mara implements REQ-STABLE-FEATURES
 export function hackCrateName(root: string, members: readonly string[]): string | undefined {
   const found = hakariConfigurationFile(root);
   if (found === undefined) {
@@ -107,8 +107,7 @@ export interface StrategyContext {
 }
 
 /**
- * The feature-unification strategy of a workspace (`DES-UNIFICATION`, "When
- * the hack crate is enough", "Fallback"): `cargo` and `workspace-build` where
+ * The feature-unification strategy of a workspace: `cargo` and `workspace-build` where
  * the settings choose them, unchecked; otherwise `hakari` where the
  * workspace has a configuration that cargo-hakari reads, which parses and
  * whose `hakari-package` names a member, and passes the four checks, made
@@ -136,8 +135,7 @@ export interface StrategyContext {
  * @param setting The `featureUnification` that the workspace table or the
  *   plugin options set; `undefined` for the default.
  */
-// @mara implements DES-UNIFICATION
-// @mara implements DES-DIAGNOSTICS
+// @mara implements ADR-WORKSPACE-FEATURES
 export function workspaceStrategy(
   workspace: CargoWorkspace,
   setting: FeatureUnification | undefined,
@@ -251,7 +249,6 @@ export function workspaceStrategy(
  * that its settings give and the triples that the metadata tables of its
  * members and workspace project give a target or a configuration.
  */
-// @mara implements DES-UNIFICATION
 export function workspaceStrategies(
   discovery: CargoDiscovery,
   settings: GraphSettings,
@@ -305,7 +302,7 @@ function tableTriples(projects: readonly ProjectSettings[]): string[] {
   return [...triples].sort();
 }
 
-// The fallback of `DES-UNIFICATION`: the workspace uses `workspace-build`,
+// The fallback strategy: the workspace uses `workspace-build`,
 // with the warning that names the check, what fails it and what would
 // change the outcome.
 function fallback(workspace: CargoWorkspace, check: string, detail: string): WorkspaceStrategy {
@@ -348,7 +345,7 @@ type FeatureDependency = CargoDependency & {
 };
 
 /**
- * The first check of `DES-UNIFICATION`: the first member, by the path of
+ * The first check of feature unification: the first member, by the path of
  * its manifest, that asks a feature of another member, with what it asks,
  * or `undefined` where none does. A dependency on another member's folder,
  * of every kind and under every platform table, fails where it has a
@@ -359,7 +356,6 @@ type FeatureDependency = CargoDependency & {
  * `<name>/<feature>` or `<name>?/<feature>`, by the dependency's name or
  * its rename.
  */
-// @mara implements DES-UNIFICATION
 export function memberCheck(
   members: readonly CargoPackage[],
   repositoryRoot: string,
@@ -414,7 +410,7 @@ export function memberCheck(
 }
 
 /**
- * The third check of `DES-UNIFICATION`: the first crate outside the
+ * The third check of feature unification: the first crate outside the
  * workspace, by the path of its manifest, that reaches a member through
  * normal or build dependencies, directly or through other such crates, or
  * whose dependencies the plugin cannot know, or the first redirection whose
@@ -425,7 +421,6 @@ export function memberCheck(
  * that the workspace's `[patch]`, `[replace]` and `paths` entries name, with
  * those behind them.
  */
-// @mara implements DES-UNIFICATION
 export function outsideCheck(
   workspace: CargoWorkspace,
   discovery: CargoDiscovery,
@@ -547,12 +542,11 @@ const acceptedValues: Readonly<Record<string, (value: unknown) => boolean>> = {
 };
 
 /**
- * The fourth check of `DES-UNIFICATION`: the first key of the configuration,
+ * The fourth check of feature unification: the first key of the configuration,
  * in the file's order, that is not one of those that the plugin accepts or
  * has a value that it does not accept, with what to change; `undefined`
  * where every key passes.
  */
-// @mara implements DES-UNIFICATION
 export function configurationCheck(
   config: Record<string, unknown>,
   configFile: string,

@@ -17,12 +17,11 @@ const executor: PluginExecutor = {
 /**
  * The executor of `run`, `@convesoft/nx-rust:run`, which has no batch
  * implementation: `cargo run` accepts one package only, and Nx would hand
- * every task of an executor with one to a single batch (`DES-TARGET-COMMANDS`).
+ * every task of an executor with one to a single batch.
  * The binary gets the words of the `args` option and the arguments after
- * `--` on the command line (`DES-UNKNOWN-OPTIONS`).
+ * `--` on the command line.
  */
-// @mara implements DES-TARGETS
-// @mara implements DES-TARGET-COMMANDS
+// @mara implements REQ-INFERRED-TARGETS
 export default function run(
   options: CargoTargetOptions,
   context: ExecutorContext,

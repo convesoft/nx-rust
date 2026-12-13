@@ -50,7 +50,7 @@ export const shieldedExecutors = [
  * @throws {Error} When graph creation would fail with the plugin, before
  *   anything is written.
  */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-INIT
 export async function initGenerator(tree: Tree, _options: InitGeneratorSchema): Promise<void> {
   const nxJson: NxJsonConfiguration = readNxJson(tree) ?? {};
   const registered = (nxJson.plugins ?? []).some(isPluginEntry);

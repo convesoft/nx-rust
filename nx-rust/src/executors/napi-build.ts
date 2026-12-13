@@ -38,8 +38,7 @@ export class NapiTaskError extends Error {
 }
 
 /**
- * The checks of a `napi-build` task before cargo runs (`DES-NAPI`, "What
- * the step needs", "Library names"; `DES-DIAGNOSTICS`), in this order:
+ * The checks of a `napi-build` task before cargo runs, in this order:
  *
  * - the crate's library has the file name of another crate's file, which
  *   graph creation records ({@link TargetCargoMetadata.sharedLibrary});
@@ -61,8 +60,9 @@ export class NapiTaskError extends Error {
  * @param cached Whether Nx caches the task, so that its outputs must name the addon.
  * @throws {NapiTaskError} With the message of the first check that fails.
  */
-// @mara implements DES-NAPI
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-ARTIFACT-TARGETS
+// @mara implements REQ-DIAGNOSTICS
+// @mara implements ADR-NAPI-RS-3
 export function prepareNapiTask(
   task: string,
   crate: string,
@@ -148,7 +148,7 @@ interface CrateNode {
 }
 
 /**
- * Runs a group of `napi-build` tasks (`DES-NAPI`): asks `cargo tree` for the
+ * Runs a group of `napi-build` tasks: asks `cargo tree` for the
  * crates that the group's command compiles for each addon through normal
  * dependencies, with the group's selection and feature flags; fails the
  * tasks whose closure holds a crate that depends on `napi-derive` of
@@ -168,8 +168,7 @@ interface CrateNode {
  *
  * @returns One result per member, in order.
  */
-// @mara implements DES-NAPI
-// @mara implements DES-ARTIFACT-STEPS
+// @mara implements ADR-NAPI-SHARED-BUILD-DIR
 export async function runNapiGroup(
   members: readonly GroupMember[],
   verbose = false,
@@ -190,7 +189,7 @@ export async function runNapiGroup(
     }));
   }
   // The compile's arguments without a stage's flags, which change on every
-  // run and are no part of the configuration (`DES-BATCH`, "Staged builds").
+  // run and are no part of the configuration.
   const compile = first.invocation.unstagedArgs ?? first.invocation.args;
   const tree = cargoTree(compile, cwd, cargoEnvironment(first.invocation, env));
   if (typeof tree === "string") {
@@ -205,7 +204,7 @@ export async function runNapiGroup(
     return root === undefined ? undefined : closure(tree.nodes, root);
   });
   // The hack crate of cargo-hakari can depend on napi-derive only to unify
-  // its features, and has no #[napi] item (`DES-NAPI`).
+  // its features, and has no #[napi] item.
   const napiCrates = closures.map((keys) =>
     (keys ?? [])
       .map((key) => tree.nodes.get(key) as CrateNode)
@@ -312,10 +311,8 @@ export async function runNapiGroup(
 
 /**
  * The message with which a `napi-build` task fails where crates that the
- * compile forced wrote no type information (`DES-NAPI`, "Every file
- * written"; `DES-DIAGNOSTICS`).
+ * compile forced wrote no type information.
  */
-// @mara implements DES-DIAGNOSTICS
 function missingTypesMessage(task: string, crates: readonly string[]): string {
   const named = describeList(crates);
   const one = crates.length === 1;
@@ -327,8 +324,7 @@ function missingTypesMessage(task: string, crates: readonly string[]): string {
  * selection (`--workspace`, or `-p` for each crate under `hakari`, under
  * `cargo` and for a group of one crate), feature flags, the `--config` and
  * `-Z` flags of the `cargo` strategy and `--locked`, through normal
- * dependencies on the host, so that the closure is the one that cargo builds
- * (`DES-NAPI`, "Every napi crate forced"); or cargo's error.
+ * dependencies on the host, so that the closure is the one that cargo builds; or cargo's error.
  */
 function cargoTree(
   compile: readonly string[],
@@ -406,7 +402,7 @@ function closure(nodes: ReadonlyMap<string, CrateNode>, root: string): string[] 
  * `cdylib` target, by the package's ID ({@link reportedCdylibFiles}): the
  * files with the extension of a dynamic library, `.so`, `.dylib` or `.dll`.
  * Cargo reports the file where it puts it, in the folder of a triple where
- * one is selected, also the host's (`DES-NAPI`).
+ * one is selected, also the host's.
  */
 export function reportedLibraries(output: string): Map<string, string[]> {
   return reportedCdylibFiles(output, /\.(so|dylib|dll)$/);
@@ -414,7 +410,7 @@ export function reportedLibraries(output: string): Map<string, string[]> {
 
 /**
  * Writes a task's outputs into the crate's folder, as `napi build
- * --platform` writes them (`DES-NAPI`, "Post-processing"): removes the
+ * --platform` writes them: removes the
  * three outputs of an earlier run, copies the library that cargo reported
  * for the crate's `cdylib` in this compile ({@link reportedLibraries}) to the
  * addon's file, failing where it reported none or several, and writes `index.d.ts` and `index.js` with
@@ -423,7 +419,6 @@ export function reportedLibraries(output: string): Map<string, string[]> {
  * folder of the task's own that holds only the type information of the
  * crate and of the crates of its closure that use napi-derive.
  */
-// @mara implements DES-NAPI
 async function postProcess(
   member: GroupMember,
   reported: readonly string[],

@@ -126,7 +126,7 @@ async function hashTasks(projectGraph, taskIds, overrides) {
 }
 
 // The files of each task's key, as Nx's HashPlanInspector lists them for
-// the check of DES-BUILD-INPUT-CHECK.
+// the build input check.
 async function taskFiles(projectGraph, taskIds) {
   const { readNxJson } = require("nx/src/config/nx-json");
   const { HashPlanInspector } = require("nx/src/hasher/hash-plan-inspector");
@@ -142,7 +142,7 @@ async function taskFiles(projectGraph, taskIds) {
 }
 
 // The commands of each task's runtime inputs, as Nx's HashPlanInspector
-// lists them for the record of a baseline's context (DES-BASELINE).
+// lists them for the record of a baseline's context.
 async function taskRuntime(projectGraph, taskIds) {
   const { readNxJson } = require("nx/src/config/nx-json");
   const { HashPlanInspector } = require("nx/src/hasher/hash-plan-inspector");

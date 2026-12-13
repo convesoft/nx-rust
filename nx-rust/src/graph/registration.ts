@@ -37,18 +37,17 @@ interface Outcome {
  * `createDependencies` and `createMetadata` as methods of the entry's copy, so {@link registrationOf}
  * finds the registration through the copy's `createNodes`. Nothing else that
  * Nx passes to the hooks tells the entries apart: their context is the same
- * for all, and the options of an entry without options are `undefined`
- * (EVD-NX-24-PLUGIN-ENTRIES). An entry's later hooks therefore see only what
+ * for all, and the options of an entry without options are `undefined`. An entry's later
+ * hooks therefore see only what
  * its own `createNodes` discovered, whether Nx runs the entries in one
  * process or each in a worker of its own.
  *
  * Where a call shows that this does not hold, the hook fails rather than
  * answer with another entry's projects ({@link entryRegistration}).
  */
-// @mara implements DES-DISCOVERY
-// @mara implements DES-METADATA-REPORT
-// @mara implements DES-PROJECT-GRAPH
-// @mara implements DES-TARGET-DEFAULT-GUARD
+// @mara implements REQ-MULTI-WORKSPACE
+// @mara implements REQ-INFERRED-PROJECTS
+// @mara implements REQ-TARGET-DEFAULT-GUARD
 export class Registration {
   /** The `createNodes` hook of this entry. */
   readonly createNodes: CreateNodes;
@@ -81,9 +80,9 @@ export class Registration {
         }
         // A copy: in its own process, Nx merges the lists of the nodes it
         // receives without copying them and rewrites the project names in
-        // their dependsOn and inputs in place (EVD-NX-24-PLUGIN-NODES). The
+        // their dependsOn and inputs in place. The
         // graph kept for createDependencies has to stay what the plugin
-        // inferred, which DES-TARGET-DEFAULT-GUARD compares with what Nx
+        // inferred, which the target default check compares with what Nx
         // merged.
         return structuredClone(projectNodes(graph.projects));
       },

@@ -18,7 +18,7 @@ const escapedInDoubleQuotes = new Set(["$", "`", '"', "\\", "\n"]);
 
 /**
  * Splits `value` into words as a POSIX shell splits a command line, without
- * expanding anything (`DES-TARGET-COMMANDS`, paragraph "run").
+ * expanding anything.
  *
  * Words are separated by blanks outside quotes. Single quotes keep every
  * character up to the next single quote. Double quotes keep every character
@@ -32,7 +32,7 @@ const escapedInDoubleQuotes = new Set(["$", "`", '"', "\\", "\n"]);
  * @throws {SplitError} When a quote is not closed, or when `value` ends in a
  *   backslash that escapes nothing.
  */
-// @mara implements DES-TARGET-COMMANDS
+// @mara implements REQ-INFERRED-TARGETS
 export function splitWords(value: string): string[] {
   const words: string[] = [];
   let word = "";

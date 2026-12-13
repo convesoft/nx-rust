@@ -28,12 +28,7 @@ import {
   taskNameVariables,
 } from "../src/executors/task-env";
 
-// VER-BATCHING through real Nx runs with `--batch`, which hands the plugin's
-// tasks to the batch implementation of DES-BATCH: until a strategy of
-// DES-UNIFICATION lets crates share a command (nxr-8f9dz2), the executors do
-// not set preferBatch, and every task of a batch forms a group of one crate,
-// which runs the command that the task runs on its own. group-run.spec.ts
-// covers groups of several crates.
+// Exercise Nx with --batch. group-run.spec.ts covers multi-crate groups.
 
 /** How Nx marks a task that it restored from the cache, with or without copying outputs. */
 const hit = String.raw`\[(?:local cache|existing outputs match the cache, left as is)\]`;
@@ -288,7 +283,7 @@ describe("a batch of the plugin's tasks", () => {
         expect(run.status).toBe(1);
         // check keeps going after an error: only the failed crates and those
         // that need them fail. The test build stops at a compile error, so
-        // every test task of the group fails (DES-BATCH, "Test runs").
+        // every test task of the group fails.
         expect(failedTasks(run.output)).toEqual(
           [
             "breakable:check",
@@ -360,8 +355,7 @@ describe("a batch of the plugin's tasks", () => {
 const terminalSize = { columns: 120, rows: 35 };
 
 /**
- * The ways of running a task that can change what Nx gives its process
- * (`EVD-NX-24-BATCHES`, "Task environment"), each run alone and with
+ * The ways of running a task that can change what Nx gives its process, each run alone and with
  * `--batch`, and those marked `daemon` with the daemon as well. Nx starts a
  * single task in its pseudo-terminal only where the command runs in a
  * terminal, with the dynamic styles, the terminal UI or
@@ -369,7 +363,7 @@ const terminalSize = { columns: 120, rows: 35 };
  * command a terminal through util-linux's `script`, which macOS lacks (its
  * own takes other arguments, and it has no `timeout`): the ways in a
  * terminal run on Linux only, which is where CI runs
- * (`RISK-TERMINAL-ENVIRONMENT-MACOS`). The ways that open Nx's terminal UI
+ * (`RISK-MACOS-UNVERIFIED`). The ways that open Nx's terminal UI
  * give the terminal a `size`, without which Nx runs another output style.
  * On Nx 24.0.6 `--output-style=dynamic` in a terminal with a size opens the
  * terminal UI as `--tui` does, so these two ways differ in the flag and not
@@ -538,6 +532,7 @@ function expectOneEnvironment(
 /** The ways of {@link waysOfRunning} named, where they run. */
 const ways = (...names: string[]) => waysOfRunning.filter((way) => names.includes(way.name));
 
+// @mara verifies ADR-TASK-NAME-VARIABLES
 describe("the environment of a task in a batch", () => {
   it(
     "is the environment that the task's cargo gets in every way of running the task, alone or in a batch, apart from what differs between any two nx commands",
@@ -1024,7 +1019,7 @@ if (chosenToolchain !== undefined && fallbackToolchain !== undefined) {
 
 // binary-tests: every binary prints "plain" as cargo build writes it, and
 // "extra" as cargo test rewrites it in the crates whose test waits for their
-// build (DES-TARGETS), until a test batch puts back what build stored;
+// build, until a test batch puts back what build stored;
 // gated's binary needs a feature that no run turns on.
 const binaries = ["app", "benched", "harnessless", "showcase", "timed", "unit", "untested"];
 
@@ -1050,7 +1045,7 @@ function printed(workspace: FixtureWorkspace): Record<string, string> {
 /**
  * The crates of binary-tests whose executables a whole-workspace cargo test
  * replaces, untested's through its `test = false` target, which the `test`
- * option can select (DES-TEST-RUN, "One test target").
+ * option can select.
  */
 const waitedBuilds = ["app", "benched", "gated", "harnessless", "untested"];
 
@@ -1076,8 +1071,7 @@ describe("the two batch executors", () => {
         expect(status).toBe(0);
         expect(whileHeld.length).toBeGreaterThanOrEqual(waitedBuilds.length);
         // Batched, the test batch puts back what build stored; task by task,
-        // the artifact directory holds what cargo test wrote last (DES-BATCH,
-        // "Files that a test batch puts back").
+        // the artifact directory holds what cargo test wrote last.
         expect(printed(workspace).app).toBe(flags.length > 0 ? "extra" : "plain");
         // Each build entry restores the executable of cargo build.
         for (const name of binaries) {
@@ -1108,8 +1102,7 @@ describe("the two batch executors", () => {
         expect(run.output).toMatch(/Running 11 tasks with @convesoft\/nx-rust:cargo-outputs/);
         expect(run.output).toMatch(/Running \d+ tasks with @convesoft\/nx-rust:cargo\b/);
         expect(run.output).toMatch(/test runs_the_executable_that_cargo_test_built \.\.\. ok/);
-        // The test batch put back what build stored (DES-BATCH, "Files that
-        // a test batch puts back").
+        // The test batch put back what build stored.
         expect(printed(workspace).app).toBe("plain");
 
         for (const name of binaries) {
@@ -1165,7 +1158,7 @@ describe("the two batch executors", () => {
         expect(printed(workspace).app).toBe("plain");
         if (targets.includes("--exclude-task-dependencies")) {
           // A run that excludes task dependencies stores what no later run
-          // restores (DES-LOCKFILE-HASHING); there is nothing more to compare.
+          // restores; there is nothing more to compare.
           return;
         }
         rmSync(join(workspace.root, "rust", "target", "debug", "app"));

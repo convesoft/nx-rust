@@ -5,19 +5,19 @@ import type { CargoDiscovery, CargoWorkspace } from "./discovery";
 import { readLocked, readTargetNames, TargetNames } from "./options";
 import { targetFieldProblems } from "./target-fields";
 
-/** The test runner of a workspace (`DES-TEST-RUN`). */
+/** The test runner of a workspace. */
 export type TestRunner = "cargo" | "nextest";
 
-/** The feature-unification strategy of a workspace (`DES-UNIFICATION`). */
+/** The feature-unification strategy of a workspace. */
 export type FeatureUnification = "hakari" | "cargo" | "workspace-build";
 
-/** A kind of artifact that `artifacts` names (`DES-ARTIFACT-STEPS`). */
+/** A kind of artifact that `artifacts` names. */
 export type ArtifactKind = "napi" | "wasm";
 
 /** The options of one entry of the plugin in `nx.json`, validated. */
 export interface PluginOptions {
   targetNames: TargetNames;
-  /** Locked mode for the plugin's commands (`DES-INVOCATION`); `false` where unset. */
+  /** Locked mode for the plugin's commands; `false` where unset. */
   locked: boolean;
   testRunner?: TestRunner;
   affectedTests?: boolean;
@@ -57,18 +57,18 @@ export interface FileInput {
 /**
  * The settings of one workspace: the plugin options of the entry that
  * received it, with `[workspace.metadata.nx]` of its root manifest laid
- * over them (`DES-PLUGIN-OPTIONS`).
+ * over them.
  */
 export interface WorkspaceSettings {
   /** The workspace's root manifest, relative to the repository root. */
   rootManifest: string;
-  /** Locked mode, from the plugin options only (`DES-INVOCATION`). */
+  /** Locked mode, from the plugin options only. */
   locked: boolean;
   testRunner: TestRunner;
   affectedTests: boolean;
   /**
    * The strategy that the workspace table or the plugin options set.
-   * `undefined` means the default of `DES-UNIFICATION`, which depends on
+   * `undefined` means the default of feature unification, which depends on
    * whether the workspace has a cargo-hakari configuration (nxr-k64tm5).
    */
   featureUnification?: FeatureUnification;
@@ -148,7 +148,7 @@ function found<T>(value: T | undefined, manifest: string): T {
 
 const pluginOptionsLabel = "the options of the @convesoft/nx-rust entry";
 
-/** Each key that a place accepts, in the order of `DES-PLUGIN-OPTIONS`. */
+/** Each key that a place accepts, in declaration order. */
 const keysOf = {
   plugin: [
     "targetNames",
@@ -208,13 +208,12 @@ const placesOf: Record<string, string> = {
 
 /**
  * Reads the options of the plugin's entry in `nx.json`, as Nx passes them to
- * `createNodes`: each setting that `DES-PLUGIN-OPTIONS` gives the plugin
- * options, validated.
+ * `createNodes`, and validates each setting.
  *
  * @throws {Error} When a key is unknown there or a value is invalid, naming
  *   `nx.json` and each such key.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-METADATA-OVERRIDES
 export function readPluginOptions(options: unknown): PluginOptions {
   const problems: string[] = [];
   if (options !== undefined && options !== null && !isTable(options)) {
@@ -250,9 +249,9 @@ export function readPluginOptions(options: unknown): PluginOptions {
 /**
  * Reads `[workspace.metadata.nx]` of each workspace that discovery found,
  * with its `project` table, and `[package.metadata.nx]` of each member that
- * becomes a project, from the `cargo metadata` reports (`DES-METADATA-REPORT`),
- * and combines them with the plugin options by the precedence of
- * `DES-PLUGIN-OPTIONS`: a crate's value wins over the workspace's, which wins
+ * becomes a project, from the `cargo metadata` reports,
+ * and combines them with the plugin options in precedence order.
+ * A crate's value wins over the workspace's, which wins
  * over the plugin options', and tags, `implicitDependencies`, `fileInputs`,
  * `envInputs` and `runtimeInputs` add up.
  *
@@ -260,9 +259,6 @@ export function readPluginOptions(options: unknown): PluginOptions {
  *   value, an `implicitDependencies` entry starting with `!`, or a `project`
  *   table in a root manifest that defines a crate.
  */
-// @mara implements DES-METADATA-TABLES
-// @mara implements DES-PLUGIN-OPTIONS
-// @mara implements REQ-METADATA-OVERRIDES
 export function readSettings(discovery: CargoDiscovery, options: PluginOptions): GraphSettings {
   const problems: string[] = [];
   const workspaces = new Map<CargoWorkspace, WorkspaceSettings>();
@@ -325,12 +321,11 @@ export function readSettings(discovery: CargoDiscovery, options: PluginOptions):
 
 /**
  * The error for a workspace that turns on the selection of affected tests
- * without the nextest runner (`REQ-AFFECTED-TESTS`, `DES-DIAGNOSTICS`): it
+ * without the nextest runner (`REQ-AFFECTED-TESTS`): it
  * names both options, where each of their values comes from, and what to
  * change. `undefined` where the workspace does not select or uses nextest.
  */
 // @mara implements REQ-AFFECTED-TESTS
-// @mara implements DES-DIAGNOSTICS
 export function affectedTestsRunnerProblem(
   rootManifest: string,
   table: { testRunner?: TestRunner; affectedTests?: boolean },
@@ -441,13 +436,13 @@ function readPackageTable(
  * The `fileInputs` of a crate that another crate's inputs name by its
  * folder, beside an edge, such as a path dependency without a project: those
  * of its workspace's table and of its own, each with its manifest, as
- * {@link readSettings} reads them for a project (`DES-INPUTS`). Only that key
+ * {@link readSettings} reads them for a project. Only that key
  * is read.
  *
  * @param report The `cargo metadata` report of the crate's workspace.
  * @param problems Where a value of the wrong type is reported.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-BUILD-SCRIPT-INPUTS
 export function readCrateFileInputs(
   pkg: CargoPackage,
   report: CargoMetadata,
@@ -463,15 +458,14 @@ export function readCrateFileInputs(
  * The variables and commands that a crate adds to its key with `envInputs`
  * and `runtimeInputs` in its workspace's table and in its own, each once, for
  * a crate that another crate's inputs name by its folder in place of an
- * edge, which would have brought them in the crate's named input
- * (`DES-INPUTS`, "Added variables and commands"). Only those keys are read,
+ * edge, which would have brought them in the crate's named input. Only those keys are read,
  * as {@link readSettings} reads them for a project; the plugin options'
  * additions reach every crate of the entry already.
  *
  * @param report The `cargo metadata` report of the crate's workspace.
  * @param problems Where a value of the wrong type is reported.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export function readCrateAddedInputs(
   pkg: CargoPackage,
   report: CargoMetadata,

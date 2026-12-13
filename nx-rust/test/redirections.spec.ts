@@ -27,12 +27,12 @@ import {
   taskOutput,
 } from "./harness";
 
-// Checks the parts of VER-GRAPH about crates that [patch], [replace] and
+// Tests for crates that [patch], [replace] and
 // paths redirect dependencies to. graph.spec.ts checks the edges of
 // patched-workspaces as committed, where rust/Cargo.toml patches model,
 // types and fork; here the same redirections come from elsewhere. The
 // crates with a project behind a redirected crate without one are checked
-// here with their keys as well (VER-CACHE-KEYS).
+// here with their keys as well.
 
 describe("reading redirections", () => {
   let root: string;
@@ -366,6 +366,7 @@ describe("finding the crates below a paths folder", () => {
   });
 });
 
+// @mara verifies REQ-DEPENDENCY-EDGES
 describe("edges to redirected crates", () => {
   let committed: [string, string][];
 
@@ -509,7 +510,7 @@ describe("edges to redirected crates", () => {
         ]) {
           expect(after.output).toContain(text);
         }
-        // Every task of both workspaces repeats it (DES-DIAGNOSTICS).
+        // Every task of both workspaces repeats it.
         for (const task of ["api:fmt-check", "types:fmt-check", "rust:lockfile"]) {
           expect(await printedByTask(workspace, task, `nx-rust: ${config} sets`, env)).toEqual({
             task,
@@ -532,7 +533,7 @@ describe("edges to redirected crates", () => {
     "come from %s that %s leaves out of the files that Nx reads, with a warning that names the file",
     async (subject, _ignoreFile, ignore) => {
       // The Nx daemon does not create the graph again when such a file
-      // changes (EVD-CARGO-REDIRECTIONS).
+      // changes.
       const config = subject !== "the root manifest";
       const file = config ? "rust/.cargo/config.toml" : "rust/Cargo.toml";
       const workspace = FixtureWorkspace.create(
@@ -719,7 +720,7 @@ describe("edges to redirected crates", () => {
 
         expect(status).toBe(0);
         // util has no edge to model, which depends on it, but its targets
-        // hash model's folder (DES-INPUTS, "Redirected crates"); plain has no
+        // hash model's folder; plain has no
         // registry dependency.
         expect(JSON.parse(output.slice(output.indexOf("["))).sort()).toEqual([
           "api",

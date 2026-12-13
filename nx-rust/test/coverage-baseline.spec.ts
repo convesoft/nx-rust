@@ -37,9 +37,7 @@ import {
   writeBaselineContext,
 } from "./harness";
 
-// The coverage baseline target (REQ-BASELINE, DES-BASELINE; VER-TESTING's
-// last paragraph, VER-TARGETS and VER-CONFIGURATION for the target, its name
-// and its options): which collection it runs, the order in which it removes
+// The coverage baseline target (REQ-BASELINE): which collection it runs, the order in which it removes
 // and writes the database and the context record, and its messages for
 // missing tools. A stand-in replays cargo-affected, so that these checks need
 // cargo-nextest and no coverage; affected-coverage.spec.ts runs the real
@@ -98,6 +96,7 @@ describe("the collection's commands", () => {
   });
 });
 
+// @mara verifies REQ-BASELINE
 describe("the choice between collect --diff and a full collection", () => {
   const ok = { code: 0 };
   const report = (options: Parameters<typeof affectedReport>[0]) =>

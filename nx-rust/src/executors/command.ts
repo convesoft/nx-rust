@@ -3,10 +3,10 @@ import { compilingTargets, type InferredTargetName, inferredTargetNames } from "
 import { wasmTriple } from "../graph/wasm";
 
 /**
- * The options of the plugin's targets that its executors declare
- * (`DES-PLUGIN-OPTIONS`). Each takes effect only on the targets that the
+ * The options of the plugin's targets that its executors declare. Each takes effect only
+ * on the targets that the
  * option reference gives it ({@link optionTargets}); a task of any other
- * target ignores it with a warning line (`DES-UNKNOWN-OPTIONS`).
+ * target ignores it with a warning line.
  */
 export interface CargoTargetOptions {
   /** `--features`, joined with commas. */
@@ -29,7 +29,7 @@ export interface CargoTargetOptions {
   args?: string;
   /**
    * `--test` on `test`, for `cargo test` and `cargo nextest run` alike: the
-   * test target that the task runs alone (`DES-TEST-RUN`, "One test target").
+   * test target that the task runs alone.
    */
   test?: string;
   /** Selection of affected tests on `test`; no flag (nxr-tabkjx). */
@@ -38,25 +38,23 @@ export interface CargoTargetOptions {
   wasmTarget?: string;
   /**
    * On the coverage baseline target: always collect everything, never
-   * `collect --diff` (`DES-BASELINE`, the switch for nightly and full runs); no flag.
+   * `collect --diff`; no flag.
    */
   fullCollect?: boolean;
   /**
    * On the coverage baseline target: never start a full collection on its
-   * own, and collect nothing where `collect --diff` cannot run
-   * (`DES-BASELINE`, the switch for batched recollection); no flag.
+   * own, and collect nothing where `collect --diff` cannot run; no flag.
    */
   diffOnly?: boolean;
   /**
    * On the coverage baseline target: how many commits the oldest collection
    * may lie behind `HEAD` before a full collection replaces `--diff`
-   * (`DES-BASELINE`, `RISK-BASELINE-DRIFT`); no flag.
+   * (`RISK-BASELINE-DRIFT`); no flag.
    */
   fullCollectThreshold?: number;
   /**
    * On the coverage baseline target: build the instrumented tests in a build
-   * directory of their own, `target/affected/build` (`DES-BASELINE`,
-   * `DES-BUILD-DIRS`); sets `CARGO_BUILD_BUILD_DIR` for the collection.
+   * directory of their own, `target/affected/build`; sets `CARGO_BUILD_BUILD_DIR` for the collection.
    */
   separateBuildDir?: boolean;
   /** The plugin's version, which the plugin sets for the cache key; no flag. */
@@ -70,7 +68,7 @@ export type TargetOptionName = keyof CargoTargetOptions;
 // also take `targetTriple`: not `test` and the coverage baseline, which runs
 // the tests, and not `napi-build`, which build for the host only in v1
 // (`ADR-V1-SCOPE`), nor `wasm-build`, which always builds for the wasm
-// triple (`DES-WASM`).
+// triple.
 const tripleTargets = compilingTargets.filter(
   (target) =>
     target !== "test" &&
@@ -81,13 +79,12 @@ const tripleTargets = compilingTargets.filter(
 
 /**
  * The targets that take each option, by their default names, as the option
- * reference of `DES-PLUGIN-OPTIONS` gives them. A task of another target
+ * configuration guide gives them. A task of another target
  * ignores the option, also where its executor's schema declares it, because
  * one schema serves every target of the cargo executor, and a target table
- * in Cargo metadata that sets it fails graph creation
- * (`DES-UNKNOWN-OPTIONS`).
+ * in Cargo metadata that sets it fails graph creation.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-METADATA-OVERRIDES
 export const optionTargets: Readonly<Record<TargetOptionName, ReadonlySet<InferredTargetName>>> = {
   features: new Set(compilingTargets),
   allFeatures: new Set(compilingTargets),
@@ -110,20 +107,20 @@ export const optionTargets: Readonly<Record<TargetOptionName, ReadonlySet<Inferr
 
 /**
  * The option that the plugin sets itself, to carry its version into the
- * cache key where Nx has no node for its package (`DES-PLUGIN-OPTIONS`). A
+ * cache key where Nx has no node for its package. A
  * target table in Cargo metadata may not set it.
  */
 export const pluginVersionOption = "pluginVersion" satisfies TargetOptionName;
 
 /**
- * The test target that a task of `test` runs alone, from its `test` option
- * (`DES-TEST-RUN`, "One test target"); `undefined` for every other target
+ * The test target that a task of `test` runs alone, from its `test` option; `undefined`
+ * for every other target
  * and where the option is not set. Such a task forms a group of one crate
- * under every strategy ("Groups of one crate" in `DES-BATCH`), never selects
- * affected tests (`DES-TEST-MODE`), and with nextest runs no doctest step.
+ * under every strategy, never selects
+ * affected tests, and with nextest runs no doctest step.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-BATCH
+// @mara implements REQ-TEST-RUNNER
+// @mara implements REQ-BATCHING
 export function selectedTestTarget(
   target: InferredTargetName,
   options: CargoTargetOptions,
@@ -139,7 +136,7 @@ export function targetTakes(target: InferredTargetName, name: string): boolean {
   );
 }
 
-/** How the commands of a crate's targets name the crate to cargo (`DES-INVOCATION`). */
+/** How the commands of a crate's targets name the crate to cargo. */
 export interface CrateSelection {
   /** The crate's real package name, which `cargo fmt -p` takes. */
   name: string;
@@ -158,25 +155,23 @@ export interface CommandSubject {
   /**
    * The crates that the command selects, all of one workspace, in this
    * order: the task's own crate, or for a group of several tasks one crate
-   * per task (`TERM-GROUP`). Absent for a workspace project without a crate.
+   * per task. Absent for a workspace project without a crate.
    */
   crates?: readonly CrateSelection[];
-  /** Whether the command runs in locked mode (`DES-INVOCATION`). */
+  /** Whether the command runs in locked mode. */
   locked: boolean;
   /** The binary's arguments, which `run` passes after `--`; none for other targets. */
   binaryArguments?: readonly string[];
   /**
    * Whether the workspace uses the `cargo` strategy, under which every
    * command that compiles passes `--config
-   * 'resolver.feature-unification="workspace"'` and `-Zfeature-unification`
-   * (`DES-UNIFICATION`, "How each strategy selects").
+   * 'resolver.feature-unification="workspace"'` and `-Zfeature-unification`.
    */
   workspaceUnification?: boolean;
   /**
    * Whether the command selects the whole workspace with `--workspace` in
    * place of its crates, as a group under `workspace-build` does on the
-   * host, however many tasks it holds (`DES-UNIFICATION`, "How each
-   * strategy selects"). Only the commands that compile take it:
+   * host, however many tasks it holds. Only the commands that compile take it:
    * {@link selectsWorkspace}.
    */
   workspace?: boolean;
@@ -190,7 +185,7 @@ export interface CommandSubject {
 
 // The per-crate targets whose commands compile the crate, and which select
 // the whole workspace under `workspace-build`; `fmt` and `fmt-check` resolve
-// no features and keep selecting their crates (`DES-TARGET-COMMANDS`).
+// no features and keep selecting their crates.
 const compilingCrateTargets: ReadonlySet<InferredTargetName> = new Set([
   "build",
   "check",
@@ -204,8 +199,7 @@ const compilingCrateTargets: ReadonlySet<InferredTargetName> = new Set([
  * Whether a group of tasks of the target with this default name selects the
  * whole workspace with `--workspace` under `workspace-build` on the host:
  * `build`, `check`, `lint` and `test`, whose commands compile their crates
- * with features that the selection would otherwise narrow
- * (`DES-UNIFICATION`). `bench` never joins a batch (`DES-TARGETS`), and
+ * with features that the selection would otherwise narrow. `bench` never joins a batch, and
  * `cargo fmt` resolves no features.
  */
 export function selectsWorkspace(target: InferredTargetName): boolean {
@@ -213,14 +207,14 @@ export function selectsWorkspace(target: InferredTargetName): boolean {
 }
 
 // The cargo subcommand of each per-crate target and its own flags, before the
-// package selection (`DES-TARGET-COMMANDS`).
+// package selection.
 const crateCommands: Partial<Record<InferredTargetName, readonly string[]>> = {
   build: ["build"],
   // The compile steps of `napi-build` and `wasm-build`, plain `cargo build`
-  // commands (`DES-NAPI`, `DES-WASM`).
+  // commands.
   "napi-build": ["build"],
   // `--lib`: a binary of the crate built for the wasm triple writes
-  // `<name>.wasm` too, over the library's (`EVD-WASM-POSTPROCESS`).
+  // `<name>.wasm` too, over the library's.
   "wasm-build": ["build", "--lib"],
   check: ["check"],
   lint: ["clippy"],
@@ -239,9 +233,9 @@ const crateCommands: Partial<Record<InferredTargetName, readonly string[]>> = {
  * the workspace project's targets address the whole workspace. Apart from that,
  * a flag comes only from an option that the target takes
  * ({@link optionTargets}), so that the command is the one that a developer
- * types in the workspace root (`DES-INVOCATION`); `run` passes the binary's
+ * types in the workspace root; `run` passes the binary's
  * arguments after `--`, and the lockfile task runs `cargo update
- * --workspace` (`DES-LOCKFILE-HASHING`). In locked mode every command passes `--locked`,
+ * --workspace`. In locked mode every command passes `--locked`,
  * apart from `update`, whose purpose is to change `Cargo.lock`, `fmt` and
  * `fmt-check`, because `cargo fmt` rejects the flag, and `audit`, because
  * cargo-audit only reads the lockfile and has no such flag; cargo-deny takes
@@ -250,10 +244,6 @@ const crateCommands: Partial<Record<InferredTargetName, readonly string[]>> = {
  * @throws {Error} When a crate's target has no crate, or no specification
  *   where its command takes one.
  */
-// @mara implements DES-INVOCATION
-// @mara implements DES-TARGET-COMMANDS
-// @mara implements DES-WORKSPACE-TARGETS
-// @mara implements REQ-TEST-RUNNER
 export function cargoArguments(subject: CommandSubject, options: CargoTargetOptions): string[] {
   const { target, crates, locked } = subject;
   const taken: CargoTargetOptions = Object.fromEntries(
@@ -275,7 +265,7 @@ export function cargoArguments(subject: CommandSubject, options: CargoTargetOpti
       ...flag(taken.allTargets, "--all-targets"),
       // The compiles of the artifact targets always print cargo's JSON
       // messages, from which the plugin takes the library that it
-      // post-processes (`DES-NAPI`, `DES-WASM`).
+      // post-processes.
       ...(crates.length > 1 || workspace || reportsLibrary(target)
         ? sharedCommandFlags(target)
         : []),
@@ -315,7 +305,7 @@ export function cargoArguments(subject: CommandSubject, options: CargoTargetOpti
 
 /**
  * The commands of `hakari-check`, after `cargo`, in the order in which it
- * runs them (`DES-UNIFICATION`, "Drift"): neither writes a file, and
+ * runs them: neither writes a file, and
  * cargo-hakari takes no `--locked`.
  */
 export const hakariCheckSteps: readonly (readonly string[])[] = [
@@ -325,13 +315,12 @@ export const hakariCheckSteps: readonly (readonly string[])[] = [
 
 /**
  * The flags with which every command that compiles resolves features for
- * the whole workspace under the `cargo` strategy (`DES-UNIFICATION`, "How
- * each strategy selects"): the setting on the command line, which stable
+ * the whole workspace under the `cargo` strategy: the setting on the command line, which stable
  * cargo ignores with a warning, and the unstable flag, which stable cargo
  * rejects, so that a task on a stable toolchain fails with cargo's error
  * instead of compiling with narrowed features.
  */
-// @mara implements DES-UNIFICATION
+// @mara implements REQ-STABLE-FEATURES
 export const workspaceUnificationFlags: readonly string[] = [
   "--config",
   'resolver.feature-unification="workspace"',
@@ -346,15 +335,13 @@ function unificationFlags(subject: CommandSubject): string[] {
 /**
  * The flags that a command for several crates, or for the whole workspace,
  * adds, so that cargo goes on after a crate fails and its output shows each
- * crate's result (`DES-BATCH`): `--keep-going` and JSON messages for
+ * crate's result: `--keep-going` and JSON messages for
  * `build`, `check` and `lint`, and `--no-fail-fast` for `test`. A command
  * of a group of one crate adds none, so that it is the command that a plain
  * `cargo` of that one crate runs, apart from the compiles of `napi-build`
  * and `wasm-build`, which have no plain cargo counterpart and always add
- * them, so that cargo reports the library that they post-process
- * (`DES-NAPI`, `DES-WASM`).
+ * them, so that cargo reports the library that they post-process.
  */
-// @mara implements DES-BATCH
 export function sharedCommandFlags(target: InferredTargetName): string[] {
   switch (target) {
     case "build":
@@ -373,7 +360,7 @@ export function sharedCommandFlags(target: InferredTargetName): string[] {
 /**
  * Whether the compile of the target with this default name always prints
  * cargo's JSON messages, also for one crate: the artifact targets, which
- * take the library that cargo reports in them (`DES-NAPI`, `DES-WASM`).
+ * take the library that cargo reports in them.
  */
 export function reportsLibrary(target: InferredTargetName): boolean {
   return target === "napi-build" || target === "wasm-build";
@@ -382,7 +369,7 @@ export function reportsLibrary(target: InferredTargetName): boolean {
 /**
  * Whether the command of the target with this default name selects crates
  * by their package ID specifications: every per-crate command but `cargo
- * fmt`, which takes package names only (`DES-INVOCATION`).
+ * fmt`, which takes package names only.
  */
 export function selectsBySpecification(target: InferredTargetName): boolean {
   return crateCommands[target] !== undefined && target !== "fmt" && target !== "fmt-check";
@@ -392,16 +379,16 @@ export function selectsBySpecification(target: InferredTargetName): boolean {
  * The arguments with which the command of the target with this default name
  * selects `crates`, all of one workspace: `-p` and each crate's package ID
  * specification, in the given order, or for `cargo fmt` `-p` and each
- * crate's package name (`DES-INVOCATION`). A bare name is not enough for the
+ * crate's package name. A bare name is not enough for the
  * other commands: cargo matches it against every package that the selection
  * reaches, where a dependency can have a member's name, also with its
  * version, and the plugin, which reads the workspace without dependencies,
- * cannot tell where that happens (`EVD-CARGO-PACKAGE-SPECS`).
+ * cannot tell where that happens.
  *
  * @throws {Error} When the target's command takes specifications and a
  *   crate has none.
  */
-// @mara implements DES-INVOCATION
+// @mara implements REQ-INFERRED-TARGETS
 export function crateSelection(
   target: InferredTargetName,
   crates: readonly CrateSelection[],
@@ -421,8 +408,8 @@ export function crateSelection(
 }
 
 /**
- * The arguments of `cargo nextest run` for the tests of a group's crates
- * (`DES-TEST-RUN`, step 3), before the plugin's tool configuration file,
+ * The arguments of `cargo nextest run` for the tests of a group's crates, before the
+ * plugin's tool configuration file,
  * which the group adds when it runs the step ({@link withToolConfiguration}):
  *
  * - where the command selects the whole workspace, `--workspace` and the
@@ -436,19 +423,15 @@ export function crateSelection(
  *   repository's default filter leaves out, passes as it does under `cargo
  *   test`, where nextest would fail with exit code 4;
  * - `--test` for the `test` option, which nextest passes on to the `cargo
- *   test --no-run` that it builds with (`EVD-CARGO-TEST-TARGET-SELECTOR`);
+ *   test --no-run` that it builds with;
  * - the feature flags, `--cargo-profile` for the `profile` option, because
- *   nextest's own `--profile` names a profile of its configuration
- *   (`EVD-NEXTEST-CARGO-FLAGS`), the flags of the `cargo` strategy
+ *   nextest's own `--profile` names a profile of its configuration, the flags of the `cargo` strategy
  *   ({@link workspaceUnificationFlags}), which nextest passes on to cargo,
  *   and `--locked`.
  *
  * No `--profile` and no `--ignore-default-filter`: the repository's nextest
- * configuration applies as for a plain `cargo nextest run` ("nextest's
- * configuration" in `DES-TEST-RUN`).
+ * configuration applies as for a plain `cargo nextest run`.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-PLUGIN-OPTIONS
 function nextestArguments(subject: CommandSubject, taken: CargoTargetOptions): string[] {
   const crates = subject.crates ?? [];
   if (crates.length === 0) {
@@ -475,18 +458,16 @@ function nextestArguments(subject: CommandSubject, taken: CargoTargetOptions): s
 export const maxFiltersetBytes = 64 * 1024;
 
 /**
- * The `-E` arguments that select a group's packages for nextest
- * (`DES-TEST-RUN`, "Under `workspace-build`"): `package(=a) | package(=b)`,
+ * The `-E` arguments that select a group's packages for nextest: `package(=a) | package(=b)`,
  * where `=` matches each name exactly, split into several arguments, which
  * nextest unites, so that none exceeds {@link maxFiltersetBytes}: Linux
- * refuses one argument of more than 128 KiB (`EVD-CARGO-AFFECTED-REPORT`).
+ * refuses one argument of more than 128 KiB.
  * A package name holds no character that a filterset escapes.
  *
  * In affected mode (nxr-tabkjx), each argument is intersected with a part of
  * the selection, `(<group's filterset>) & (<part>)`; that is the one place
  * where the selection joins the command.
  */
-// @mara implements DES-TEST-RUN
 export function nextestFiltersets(packages: readonly string[]): string[] {
   const parts: string[] = [];
   let current = "";
@@ -510,8 +491,7 @@ export function nextestFiltersets(packages: readonly string[]): string[] {
 export const nextestToolName = "nx-rust";
 
 /**
- * The arguments of a nextest step with the plugin's tool configuration file
- * (`DES-TEST-RUN`, "nextest's configuration"): `--tool-config-file
+ * The arguments of a nextest step with the plugin's tool configuration file: `--tool-config-file
  * nx-rust:<file>` after `nextest run`. The file is written for each run, so
  * the step's arguments name it only once it exists.
  *
@@ -547,10 +527,9 @@ function flag(on: boolean | undefined, name: string): string[] {
 }
 
 /**
- * What a step of a group reads from cargo's output (`DES-BATCH`): one
+ * What a step of a group reads from cargo's output: one
  * command of the target (`command`), or one of the three steps of `test`
- * with the `cargo` runner under `workspace-build` (`DES-TEST-RUN`, "Under
- * `workspace-build`"): the build of every test executable (`tests-build`),
+ * with the `cargo` runner under `workspace-build`: the build of every test executable (`tests-build`),
  * the test binaries through the selecting runner (`test-binaries`) and the
  * doctests (`doctests`); or, with the nextest runner, `cargo nextest run`
  * for several crates or the whole workspace (`nextest`), whose results come
@@ -575,14 +554,13 @@ export interface CargoStep {
 
 /**
  * The arguments of `cargo nextest list --message-format json` for the tests
- * that a `cargo nextest run` with `runArgs` is to run (`DES-TEST-RUN`, step
- * 4): the same selection, filtersets, feature and profile flags and
+ * that a `cargo nextest run` with `runArgs` is to run: the same selection, filtersets,
+ * feature and profile flags and
  * `--locked`, without the flags that only a run takes, `--no-fail-fast` and
  * `--no-tests`. nextest gives each test of the list a `filter-match` after
  * the same filters, the repository's default filter among them, and with the
- * same environment the same profile applies (`EVD-NEXTEST-RUNNER-STEPS`).
+ * same environment the same profile applies.
  */
-// @mara implements DES-TEST-RUN
 export function nextestListArguments(runArgs: readonly string[]): string[] {
   return [
     "nextest",
@@ -593,7 +571,7 @@ export function nextestListArguments(runArgs: readonly string[]): string[] {
   ];
 }
 
-/** The selecting runner of the test binaries' step (`DES-TEST-RUN`, "The runner program"). */
+/** The selecting runner of the test binaries' step. */
 export interface SelectingRunner {
   /** The host's triple, as `rustc -vV` names it in the workspace root with the group's environment. */
   host: string;
@@ -602,14 +580,13 @@ export interface SelectingRunner {
 }
 
 /**
- * The steps of a group's cargo commands (`DES-BATCH`): one command, as
+ * The steps of a group's cargo commands: one command, as
  * {@link cargoArguments} builds it, for every target but `hakari-check`,
  * which runs the two commands of {@link hakariCheckSteps}, `test` with the
  * nextest runner, and `test` with the `cargo` runner on a group that selects
  * the whole workspace.
  *
- * With the `cargo` runner, such a group has three steps (`DES-TEST-RUN`,
- * "Under `workspace-build`"):
+ * With the `cargo` runner, such a group has three steps:
  *
  * 1. `cargo test --workspace --no-run`, which compiles every test executable,
  *    the binaries that integration tests use and every example;
@@ -618,8 +595,7 @@ export interface SelectingRunner {
  *    through `--config 'target.<host>.runner=[…]'`, in TOML strings;
  * 3. `cargo test --workspace --doc --no-fail-fast`, without the runner.
  *
- * With the nextest runner, every group has two (`DES-TEST-RUN`, steps 3 and
- * 5): `cargo nextest run` ({@link cargoArguments}), which builds every test
+ * With the nextest runner, every group has two: `cargo nextest run` ({@link cargoArguments}), which builds every test
  * binary before it runs one, and `cargo test --doc` for the doctests, which
  * nextest does not run (`REQ-DOCTESTS`), selecting the crates as the first
  * step does: `--workspace`, or each crate with `-p`. The first step is a
@@ -631,18 +607,14 @@ export interface SelectingRunner {
  * Each step passes the same feature and profile flags and `--locked` as
  * the others, so that every step resolves the same features
  * (`REQ-STABLE-FEATURES`) and reuses what the steps before it compiled; the
- * profile is `--cargo-profile` for nextest and `--profile` for cargo
- * (`EVD-NEXTEST-CARGO-FLAGS`).
+ * profile is `--cargo-profile` for nextest and `--profile` for cargo.
  *
  * @param runner The selecting runner, which a `test` group of the `cargo`
  *   runner that selects the whole workspace needs.
  * @throws {Error} As {@link cargoArguments} does, and for such a group
  *   without a runner.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-UNIFICATION
 // @mara implements REQ-DOCTESTS
-// @mara implements DES-TEST-PHASES
 export function cargoSteps(
   subject: CommandSubject,
   options: CargoTargetOptions,
@@ -670,7 +642,7 @@ export function cargoSteps(
         }
       : { kind: "command", args: cargoArguments(subject, options) };
     // A plain `cargo test --test <name>` runs no doctest, and `cargo test
-    // --doc` rejects `--test` beside it (`DES-TEST-RUN`, "One test target").
+    // --doc` rejects `--test` beside it.
     if (taken.test !== undefined) {
       return [run];
     }

@@ -16,7 +16,7 @@ import {
   removeSharedRegistry,
 } from "./harness";
 
-// Checks group 7 of VER-RELEASE: `nx release publish` with the plugin's
+// Release checks: `nx release publish` with the plugin's
 // publish executor, with the real Nx and cargo, in copies of the fixture
 // publish-crates, each with an empty harness registry (`SparseRegistry`),
 // whose server the file's tests share, that stands in for crates.io and
@@ -56,6 +56,8 @@ function seedOldBase(copy: PublishCopy): void {
 afterAll(removeSharedRegistry);
 
 describe("nx release publish", () => {
+  // @mara verifies REQ-RELEASE
+  // @mara verifies ADR-BATCHED-PUBLISH
   it(
     "uploads the crates in dependency order with one call per workspace, leaves out versions that the registry has, and never publishes a crate with publish = false",
     async () => {
@@ -306,10 +308,9 @@ describe("nx release publish", () => {
       await withPublishCopy({}, async (copy) => {
         // Whether uncommitted changes stop publishing is cargo's own check,
         // which the plugin leaves alone and to which it adds none
-        // (DES-RELEASE, "Credentials and tree"; RISK-UNCOMMITTED-PUBLISH).
+        // (RISK-UNCOMMITTED-PUBLISH).
         // Cargo 1.91 does not refuse them in a Cargo workspace below the
-        // repository root, as the fixture's are, while 1.97 and later do
-        // (EVD-CARGO-PUBLISH, fourth session), so the test records what
+        // repository root, as the fixture's are, while 1.97 and later do, so the test records what
         // cargo does on each version, not a promise of the plugin.
         const cargoRefuses = !cargoIn(copy, "rust", "--version").output.startsWith("cargo 1.91.");
         /** How a run ended, whether cargo refused it with the plugin's line, and what the registry holds. */
