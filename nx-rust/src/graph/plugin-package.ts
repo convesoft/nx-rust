@@ -36,6 +36,7 @@ export function pluginVersion(): string {
  * lockfiles.
  */
 // @mara implements REQ-INPUT-FILES
+// @mara implements REQ-ARTIFACT-CACHE
 export async function npmInputs(
   workspaceRoot: string,
   nxJson: NxJsonConfiguration | undefined,
@@ -70,9 +71,20 @@ export async function npmInputs(
 export function listsPackage(lockfile: string, contents: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   switch (lockfile) {
-    case "pnpm-lock.yaml":
+    case "pnpm-lock.yaml": {
+      // An override can name a version even when no importer installs it.
       // `'@scope/name@1.0.0':` (v9), `/@scope/name@1.0.0:` (v6), `/@scope/name/1.0.0:` (v5).
-      return new RegExp(`^\\s+['"]?/?${escaped}[@/]\\d`, "m").test(contents);
+      const entry = new RegExp(`^  ['"]?/?${escaped}[@/]\\d`);
+      let inPackages = false;
+      for (const line of contents.split("\n")) {
+        if (/^[^\s#]/.test(line)) {
+          inPackages = line.startsWith("packages:");
+        } else if (inPackages && entry.test(line)) {
+          return true;
+        }
+      }
+      return false;
+    }
     case "package-lock.json": {
       try {
         const entry = JSON.parse(contents)?.packages?.[`node_modules/${name}`];

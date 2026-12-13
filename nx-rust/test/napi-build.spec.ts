@@ -21,6 +21,7 @@ import {
   hakariConfiguration,
   packageSpec,
   pathWith,
+  pnpmLockfile,
   runNx,
   StubHakari,
   stagedArgs,
@@ -278,6 +279,12 @@ describe("napi-build", () => {
       const parser = (version: string) =>
         JSON.stringify({ name: "parser", version, peerDependencies: { formatter: "1" } });
       const workspace = create({
+        "package.json": JSON.stringify({ name: "repo", devDependencies: { "left-pad": "1.3.0" } }),
+        "node_modules/.modules.yaml": "{}\n",
+        "pnpm-lock.yaml": pnpmLockfile(null).replace(
+          "importers:",
+          "overrides:\n  '@napi-rs/cli@3': 3.10.12\n\nimporters:",
+        ),
         [`${modules}/@napi-rs/cli/package.json`]: JSON.stringify({
           name: "@napi-rs/cli",
           version: "3.10.12",

@@ -195,9 +195,9 @@ const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
  * - `externalDependencies` for the CLI when Nx has its npm node;
  * - a `runtime` input that prints the version of `@napi-rs/cli` resolved from
  *   the crate and a hash of its installed dependency versions. The crate can
- *   resolve a different copy from the one in the graph. The command names Node, the script and
- *   the folder by paths that reach no key, as the artifact folder input of
- *   `build` does. Where the script cannot run, as for a plugin that Nx loads
+ *   resolve a different copy from the one in the graph. As with the artifact
+ *   folder input of `build`, the paths to Node, the script and the folder
+ *   stay out of the key. Where the script cannot run, as for a plugin that Nx loads
  *   from its TypeScript source, it prints a line that says so and a random
  *   value, new at each evaluation, so that no stored result is restored
  *   ({@link scriptInputCommand});
@@ -215,6 +215,7 @@ const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
  * toolchain input, which prints what `rustc -Vv` writes, `host:` included.
  *
  * @param root The crate's folder, relative to the repository root.
+ * @param napiCliNode Whether Nx can hash the CLI through the JS lockfile.
  */
 // @mara implements REQ-ARTIFACT-CACHE
 export function napiInputs(root: string, napiCliNode: boolean, header?: string): InputDefinition[] {

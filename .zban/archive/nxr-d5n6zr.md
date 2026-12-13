@@ -38,3 +38,5 @@ The same local probe changed the es-toolkit task hash from 13528480005849190894 
 Both new hash tests failed on the old code. `pnpm nx test nx-rust --testPathPatterns=napi-build.spec.ts --skip-nx-cache --runInBand` passed all 19 tests after the fix. A separate check of the built script matched keys across two checkout paths with a symlink cycle and detected an added optional dependency.
 
 Passed `pnpm nx run-many -t build lint --parallel=1`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. CI on the pull request covers the full unit and end-to-end suites.
+
+After review, a pnpm override naming @napi-rs/cli@3 with no CLI package entry made Nx fail hashing with an external dependency lookup error. The check now reads only package entries. The crate-local CLI test exercises that override. Documented optional and peer dependency costs, the fallback when a version is missing and the limits of version-based detection. All 19 napi-build and 47 caching tests passed serially with the Nx hasher, along with build, lint, formatting, Mara schema and project validation, and zban checks.

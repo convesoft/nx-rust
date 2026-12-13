@@ -277,7 +277,11 @@ Rust tasks hash nx-rust and its dependencies when Nx analyzes the JS lockfile
 and finds the plugin there. `napi-build` also hashes `@napi-rs/cli` and its
 dependencies when Nx finds that package. Even without a lockfile, `napi-build`
 checks the installed versions that the crate uses to generate the types and
-JS loader.
+JS loader. This includes optional and peer dependencies, so a change can
+trigger a rebuild even if the generated files stay the same. Without an Nx
+package node, edits to installed code that preserve versions and dependency
+relationships leave the key unchanged. If a dependency manifest cannot be
+read or lacks a version, the runtime check prevents cache reuse.
 
 For tasks that name these npm packages, `projectsAffectedByDependencyUpdates`
 in the `@nx/js` section of `pluginsConfig` in `nx.json` controls selection.
