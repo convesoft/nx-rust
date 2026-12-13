@@ -1,7 +1,7 @@
 import type { NxJsonConfiguration, PluginConfiguration } from "@nx/devkit";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { nxRequirePaths } from "../compatibility/nx-bridge";
+import { nxRequirePaths, resolveFromRepository } from "../compatibility/nx-bridge";
 import type { PluginInput } from "./inputs";
 import { napiCliPackage } from "./napi";
 import { filesNxSees } from "./visibility";
@@ -44,9 +44,60 @@ function ownEntryPoints(): Set<string> {
   return entryPoints;
 }
 
-/** The version in the plugin's own `package.json`. */
-export function pluginVersion(): string {
-  return JSON.parse(readFileSync(join(packageFolder, "package.json"), "utf8")).version;
+function packageVersion(manifest: string): string | undefined {
+  const version: unknown = JSON.parse(readFileSync(manifest, "utf8"))?.version;
+  return typeof version === "string" && version.trim() !== "" ? version : undefined;
+}
+
+const packageSpecifier = `${pluginPackageName}/package.json`;
+
+function rootPackageManifest(workspaceRoot: string): string | undefined {
+  try {
+    return require.resolve(packageSpecifier, { paths: [workspaceRoot] });
+  } catch {
+    return undefined;
+  }
+}
+
+// Nx 24's readExecutorJson searches the root first. Graph plugins use
+// installation-first resolution, and a path or alias can select another copy.
+function pluginInput(workspaceRoot: string, listed: boolean): PluginInput {
+  const unknownVersion: PluginInput = {
+    kind: "uncached",
+    reason:
+      "nx-rust cannot determine the graph plugin and executor versions. Check the installed @convesoft/nx-rust packages",
+  };
+  try {
+    const root = rootPackageManifest(workspaceRoot);
+    const executor =
+      root ??
+      require.resolve(packageSpecifier, {
+        paths: [
+          workspaceRoot,
+          dirname(resolveFromRepository("nx/src/command-line/run/executor-utils", workspaceRoot)),
+          process.cwd(),
+          ...nxRequirePaths(workspaceRoot),
+        ],
+      });
+    const graph = join(packageFolder, "package.json");
+    const graphVersion = packageVersion(graph);
+    const samePackage = realpathSync(graph) === realpathSync(executor);
+    const executorVersion = samePackage ? graphVersion : packageVersion(executor);
+    if (graphVersion === undefined || executorVersion === undefined) {
+      return unknownVersion;
+    }
+    const packageName = listed && root !== undefined ? pluginPackageName : undefined;
+    if (samePackage && packageName !== undefined) {
+      return { kind: "node", packageName };
+    }
+    return {
+      kind: "option",
+      version: samePackage ? graphVersion : JSON.stringify([graphVersion, executorVersion]),
+      packageName,
+    };
+  } catch {
+    return unknownVersion;
+  }
 }
 
 /**
@@ -54,8 +105,8 @@ export function pluginVersion(): string {
  *
  * Naming a package without an npm node in `externalDependencies` fails
  * hashing. Only name packages listed in the lockfile that Nx analyses.
- * For the plugin, also check that Nx runs the installed copy. Otherwise
- * the `pluginVersion` option carries its version. The CLI always has a
+ * The root npm node covers the root package. For separate copies,
+ * `pluginVersion` carries both versions. The CLI always has a
  * separate runtime input for the copy that the crate resolves.
  *
  * The lockfile counts as analysed as Nx's JS plugin decides it in Nx 24: the
@@ -73,7 +124,6 @@ export async function npmInputs(
   workspaceRoot: string,
   nxJson: NxJsonConfiguration | undefined,
 ): Promise<{ plugin: PluginInput; napiCliNode: boolean }> {
-  const option: PluginInput = { kind: "option", version: pluginVersion() };
   const lockfile = lockfileName(workspaceRoot, nxJson);
   if (
     !analysesLockfile(workspaceRoot, nxJson) ||
@@ -81,14 +131,11 @@ export async function npmInputs(
     !existsSync(join(workspaceRoot, lockfile)) ||
     !(await filesNxSees(workspaceRoot, [lockfile])).has(lockfile)
   ) {
-    return { plugin: option, napiCliNode: false };
+    return { plugin: pluginInput(workspaceRoot, false), napiCliNode: false };
   }
   const contents = readFileSync(join(workspaceRoot, lockfile), "utf8");
   return {
-    plugin:
-      runsFromInstalledPackage(workspaceRoot) && listsPackage(lockfile, contents, pluginPackageName)
-        ? { kind: "node", packageName: pluginPackageName }
-        : option,
+    plugin: pluginInput(workspaceRoot, listsPackage(lockfile, contents, pluginPackageName)),
     napiCliNode: listsPackage(lockfile, contents, napiCliPackage),
   };
 }
@@ -130,21 +177,6 @@ export function listsPackage(lockfile: string, contents: string, name: string): 
       return new RegExp(`^"?${escaped}@(npm:)?[\\^~>=<]*\\d`, "m").test(contents);
     default:
       return false;
-  }
-}
-
-// Whether this module belongs to the package that the repository installs
-// under the plugin's name. The installed package's `src` is the folder that
-// this module's `src` resolves to; a plugin that `nx.json` names by path has
-// another.
-function runsFromInstalledPackage(workspaceRoot: string): boolean {
-  try {
-    const installed = dirname(
-      require.resolve(`${pluginPackageName}/package.json`, { paths: [workspaceRoot] }),
-    );
-    return realpathSync(join(installed, "src")) === realpathSync(join(packageFolder, "src"));
-  } catch {
-    return false;
   }
 }
 

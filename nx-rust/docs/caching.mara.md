@@ -14,7 +14,7 @@ A cache hit restores only the [outputs of the target](#what-is-stored).
 | External dependencies        | The [locked packages](#lockfile-changes) the crate reaches, or those of all members with `cargo` or `workspace-build`             |
 | Member manifests             | With `hakari`, the hack crate's `Cargo.toml` and `.config/hakari.toml`. Otherwise, every member's `Cargo.toml`                    |
 | Crates outside the workspace | With `cargo` or `workspace-build`, all members' external path crates, including their declared file, variable, and command inputs |
-| Plugin                       | Version of nx-rust and its npm dependencies when your JS lockfile lists nx-rust                                                   |
+| Plugin                       | Versions of the graph plugin and executor, plus npm dependencies when Nx analyzes the root package                                |
 | Node addons                  | For `napi-build`, the versions of `@napi-rs/cli` and its dependencies installed for the crate                                     |
 | Tool configuration           | Clippy configuration for `lint`, rustfmt configuration for `fmt-check`, and `.config/nextest.toml` for nextest                    |
 | Environment                  | The [variables for this target](#environment-variables) and any extra variables and commands you declare                          |
@@ -728,6 +728,10 @@ of all Cargo members, including members ignored by Nx or excluded by the
 plugin entry. Include their declared inputs and follow normal and build
 path dependencies beyond the workspace. For crates Nx cannot see, include
 the variables and commands that Cargo reports.
+
+Each key covers the versions of nx-rust that infer the target and run its
+executor. If the plugin cannot determine either version, it disables caching
+for the target.
 
 When creating the graph, the plugin warns about build or check settings in
 [external or ignored Cargo configuration](#cargo-configuration-that-nx-does-not-hash).

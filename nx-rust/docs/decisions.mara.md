@@ -701,7 +701,13 @@ Nx cannot order a separate Cargo process that writes the same executable. Avoid 
 | Kind      | operational                                           |
 | Threatens | [REQ-BASELINE](ci.mara.md#01M78FHG7FMF300FJ3R9NCWRAZ) |
 
-A stale baseline widens the diff and can trigger a full collection. Measure collection cost and selection on real repositories before tuning the threshold.
+With an old baseline, a pull request can run tests for earlier changes as well as
+its own. The extra work depends on which code changed and which tests cover it.
+
+When the oldest collection exceeds `fullCollectThreshold`, `coverage-baseline`
+collects the full suite by default. The threshold does not limit test selection
+on pull requests. Measure both the extra tests and the cost of refreshing coverage
+in your repository before tuning the threshold.
 
 ---
 

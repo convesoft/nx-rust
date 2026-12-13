@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
 import {
   defaultFullCollectThreshold,
@@ -102,6 +103,7 @@ export async function collectBaseline(
       );
     }
     prepared = prepareTask(executor, options, context, env);
+    checkTaskCargo(prepared.cwd, env);
     for (const warning of prepared.warnings) {
       console.warn(warning);
     }
@@ -122,6 +124,12 @@ export async function collectBaseline(
     }
     collected = await collectionContext(prepared, context, env);
   } catch (error) {
+    if (error instanceof UnsupportedCargoError) {
+      console.error(
+        `${context.projectName}:${context.targetName}: ${error.messageFor("this workspace")}`,
+      );
+      return { success: false };
+    }
     if (error instanceof TaskError) {
       console.error(error.message);
       return { success: false };
