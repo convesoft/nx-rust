@@ -8,6 +8,7 @@ import {
   HARNESS_TIMEOUT,
   HiddenCargoAffected,
   initGitRepository,
+  patchInspector,
   runNx,
   StubCargoAffected,
   taskCalls,
@@ -109,6 +110,63 @@ class AffectedFixture {
 const basicsChange = (text: string) => text.replace("x * 2", "x + x");
 
 describeWithNextest("affected runs with a report in hand", () => {
+  // @mara verifies REQ-SELECTION-SAFETY
+  describe.each(["--batch=false", "--batch"])("input changes during selection (%s)", (mode) => {
+    it(
+      "runs app tests when Nx shares a scan that missed a new dependency input",
+      async () => {
+        // app:test depends on runner:build, which writes after Nx first lists the workspace.
+        const fixture = new AffectedFixture({
+          "rust/crates/runner/build.rs":
+            'fn main() { std::fs::write("../basics/generated.txt", "ok").unwrap(); }',
+        });
+        try {
+          await fixture.baseline();
+          fixture.report([{ path: "crates/basics/generated.txt", tracked: false }], []);
+
+          // Read the archive from before the write, as Nx can after waiting on nx_files.lock.
+          patchInspector(fixture.workspace, "global.NX_PLUGIN_WORKER = true;");
+          const run = await fixture.run(["run", "app:test", mode]);
+          expect(readFileSync(join(fixture.rust, "crates/basics/generated.txt"), "utf8")).toBe(
+            "ok",
+          );
+          expect(run.status).toBe(0);
+          expect(run.output).toContain("app:test: nextest ran 4 tests of app");
+        } finally {
+          fixture.remove();
+        }
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it.each(["new.txt", "ignored.txt"])(
+      "runs app tests when status creates a declared input at shared/%s",
+      async (file) => {
+        const fixture = new AffectedFixture({
+          "rust/crates/app/Cargo.toml": (manifest) =>
+            manifest.replace("shared/data.txt", "shared/**"),
+          "shared/.gitignore": "ignored.txt\n",
+        });
+        try {
+          await fixture.baseline();
+          fixture.report([], []);
+          const run = await fixture.run(
+            ["run", "app:test", mode],
+            fixture.env({ NX_RUST_STUB_STATUS_WRITE: `../shared/${file}` }),
+          );
+          expect(run.status).toBe(0);
+          expect(run.output).toContain("app:test: nextest ran 4 tests of app");
+          if (file === "ignored.txt") {
+            expect(run.output).toContain("git ignores shared/ignored.txt");
+          }
+        } finally {
+          fixture.remove();
+        }
+      },
+      HARNESS_TIMEOUT,
+    );
+  });
+
   // @mara verifies REQ-SELECTION-SAFETY
   it(
     "runs every test of the second group when the first group's doctests write a new input",
