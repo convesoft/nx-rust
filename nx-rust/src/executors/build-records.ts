@@ -4,8 +4,8 @@ import { type PickedTriples, pickedTriples } from "../cargo/target-triples";
 import {
   binaryRecordName,
   type BuildRecordSource,
-  libraryRecordName,
-  unprefixedLibraryRecordName,
+  isWasmTriple,
+  libraryRecordNames,
 } from "../graph/build-records";
 
 /** What a `build` task's options say about the cargo call, as far as the records depend on it. */
@@ -187,7 +187,8 @@ export function nameRecords(
           triple,
         }))
       : [{ folder: hostFolder }];
-  const shared = new Set(source.shared);
+  const native = new Set(source.shared);
+  const wasm = new Set(source.sharedWasm ?? source.shared);
   const records: NamedRecord[] = [];
   const add = (
     kind: NamedRecord["kind"],
@@ -196,7 +197,8 @@ export function nameRecords(
     followsTriple: boolean,
   ) => {
     for (const { folder, triple } of followsTriple ? tripleFolders : [{ folder: hostFolder }]) {
-      for (const name of names(followsTriple ? triple : undefined)) {
+      const shared = isWasmTriple(triple) ? wasm : native;
+      for (const name of names(triple)) {
         if (shared.has(name)) {
           continue;
         }
@@ -285,34 +287,6 @@ function splitMakeWords(line: string): string[] {
     words.push(word);
   }
   return words;
-}
-
-/**
- * The records that cargo exports for a library with these crate types built
- * for `triple`, `undefined` for the host:
- * `lib<name>.d`, and for a `cdylib` built for a wasm triple, whose file is
- * `<name>.wasm` without the `lib` prefix, `<name>.d` in its place, beside
- * `lib<name>.d` where the library has another crate type as well, as cargo
- * 1.100.0 writes them for `wasm32-unknown-unknown`.
- * A graph that recorded no crate types names `lib<name>.d`.
- */
-export function libraryRecordNames(
-  name: string,
-  crateTypes: readonly string[] | undefined,
-  triple: string | undefined,
-): string[] {
-  const unprefixed =
-    crateTypes !== undefined &&
-    crateTypes.includes("cdylib") &&
-    triple !== undefined &&
-    /^wasm(32|64)-/.test(triple);
-  if (!unprefixed) {
-    return [libraryRecordName(name)];
-  }
-  return [
-    unprefixedLibraryRecordName(name),
-    ...(crateTypes.some((type) => type !== "cdylib") ? [libraryRecordName(name)] : []),
-  ];
 }
 
 // The folder cargo names after a triple: the triple, or the file stem of a

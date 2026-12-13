@@ -1,5 +1,6 @@
 import type { CargoPackage } from "../cargo/metadata";
 import type { PickedTriples } from "../cargo/target-triples";
+import { namedArtifacts } from "./artifact-names";
 import type { InferredTargetName } from "./targets";
 
 /**
@@ -122,8 +123,8 @@ export function uncachedReason(
  * - `build`: the executable of each binary target, and the `cdylib` and
  *   `staticlib` files of the library, in the artifact directory's folder
  *   for each triple that the task builds for and its profile
- *   ({@link tripleFolders}). A library's file is named for both Linux and
- *   macOS, and Nx stores what exists.
+ *   ({@link tripleFolders}). A cdylib is named for Linux, macOS and
+ *   wasm, and Nx stores what exists.
  * - `doc`: the whole `doc` folder of the artifact directory, or of each
  *   triple's folder where the task builds for a triple.
  *
@@ -156,25 +157,9 @@ export function targetOutputs(
   return folders.flatMap((folder) => files.map((file) => `${folder}/${profileFolder}/${file}`));
 }
 
-/**
- * The names of a crate's final artifacts in a profile folder, which the
- * outputs of its `build` name ({@link targetOutputs}): the
- * executable of each binary target, and the `cdylib` and `staticlib` files
- * of the library, a `cdylib` named for both Linux and macOS.
- */
+/** Final artifacts declared by build, including the macOS spelling of a cdylib. */
 export function finalFileNames(pkg: CargoPackage): string[] {
-  const files: string[] = [];
-  for (const cargoTarget of pkg.targets) {
-    if (cargoTarget.kind.includes("bin")) {
-      files.push(cargoTarget.name);
-    }
-    const library = cargoTarget.name.replace(/-/g, "_");
-    if (cargoTarget.kind.includes("cdylib")) {
-      files.push(`lib${library}.so`, `lib${library}.dylib`);
-    }
-    if (cargoTarget.kind.includes("staticlib")) {
-      files.push(`lib${library}.a`);
-    }
-  }
-  return files;
+  return namedArtifacts(pkg)
+    .filter(({ declared }) => declared)
+    .flatMap(({ file }) => (file.endsWith(".so") ? [file, file.slice(0, -3) + ".dylib"] : [file]));
 }

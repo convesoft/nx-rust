@@ -14,7 +14,7 @@ A cache hit restores only the [outputs of the target](#what-is-stored).
 | External dependencies        | The [locked packages](#lockfile-changes) the crate reaches, or those of all members with `cargo` or `workspace-build`             |
 | Member manifests             | With `hakari`, the hack crate's `Cargo.toml` and `.config/hakari.toml`. Otherwise, every member's `Cargo.toml`                    |
 | Crates outside the workspace | With `cargo` or `workspace-build`, all members' external path crates, including their declared file, variable, and command inputs |
-| Plugin                       | Version of nx-rust and its npm dependencies when your JS lockfile lists nx-rust                                                   |
+| Plugin                       | Versions of the graph plugin and executor, plus npm dependencies when Nx analyzes the root package                                |
 | Node addons                  | For `napi-build`, the versions of `@napi-rs/cli` and its dependencies installed for the crate                                     |
 | Tool configuration           | Clippy configuration for `lint`, rustfmt configuration for `fmt-check`, and `.config/nextest.toml` for nextest                    |
 | Environment                  | The [variables for this target](#environment-variables) and any extra variables and commands you declare                          |
@@ -32,6 +32,34 @@ The plugin includes entries from the `default` named input outside
 `{projectRoot}`, such as `sharedGlobals`. It includes the crate's whole folder
 regardless of your `default`.
 
+With `workspace-build` or `cargo`, even a member excluded from Nx can change
+the features Cargo enables for other members. Nx hashes local dependencies
+outside the Cargo workspace for every member's `build`, `check`, `lint`, `test`,
+`napi-build`, and `wasm-build`, and for the workspace's `doc`. This includes
+local overrides through `[patch]`, `[replace]`, and `paths`. A sibling's
+dependencies alone do not affect `fmt-check`.
+
+If Nx cannot see a dependency, move it into the repository or remove the
+ignore rule. If neither works, set `runtimeInputs` for the whole workspace.
+A command on one consumer misses unrelated members. This example covers a
+fork with two files, relative to the repository root.
+
+```toml
+[workspace.metadata.nx]
+runtimeInputs = ["cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs"]
+```
+
+This command affects every cached member target, including `fmt-check`.
+The workspace's `doc` target inherits it through the member projects.
+If there are no member projects, set the command directly on `doc` instead.
+
+```toml
+[workspace.metadata.nx.project.targets.doc]
+inputs = ["...", { runtime = "cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs" }]
+```
+
+Run `nx run-many` after a change that `nx affected` cannot see.
+
 Most [project warnings](setup.mara.md#error-messages-and-warnings) affect
 the keys of the crate and its dependents. When hashing a warning, the plugin
 uses relative paths inside the repository, so the checkout location makes
@@ -39,8 +67,9 @@ no difference to the warning's hash. If Cargo's artifact directory lies
 outside the repository, the plugin hashes its absolute path in the warning.
 Switching between two such directories changes even the `fmt-check` key.
 
-Warnings about [Cargo configuration that Nx does not hash](#cargo-configuration-that-nx-does-not-hash)
-and [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository)
+Warnings about [unhashed Cargo settings](#cargo-configuration-that-nx-does-not-hash),
+[Clippy configuration above the repository](#clippy-configuration-above-the-repository),
+and [unhashed rustfmt settings](#rustfmt-configuration-outside-the-repository)
 stay out of the key. For example, a `fmt-check` cache hit can replay a
 warning about `~/.rustfmt.toml` after you remove it, or omit the warning
 if you added the file after the cached run.
@@ -429,24 +458,43 @@ Cargo homes can share cached results. On a hit, Nx replays the
   restarts it. Redirections in the root `Cargo.toml` or in a
   `.cargo/config.toml` that Nx reads are followed at once.
 
+### Clippy configuration above the repository
+
+Unless you set `CLIPPY_CONF_DIR` in the environment or Cargo's `[env]`,
+Clippy searches from the crate's folder up to the file system's root.
+It stops at the first folder with `.clippy.toml` or `clippy.toml` and uses
+`.clippy.toml` if both exist.
+
+If that folder lies above the repository, graph creation and the crate's
+`lint` task warn about the file. Changing it can leave a passing result
+in the cache. A hit can [replay an old warning](setup.mara.md#error-messages-and-warnings).
+Put a `clippy.toml` in the repository root or set
+[`CLIPPY_CONF_DIR`](#environment-variables) so the key includes the settings.
+Otherwise, run `nx reset` after each change.
+
+The warning uses the environment at graph creation. If only a task's
+dotenv file sets `CLIPPY_CONF_DIR`, the warning can name a different file.
+The `lint` key still includes the configuration the task selects.
+
 ### Rustfmt configuration outside the repository
 
-rustfmt looks for `rustfmt.toml` or `.rustfmt.toml` from the folder of each
-file it formats up to the file system's root. Where no folder between a
-crate's source files and the repository root holds one, it takes one from a
-folder above the repository, from your home folder (`~/.rustfmt.toml` or
-`~/rustfmt.toml`) or from `$XDG_CONFIG_HOME/rustfmt/` (by default
-`~/.config/rustfmt/`). When `fmt-check` or `fmt` runs, it warns about the
-file rustfmt uses outside the repository. Nx hashes neither the file nor
-the warning, so a `fmt-check` hit can replay an
-[outdated warning](setup.mara.md#error-messages-and-warnings).
+rustfmt searches from each source file's folder up to the file system's
+root. It prefers `.rustfmt.toml` to `rustfmt.toml` in the same folder.
+If it finds neither, it checks your home folder, then
+`$XDG_CONFIG_HOME/rustfmt/` (by default `~/.config/rustfmt/`). On macOS,
+it checks `~/Library/Application Support/rustfmt/` after your home folder.
 
-- A `fmt-check` result that Nx cached before you change the file can be
-  restored afterwards. Run `nx reset` after changing it; `--skip-nx-cache`
-  makes one command run its tasks without storing their results.
-- A `rustfmt.toml` at the repository root, even an empty one, makes rustfmt
-  ignore the per-user files, formats the code alike on every machine and is
-  hashed like the other configuration files.
+Graph creation, `fmt-check` and `fmt` warn when rustfmt selects a file above
+the repository or a user file outside the crate. If `HOME` or
+`XDG_CONFIG_HOME` puts the user file inside the crate, the plugin checks
+whether Nx sees it. A visible file counts toward that crate's key. If
+`.gitignore` or `.nxignore` hides the file, the crate gets the warning too.
+
+Changing an unhashed file can leave a stale `fmt-check` result in the cache.
+A hit can [replay an outdated warning](setup.mara.md#error-messages-and-warnings).
+Put a `rustfmt.toml` in the repository root to stop the search there. Even
+an empty file works. Otherwise, run `nx reset` after each change.
+`--skip-nx-cache` bypasses the cache for one command.
 
 ## What is stored
 
@@ -460,9 +508,10 @@ the warning, so a `fmt-check` hit can replay an
 | `fmt`, `bench`, `run`, `audit`, `deny`, `update`, `nx-release-publish` | No     | Nothing                                                           |
 
 A cache hit on `test` means "these tests passed for exactly these inputs", and
-nothing is copied. A cache hit on `build` restores the binary. It does not
-restore `rlib` files or anything else Cargo would need to continue compiling;
-the next real compile uses whatever is in the build directory.
+nothing is copied. A cache hit on `build` restores the declared final files.
+For example, building a `cdylib` named `core_lib` for `wasm32-unknown-unknown`
+stores `core_lib.wasm`. Nx leaves Cargo's dependency records (`.d` files),
+`rlib` files and other intermediate files untouched.
 
 `cargo test` writes binaries too: for a crate with a binary and an integration
 test, it builds the binary with the dev-dependencies' features and puts it
@@ -496,6 +545,14 @@ for one file. Their other targets stay cached. A crate that another
 installation of the plugin creates, registered in `nx.json` under another
 name, is not seen when Nx creates the graph; a cached build or test that
 would share such a file then fails when it starts, naming the other project.
+
+On wasm, a binary and a `cdylib` named `cli` both write `cli.wasm` and
+`cli.d`. If they belong to different crates that share an artifact directory,
+the plugin leaves both `build` targets uncached, even for native builds.
+The plugin sets the cache policy when it creates the graph, before Nx applies
+a command-line target triple. The separate `wasm-build` target compiles the
+library in its own staging directory, so this collision does not affect it.
+
 `cargo doc` refuses a workspace whose binaries share a name, and so does its
 `doc` target, until one binary is renamed or gets `doc = false`. Rename one
 of the binaries, or
@@ -701,9 +758,24 @@ Nx project or graph edge. Generated outputs, ignored files without a declaration
 and explicit exclusions do not count. [Lockfile inputs](#lockfile-changes) replace
 the workspace lockfile itself.
 
+With `workspace-build` or `cargo`, every cached target that reads lockfile
+digests also hashes the external path dependencies and local replacements
+of all Cargo members, including members ignored by Nx or excluded by the
+plugin entry. Include their declared inputs and follow normal and build
+path dependencies beyond the workspace. For crates Nx cannot see, include
+the variables and commands that Cargo reports.
+
+Each key covers the versions of nx-rust that infer the target and run its
+executor. If the plugin cannot determine either version, it disables caching
+for the target.
+
 When creating the graph, the plugin warns about build or check settings in
 [external or ignored Cargo configuration](#cargo-configuration-that-nx-does-not-hash).
-It also warns when a crate uses [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository).
+It also warns when a crate uses [Clippy configuration above the repository](#clippy-configuration-above-the-repository)
+without `CLIPPY_CONF_DIR`, or [rustfmt configuration](#rustfmt-configuration-outside-the-repository)
+from above the repository or a user file outside the crate or hidden from Nx.
+The affected crates repeat the warning on `lint` for Clippy and on
+`fmt-check` and `fmt` for rustfmt.
 By default, Nx hashes neither these files nor their warnings, an
 [accepted cache risk](decisions.mara.md#01M78FHG7F36BVH0EP3K2REH3E).
 A `[patch]` in `$CARGO_HOME/config.toml` can still change a crate's key

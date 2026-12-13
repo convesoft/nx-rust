@@ -21,7 +21,6 @@ import {
 import { taskRunsVerbosely } from "./cargo-invocation";
 import { type CargoTargetOptions, pluginVersionOption, selectedTestTarget } from "./command";
 import { heldMembers } from "./digests";
-import { dotenvProblem } from "./dotenv-check";
 import { type GroupInvocation, groupInvocations } from "./group-invocations";
 import { hasLibrary } from "./group-run";
 import { type PlannedGroup, planGroups } from "./groups";
@@ -32,7 +31,7 @@ import { failedInputWarnings, incompleteProbe } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
 import { sharedBuildFolders } from "./stage";
 import { runTargetGroup } from "./staged-run";
-import { cargoTaskEnvironment, TaskEnvironmentError, withoutUnloadedRootValues } from "./task-env";
+import { singleCargoEnvironment } from "./task-dotenv";
 import { checksAfterCargo, hakariCheckFailure, runCargo } from "./task-execution";
 import {
   checkBuildOrder,
@@ -47,7 +46,6 @@ import {
   namesTriple,
   type PluginExecutor,
   projectWarnings,
-  singleTaskShape,
   targetMetadata,
   TaskError,
 } from "./task-guards";
@@ -144,19 +142,7 @@ export async function runTask(
   let invocation: GroupInvocation;
   let env: NodeJS.ProcessEnv;
   try {
-    try {
-      env = withoutUnloadedRootValues(
-        cargoTaskEnvironment(process.env, singleTaskShape(context)),
-        context.root,
-      );
-    } catch (error) {
-      if (!(error instanceof TaskEnvironmentError)) {
-        throw error;
-      }
-      throw new TaskError(
-        `${context.projectName}:${context.targetName}: @convesoft/nx-rust cannot build this task's environment, because ${error.message}. The task does not run, so that Nx stores no result for it. Use an Nx version that @convesoft/nx-rust supports.`,
-      );
-    }
+    env = singleCargoEnvironment(context);
     prepared = prepareTask(executor, options, context, env);
     // Two builds of one crate into one folder in one command, which no stage
     // keeps apart, fail before cargo runs, as in a batch.
@@ -381,40 +367,6 @@ export function prepareTask(
     throw new TaskError(
       `${task}: ${executor.name} runs only the targets that @convesoft/nx-rust infers for a crate or a Cargo workspace, and ${task} is not one of them. To run another cargo command, define a target with a "command" under a name of its own.`,
     );
-  }
-  // Dotenv files whose expansion would differ between the ways of running
-  // the task.
-  let dotenv: string | undefined;
-  try {
-    if (context.projectGraph === undefined) {
-      throw new TaskEnvironmentError("Nx gave the task no project graph");
-    }
-    dotenv = dotenvProblem(
-      {
-        id: task,
-        target: {
-          project: projectName,
-          target: targetName,
-          ...(context.configurationName === undefined
-            ? {}
-            : { configuration: context.configurationName }),
-        },
-        projectRoot: context.projectsConfigurations?.projects?.[projectName]?.root,
-      },
-      context.projectGraph,
-      context.root,
-      env,
-    );
-  } catch (error) {
-    if (!(error instanceof TaskEnvironmentError)) {
-      throw error;
-    }
-    throw new TaskError(
-      `${task}: @convesoft/nx-rust cannot check the dotenv files of this task, because ${error.message}. The task does not run, so that Nx stores no result for it. Use an Nx version that @convesoft/nx-rust supports.`,
-    );
-  }
-  if (dotenv !== undefined) {
-    throw new TaskError(`${task}: ${dotenv}`);
   }
   // What the plugin decided for this project's target; a graph from before
   // that decision was recorded falls back to the target's default name.
