@@ -233,10 +233,11 @@ This includes targets with `cache = false` in Cargo metadata and builds with
 or `package.json` enables caching on an uncached target, its task fails
 before Cargo runs.
 
-Errors block graph creation. [Warnings](setup.mara.md#error-messages-and-warnings)
-repeat at task start, even on a cache hit. Adding or removing the entry
-reruns affected tasks. A diagnostic names the entry, projects, targets,
-and possible fixes.
+Errors block graph creation. Adding or removing an entry that triggers a
+[warning](setup.mara.md#error-messages-and-warnings) changes the affected
+tasks' cache keys. If Nx already has a result for the new key, it replays
+that run's output. A diagnostic names the entry, projects, targets, and
+possible fixes.
 
 ```text
 The targetDefaults entry "build" in nx.json changes targets that nx-rust infers:

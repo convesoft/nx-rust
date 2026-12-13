@@ -155,14 +155,22 @@ error codes. Graph errors block every command that needs the graph, including
 JS tasks. A missing optional tool blocks only the task that needs it.
 
 The Nx daemon logs graph warnings in `.nx/workspace-data/d/daemon.log`.
-Set `NX_DAEMON=false` to see them directly. The plugin repeats warnings in
-`nx add` and at the start of each affected task. Use `--output-style=static`
-if the terminal UI or CI hides output for successful tasks.
+Run `NX_DAEMON=false nx show projects` to see the current warnings directly.
+The plugin also reports them in `nx add` and at the start of each affected
+task that runs. Use `--output-style=static` if the terminal UI or CI hides
+output for successful tasks.
 
-Warnings affect cache keys. When a warning appears or disappears, Nx reruns
-the crate's tasks and those of its dependents. After editing a file outside
-the repository, such as your Cargo home's `config.toml`, run `nx reset`.
-Otherwise the daemon may miss the change until a repository file changes.
+On a cache hit, Nx replays the stored task output. Most project warnings
+affect the [cache key](caching.mara.md#what-is-in-a-cache-key), but warnings
+about [unhashed Cargo configuration](caching.mara.md#cargo-configuration-that-nx-does-not-hash)
+and [external rustfmt configuration](caching.mara.md#rustfmt-configuration-outside-the-repository)
+do not. Even with a fresh graph, a cached task can show an old warning or
+omit a new one.
+
+The daemon does not watch files outside the repository. When you add,
+edit or remove one of these files, the warning can appear or disappear
+only when Nx rebuilds the graph. Run `nx reset` to stop the daemon and
+clear the local task cache.
 
 Exclude Cargo output from your source hashes. Local Git exclusions do not
 apply to other clones or CI, so the plugin warns even if they cover
