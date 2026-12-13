@@ -187,12 +187,17 @@ function resolveReference(
   return candidates[0];
 }
 
-// Cargo can omit the commit from a Git reference. Keep the full source on
-// the entry for hashing, and match an explicit commit only by exact equality.
+// Cargo can omit the commit from a Git reference. Format 3 leaves '#' in
+// branch and tag names unescaped, so only the last '#' separates the commit.
 function matchesSource(reference: string, source: string | undefined): boolean {
-  return (
-    source === reference || (reference.startsWith("git+") && source?.split("#", 1)[0] === reference)
-  );
+  if (source === reference) {
+    return true;
+  }
+  if (source === undefined || !reference.startsWith("git+")) {
+    return false;
+  }
+  const commit = source.lastIndexOf("#");
+  return commit !== -1 && source.slice(0, commit) === reference;
 }
 
 // The strings sorted by their UTF-8 bytes.

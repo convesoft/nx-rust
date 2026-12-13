@@ -26,7 +26,7 @@ import {
   postTasksExecution,
 } from "../src/executors/nx-command";
 import { digestFolder, lockfileDependency } from "../src/graph/lockfile-task";
-import { commitAll, testEnvironment, thirdPartyRepository } from "./harness";
+import { commitAll, gitIn, testEnvironment, thirdPartyRepository } from "./harness";
 
 // Checks the lockfile digest on lockfiles written here, the
 // folder names of the digests, and how the preTasksExecution hook reads a
@@ -81,7 +81,7 @@ const base = [
 
 describe("a member's digest", () => {
   // @mara verifies REQ-EXTERNAL-DEPS
-  it("hashes both commits when Cargo names two Git packages x 0.1.0 by repository", () => {
+  it("hashes both Git commits when a format 3 lockfile has a # in a branch name", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-git-lock-")));
     const x = thirdPartyRepository();
     const g = thirdPartyRepository();
@@ -94,6 +94,7 @@ describe("a member's digest", () => {
       return digest(readFileSync(join(root, "Cargo.lock"), "utf8"));
     };
     try {
+      gitIn(fileURLToPath(x.url), ["branch", "-m", "fix#1"]);
       writeFileSync(join(root, "lib.rs"), "");
       writeFileSync(
         join(root, "Cargo.toml"),
@@ -102,10 +103,11 @@ describe("a member's digest", () => {
           'name = "app"',
           'version = "0.1.0"',
           'edition = "2021"',
+          'rust-version = "1.70"',
           "[lib]",
           'path = "lib.rs"',
           "[dependencies]",
-          `x = { git = "${x.url}" }`,
+          `x = { git = "${x.url}", branch = "fix#1" }`,
           `g = { package = "x", git = "${g.url}" }`,
         ].join("\n"),
       );
@@ -134,6 +136,7 @@ describe("a member's digest", () => {
       );
     const first = `${source}#abc`;
     const second = `${source}#def`;
+    expect(resolve(source, first, `${source}#1#def`)).toBe(resolve(source, first));
     expect(resolve(source, first, "git+https://example.com/x?branch=other#def")).toBe(
       resolve(source, first),
     );

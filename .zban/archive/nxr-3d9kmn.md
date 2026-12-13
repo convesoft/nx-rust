@@ -19,7 +19,7 @@ See `REQ-EXTERNAL-DEPS`, `ADR-LOCKFILE-TASK`.
 
 ## Summary of Changes
 
-Matched fragmentless Git references against the repository and query while preserving the full resolved source in each digest. Explicit commits still require an exact match. An ambiguous reference fails.
+Matched fragmentless Git references against the repository and query while preserving the full resolved source in each digest. Format 3 leaves `#` in branch names unescaped. The first implementation rejected `fix#1` and confused `stable` with `stable#1`. Matching up to the last `#` fixed both regression cases. Explicit commits still require an exact match. An ambiguous reference fails.
 
 Cargo 1.100.1 generated the two-repository lockfile that failed with “matches no entry” before the fix. Advancing either commit alone changed the digest. Under Hakari, the Nx test keys changed for the corresponding consumer and api, and stayed stable for the other consumer and codegen.
 
