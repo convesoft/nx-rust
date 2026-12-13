@@ -482,6 +482,32 @@ describe("a test batch after the builds of its command", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it(
+    "puts back the build under ..config and restores the same executable on a cache hit",
+    async () => {
+      const workspace = FixtureWorkspace.create("binary-tests", {
+        "rust/.cargo/config.toml": '[build]\ntarget-dir = "../..config/target"\n',
+      });
+      const file = "..config/target/debug/app";
+      try {
+        const run = await nx(workspace, ["run-many", "-t", "build", "test", "-p", "app"]);
+        expect(run.status).toBe(0);
+        expect(run.output).toContain("test runs_the_executable_that_cargo_test_built ... ok");
+        expect(prints(workspace, file)).toBe("plain");
+
+        rmSync(join(workspace.root, file));
+        const again = await nx(workspace, ["run", "app:build"]);
+        expect(again.status).toBe(0);
+        expect(restored(again.output, "app:build")).toBe(true);
+        expect(prints(workspace, file)).toBe("plain");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   // Cargo builds for the host's triple where its configuration says
   // host-tuple, into that triple's folder, which a build that names the
   // triple stores.

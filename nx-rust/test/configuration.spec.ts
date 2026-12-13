@@ -484,10 +484,12 @@ describe("a folder that also is a JS project", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-MIXED-PROJECTS
+  // @mara verifies REQ-TARGET-NAMES
   it.each([
     [
       "a project.json target",
-      { "libs/rust/project.json": JSON.stringify({ targets: { lockfile: { command: "echo" } } }) },
+      { "libs/rust/project.json": JSON.stringify({ targets: { digest: { command: "echo" } } }) },
       "nx:run-commands",
     ],
     [
@@ -496,17 +498,21 @@ describe("a folder that also is a JS project", () => {
         "libs/rust/package.json": JSON.stringify({
           name: "rust-root",
           private: true,
-          scripts: { lockfile: "echo" },
+          scripts: { digest: "echo" },
         }),
       },
       "nx:run-script",
     ],
   ])(
-    "let %s in the workspace's folder replace the lockfile task",
+    "reject %s that replaces the renamed lockfile task",
     async (_, files, executor) => {
-      const graph = await loadFixtureGraph("mixed-folders", { files });
-
-      expect(projectAt(graph, "libs/rust").targets!.lockfile.executor).toBe(executor);
+      const error = await graphError("mixed-folders", {
+        ...files,
+        "nx.json": pluginOptions({ targetNames: { lockfile: "digest" } }),
+      });
+      expect(error).toContain(":digest");
+      expect(error).toContain(executor);
+      expect(error).toContain("targetNames.lockfile");
     },
     HARNESS_TIMEOUT,
   );

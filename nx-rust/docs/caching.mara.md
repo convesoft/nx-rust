@@ -268,10 +268,10 @@ are restored from the cache, so they cost a lookup, not a build.
   example because an `exclude` of the plugin's entry in `nx.json` names it,
   has no `lockfile` task. Its crates' `build`, `check`, `lint` and `test` then
   run uncached, and graph creation warns.
-- If the workspace folder also is a JS project with a script or target called
-  `lockfile`, that one replaces the plugin's task, as it would any target of
-  that name. Rename the plugin's task through `targetNames`
-  ([Configuration](configuration.mara.md)).
+- If a script or target replaces the executor of the workspace's `lockfile`
+  or, under Hakari, `hakari-check`, Nx stops while building the project graph.
+  Rename the script or target, or give the plugin's check an unused name
+  with [`targetNames`](configuration.mara.md#target-names) in `nx.json`.
 
 Rust tasks hash nx-rust and its dependencies when Nx analyzes the JS lockfile
 and finds the plugin there. `napi-build` also hashes `@napi-rs/cli` and its

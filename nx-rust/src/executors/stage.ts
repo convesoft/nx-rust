@@ -9,10 +9,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorContext } from "@nx/devkit";
 import type { CargoDirectories } from "../cargo/directories";
-import { targetCargoMetadataKey } from "../graph/targets";
+import { belowOutput, buildOutputs, type BuildOutputs } from "./build-outputs";
 import type { GroupSelection } from "./groups";
 import type { GroupInvocation } from "./task";
 
@@ -520,18 +520,8 @@ export function withStage(
 }
 
 /**
- * The `build` tasks of `ids` that share a folder of the artifact directory
- * with another `build` task of the same project in the command, each with
- * its message. The folder is
- * judged by what Nx itself resolved: the outputs of the tasks in the
- * command's task graph, for the task and its peers alike, which name the
- * artifact directory, the triple folder and the profile folder. Two tasks collide where
- * an output of one is an output of
- * the other or lies inside it, so that each would store what the other's
- * cargo command wrote, which no stage keeps apart. A task whose outputs name
- * nothing, such as an uncached `build`, is not judged: Nx stores nothing for
- * it. The maintainer decided on 20 November 2026 that such tasks fail with
- * guidance instead of sharing a command.
+ * Refuse builds of one crate with overlapping outputs before cargo runs.
+ * Even an uncached writer can replace a peer's restored executable.
  */
 // @mara implements REQ-DIAGNOSTICS
 export function sharedBuildFolders(
@@ -539,30 +529,34 @@ export function sharedBuildFolders(
   context: ExecutorContext,
 ): Map<string, string> {
   const graph = context.taskGraph?.tasks ?? {};
-  const builds = Object.entries(graph).filter(([, task]) => {
-    const { project, target } = task.target;
-    const metadata = context.projectGraph?.nodes[project]?.data.targets?.[target]?.metadata?.[
-      targetCargoMetadataKey
-    ] as { target?: unknown } | undefined;
-    return metadata?.target === "build";
-  });
-  const refused = new Map<string, string>();
-  for (const id of ids) {
-    const task = graph[id];
-    if (task === undefined) {
+  const projects = new Set(ids.map((id) => graph[id]?.target.project));
+  const builds = new Map<string, BuildOutputs>();
+  for (const task of Object.values(graph)) {
+    if (!projects.has(task.target.project)) {
       continue;
     }
-    const own = (task.outputs ?? []).map((output) => normalize(output));
+    const build = buildOutputs(task, context);
+    if (build !== undefined) {
+      builds.set(task.id, build);
+    }
+  }
+  const refused = new Map<string, string>();
+  for (const id of ids) {
+    const own = builds.get(id);
+    if (own === undefined) {
+      continue;
+    }
     const folders = new Set<string>();
     const others: string[] = [];
     for (const [otherId, other] of builds) {
-      if (otherId === id || other.target.project !== task.target.project) {
+      if (otherId === id || graph[otherId].target.project !== graph[id].target.project) {
         continue;
       }
-      const shared = sharedOutput(
-        own,
-        (other.outputs ?? []).map((output) => normalize(output)),
-      );
+      const shared = sharedOutput(own, other);
+      if (typeof shared === "object") {
+        refused.set(id, `${id}: ${shared.problem}. Run these tasks in separate nx commands.`);
+        break;
+      }
       if (shared !== undefined) {
         others.push(otherId);
         folders.add(shared);
@@ -572,29 +566,77 @@ export function sharedBuildFolders(
       const named = [...folders].join(" and ");
       refused.set(
         id,
-        `${id}: ${others.join(" and ")} of this command ${others.length === 1 ? "builds" : "build"} the same crate into the same folder of its artifact directory, ${named}, so that each would store the files that the other's cargo command wrote. The task does not run, so that Nx stores no result for it. Run these tasks in separate nx commands.`,
+        `${id}: ${others.join(" and ")} of this command ${others.length === 1 ? "builds" : "build"} the same crate into the same folder of its artifact directory, ${named}, so that one build could overwrite the other's files. The task does not run, so that Nx stores no result for it. Run these tasks in separate nx commands.`,
       );
     }
   }
   return refused;
 }
 
-// The folder of an output that two lists share, an output of one being one
-// of the other or lying inside it, as the outputs name it relative to the
-// repository; `undefined` where they share none.
-function sharedOutput(a: readonly string[], b: readonly string[]): string | undefined {
-  for (const x of a) {
-    for (const y of b) {
-      if (x === y) {
-        return dirname(x);
+// Match concrete files before cargo creates them. A directory can match
+// both output lists even when an exclusion removes every file below it.
+function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: string } | undefined {
+  const files = [...new Set([...a.artifacts, ...b.artifacts])];
+  const paths = [...new Set([...files, ...a.literals, ...b.literals])].filter(
+    (path) => !files.some((file) => belowOutput(file, path)),
+  );
+  const left = a.matches(paths);
+  if ("problem" in left) {
+    return left;
+  }
+  const right = b.matches(paths);
+  if ("problem" in right) {
+    return right;
+  }
+  const shared = paths.find((_, index) => left[index] && right[index]);
+  if (shared === undefined) {
+    // A profile may still contain dep-info and other files after a build
+    // excludes its binary. Custom globs can also name files Cargo never lists.
+    const literals = [...a.literals, ...b.literals];
+    for (const output of [...a.outputs, ...b.outputs]) {
+      if (output.startsWith("!") || paths.includes(output)) {
+        continue;
       }
-      if (x.startsWith(`${y}/`)) {
-        return y;
+      const directory = literals.includes(output);
+      const candidate = directory ? join(output, "**") : output;
+      if (!coversOutput(a, candidate) || !coversOutput(b, candidate)) {
+        continue;
       }
-      if (y.startsWith(`${x}/`)) {
-        return x;
-      }
+      return directory
+        ? output
+        : (literals.find((dir) => belowOutput(output, dir)) ?? dirname(output));
+    }
+    return undefined;
+  }
+  if (!files.includes(shared)) {
+    return shared;
+  }
+  const folder = a.literals.find((path) => b.literals.includes(path) && belowOutput(shared, path));
+  return folder ?? dirname(shared);
+}
+
+// Compare declarations only when there is no concrete file to match. An
+// exclusion of one file leaves the rest of a shared directory at risk.
+function coversOutput(build: BuildOutputs, output: string): boolean {
+  for (const pattern of build.outputs) {
+    if (!pattern.startsWith("!")) {
+      continue;
+    }
+    const excluded = pattern.slice(1);
+    // Nx includes descendants of matched directories, so excluding every
+    // direct child also removes every file further down the tree.
+    const subtree = excluded.replace(/\/(?:\*\*\/\*|\*\*|\*)$/, "");
+    if (
+      ["*", "**", "**/*"].includes(excluded) ||
+      excluded === output ||
+      belowOutput(output, subtree)
+    ) {
+      return false;
     }
   }
-  return undefined;
+  return (
+    build.outputs.includes("**") ||
+    build.outputs.includes(output) ||
+    build.literals.some((dir) => belowOutput(output, dir))
+  );
 }

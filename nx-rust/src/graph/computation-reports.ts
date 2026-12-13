@@ -1,7 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { parse } from "smol-toml";
 import { CargoMetadata, requestMetadata } from "../cargo/metadata";
+import { runCargoForGraph } from "../cargo/run-cargo";
 import { realPath } from "./real-path";
 
 /**
@@ -10,7 +12,7 @@ import { realPath } from "./real-path";
  *
  * A report requested for one manifest is reused for another manifest only
  * when it lists that manifest as its root manifest or as one of its
- * packages: `cargo metadata` would then report the same workspace for it.
+ * packages and Cargo's workspace search reaches that root.
  * A workspace's own report, from which graph creation takes what Cargo's
  * configuration decides, must come from the workspace's root folder
  * ({@link requestFromRoot}), so a report requested in another folder is not
@@ -27,6 +29,7 @@ import { realPath } from "./real-path";
 export class ComputationReports {
   private readonly settled: { report: CargoMetadata; cwd: string }[] = [];
   private readonly inFlight = new Map<Promise<CargoMetadata>, PossibleRoots>();
+  private readonly located = new Map<string, Promise<string>>();
 
   /**
    * @param run Requests a report; tests pass one that counts the calls.
@@ -50,6 +53,24 @@ export class ComputationReports {
   }
 
   /**
+   * Resolve a member across Cargo home once per computation. An explicit
+   * package.workspace can still lead outside, and Cargo versions differ
+   * on how they resolve a relative CARGO_HOME.
+   */
+  locateRoot(manifest: string, cwd: string): Promise<string> {
+    const key = JSON.stringify([manifest, cwd]);
+    let location = this.located.get(key);
+    if (!location) {
+      location = runCargoForGraph(
+        ["locate-project", "--workspace", "--manifest-path", manifest, "--message-format", "plain"],
+        cwd,
+      ).then((path) => dirname(path.trimEnd()));
+      this.located.set(key, location);
+    }
+    return location;
+  }
+
+  /**
    * The report of the workspace whose root manifest is `rootManifest`, as
    * cargo gives it in the workspace's root folder, where the workspace's
    * tasks run cargo: one requested there earlier in this computation, or a
@@ -59,7 +80,12 @@ export class ComputationReports {
    * @throws Whatever {@link requestMetadata} throws.
    */
   requestFromRoot(rootManifest: string): Promise<CargoMetadata> {
-    return this.find(rootManifest, dirname(rootManifest), (entry) => startedInRoot(entry));
+    const root = dirname(rootManifest);
+    return this.find(
+      rootManifest,
+      root,
+      (entry) => entry.report.workspace_root === root && startedInRoot(entry),
+    );
   }
 
   /**
@@ -77,21 +103,32 @@ export class ComputationReports {
     reusable: (entry: { report: CargoMetadata; cwd: string }) => boolean,
   ): Promise<CargoMetadata> {
     const roots = possibleRoots(manifest);
+    let located: string | undefined;
     for (;;) {
       const related = [...this.inFlight]
         .filter(([, others]) => mayShare(roots, others))
         .map(([requesting]) => requesting);
-      if (related.length === 0) {
+      if (related.length > 0) {
+        await Promise.allSettled(related);
+        continue;
+      }
+      const known = this.settled.find(
+        (entry) =>
+          (located === undefined || entry.report.workspace_root === located) &&
+          covers(entry.report, manifest) &&
+          reusable(entry),
+      );
+      if (!known) {
         break;
       }
-      await Promise.allSettled(related);
+      if (located !== undefined || !crossesCargoHome(known.report, manifest, cwd, known.cwd)) {
+        return known.report;
+      }
+      // Another entry may start a request while Cargo locates the root.
+      located = await this.locateRoot(manifest, cwd);
     }
     // From here to the request's start nothing awaits, so a request that
     // checks next sees this one in flight.
-    const known = this.settled.find((entry) => covers(entry.report, manifest) && reusable(entry));
-    if (known !== undefined) {
-      return known.report;
-    }
     const requesting = this.run(manifest, cwd);
     this.inFlight.set(requesting, roots);
     try {
@@ -135,6 +172,34 @@ export function computationReports(): ComputationReports {
 // that a command starts in, so two spellings of one folder count as one.
 function startedInRoot({ report, cwd }: { report: CargoMetadata; cwd: string }): boolean {
   return realPath(cwd) === realPath(report.workspace_root);
+}
+
+// A parent workspace can list a member below Cargo home even though
+// Cargo stops searching for the parent when it reaches that folder.
+// @mara implements REQ-MULTI-WORKSPACE
+export function crossesCargoHome(
+  report: CargoMetadata,
+  manifest: string,
+  cwd: string,
+  previousCwd = cwd,
+): boolean {
+  const configured = process.env.CARGO_HOME;
+  const home = configured
+    ? resolve(cwd, configured)
+    : join(process.env.HOME || homedir(), ".cargo");
+  const folder = dirname(manifest);
+  // A relative CARGO_HOME may have stopped the previous search instead.
+  if (configured && previousCwd !== cwd) {
+    const previous = resolve(previousCwd, configured);
+    if (previous !== home && folder.startsWith(previous + sep)) {
+      return true;
+    }
+  }
+  return (
+    folder.startsWith(home + sep) &&
+    report.workspace_root !== home &&
+    !report.workspace_root.startsWith(home + sep)
+  );
 }
 
 function covers(report: CargoMetadata, manifest: string): boolean {

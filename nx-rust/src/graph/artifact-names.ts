@@ -1,7 +1,7 @@
-import { dirname, isAbsolute, relative } from "node:path";
+import { dirname, relative } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
 import type { ReportedWorkspace } from "./discovery";
-import { realPath } from "./real-path";
+import { leavesFolder, realPath } from "./real-path";
 import { testReplacesExecutables } from "./targets";
 
 /**
@@ -333,7 +333,7 @@ function sharedNameWarning(shared: {
 function repositoryFolder(folder: string, repositoryRoot: string): string {
   for (const root of [repositoryRoot, realPath(repositoryRoot)]) {
     const path = relative(root, folder);
-    if (!path.startsWith("..") && !isAbsolute(path)) {
+    if (!leavesFolder(path)) {
       return path || ".";
     }
   }

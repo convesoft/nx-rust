@@ -5,6 +5,7 @@ import {
   readFileSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -467,6 +468,50 @@ if (hakari === undefined) {
 
 (hakari === undefined ? describe.skip : describe)("the drift check with cargo-hakari", () => {
   const real = { PATH: pathWith(hakari ?? "") };
+
+  // @mara verifies REQ-STABLE-FEATURES
+  // @mara verifies ADR-WORKSPACE-FEATURES
+  it(
+    "builds and restores the same features when both Hakari checks accept a disabled hack crate",
+    async () => {
+      const optional = (manifest = "") =>
+        manifest.replace("workspace-hack = {", "workspace-hack = { optional = true,");
+      const workspace = hakariCopy({
+        "hakari/a/Cargo.toml": optional,
+        "hakari/b/Cargo.toml": optional,
+      });
+      try {
+        const cwd = join(workspace.root, "hakari");
+        for (const args of [
+          ["generate", "--diff"],
+          ["manage-deps", "--dry-run"],
+        ]) {
+          execFileSync("cargo", ["hakari", ...args], {
+            cwd,
+            env: { ...testEnvironment(), ...real },
+          });
+        }
+
+        const build = ["run-many", "-t", "build", "-p"];
+        const single = await nx(workspace, [...build, "a"], real);
+        expect(single.status).toBe(0);
+        const alone = features(workspace);
+        const combined = await nx(workspace, [...build, "a,b", "--skip-nx-cache"], real);
+        expect(combined.status).toBe(0);
+        const together = features(workspace);
+
+        unlinkSync(join(cwd, "target", "debug", "a"));
+        const again = await nx(workspace, [...build, "a"], real);
+        expect(again.status).toBe(0);
+        expect(restored(again.output, "a:build")).toBe(true);
+        expect([alone, together, features(workspace)]).toEqual(["f1 f2", "f1 f2", "f1 f2"]);
+        expect(single.output).toContain("member a in hakari/a/Cargo.toml");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   it.each<[string, FileChanges]>([
     [

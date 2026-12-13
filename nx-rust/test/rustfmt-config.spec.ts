@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskOutput } from "./harness";
@@ -116,15 +116,16 @@ describe("the warning about a rustfmt configuration outside the repository", () 
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
   it(
     "judges a crate from the folder of each target's source file, not from its manifest's",
     async () => {
-      // model's library lies in rust/shared, beside no configuration file,
+      // model's library lies in ..config, beside no configuration file,
       // while model's and api's folders hold one each.
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         "rust/crates/model/Cargo.toml": (manifest) =>
-          `${manifest}\n[lib]\npath = "../../shared/model.rs"\n`,
-        "rust/shared/model.rs": 'pub fn name() -> &\'static str {\n    "model"\n}\n',
+          `${manifest}\n[lib]\npath = "../../../..config/model.rs"\n`,
+        "..config/model.rs": 'pub fn name() -> &\'static str {\n    "model"\n}\n',
         "rust/crates/model/rustfmt.toml": "",
         "rust/crates/api/rustfmt.toml": "",
       });
@@ -156,22 +157,29 @@ describe("the warning about a rustfmt configuration outside the repository", () 
 
   // XDG_CONFIG_HOME does not count on macOS.
   (process.platform === "darwin" ? describe.skip : describe)(
-    "with XDG_CONFIG_HOME in the repository",
+    "with a per-user file in the repository",
     () => {
+      // @mara verifies REQ-INPUT-FILES
       it(
-        "says that the keys of the other crates do not hold a per-user file that XDG_CONFIG_HOME places in a crate's folder, and nothing to that crate",
+        "warns only the other crates when XDG_CONFIG_HOME links into a crate under ..config",
         async () => {
           const workspace = FixtureWorkspace.create("subfolder-workspace");
-          const config = join(workspace.root, "rust", "crates", "api", "config");
-          const env = { ...environment(), XDG_CONFIG_HOME: config };
+          const config = join(workspace.root, "rust", "crates", "api", "..config");
+          const env = environment();
           try {
             mkdirSync(join(config, "rustfmt"), { recursive: true });
+            symlinkSync(join(config, "rustfmt"), join(xdg, "rustfmt"));
+            const tasks = ["api:fmt-check", "model:fmt-check"];
+            const before = await workspace.hashTasks(tasks, { env });
             writeFileSync(join(config, "rustfmt", "rustfmt.toml"), "tab_spaces = 2\n");
+            const after = await workspace.hashTasks(tasks, { env });
+            expect(after["api:fmt-check"].value).not.toBe(before["api:fmt-check"].value);
+            expect(after["model:fmt-check"].value).toBe(before["model:fmt-check"].value);
             const shown = await runNx(workspace, ["show", "projects"], env);
             const model = await runNx(workspace, ["run", "model:fmt-check"], env);
             const api = await runNx(workspace, ["run", "api:fmt-check"], env);
             const inside =
-              "nx-rust: rustfmt takes its configuration from rust/crates/api/config/rustfmt/rustfmt.toml, a per-user file that HOME or XDG_CONFIG_HOME places in the repository, for the crates of the Cargo workspace in rust that no other rustfmt.toml or .rustfmt.toml covers, but the file lies outside the folders of those crates, so their keys do not hold it, and a fmt-check result cached before a change to it can be restored afterwards.";
+              "nx-rust: rustfmt takes its configuration from rust/crates/api/..config/rustfmt/rustfmt.toml, a per-user file that HOME or XDG_CONFIG_HOME places in the repository, for the crates of the Cargo workspace in rust that no other rustfmt.toml or .rustfmt.toml covers, but the file lies outside the folders of those crates, so their keys do not hold it, and a fmt-check result cached before a change to it can be restored afterwards.";
 
             expect({
               shown: shown.output.includes(inside),

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -27,7 +28,7 @@ import {
   type Keeping,
   putBack,
 } from "../src/executors/kept-files";
-import { createStage, stageFolderName } from "../src/executors/stage";
+import { createStage, sharedBuildFolders, stageFolderName } from "../src/executors/stage";
 
 // Restoring executables after a test batch: which
 // files a test or bench group keeps, in a stage of the artifact directory,
@@ -259,6 +260,109 @@ describe("filesToKeep", () => {
     ).toEqual([{ path: "rust/target/x86_64-unknown-linux-gnu/debug/pa", owner: "pa:build" }]);
   });
 
+  // @mara verifies ADR-STAGED-BUILDS
+  // @mara verifies ADR-TEST-AFTER-BUILD
+  it("checks the same resolved paths for collisions and for files a test puts back", () => {
+    const file = "rust/target/debug/pa";
+    const members = membersOf("test", [pa], all);
+    const peer = task("pa", "compile", [file]);
+    for (const [outputs, includes] of [
+      [["rust/target/debug///"], true],
+      [["."], true],
+      [[root], true],
+      [[join(root, file)], true],
+      [["rust/*/debug/p?"], true],
+      [["rust/{target,dist}"], true],
+      [["!rust/target/debug/pb"], true],
+      [["rust/target/debug", `!${join(root, file)}`], false],
+      [["rust/**", "!rust/target/deb*/"], false],
+      [["!rust/target/debug/pa"], false],
+      [["rust/target/release/*"], false],
+    ] as const) {
+      const build = task("pa", "build", [...outputs]);
+      const refused = sharedBuildFolders([build.id, peer.id], contextOf([build, peer]));
+      const files = kept(members, crates, [task("pa", "test"), build]);
+      expect({ outputs, refused: [...refused.keys()], files }).toEqual({
+        outputs,
+        refused: includes ? [build.id, peer.id] : [],
+        files: includes ? [{ path: file, owner: build.id }] : [],
+      });
+    }
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it("matches ..config under either spelling of a linked repository root", () => {
+    const repo = join(realpathSync(root), "repo");
+    const link = join(root, "linked");
+    mkdirSync(join(repo, "..config"), { recursive: true });
+    symlinkSync(repo, link);
+    symlinkSync("..config", join(repo, "out"));
+    artifact = join(link, "out", "target");
+    const file = "..config/target/debug/pa";
+    const peer = task("pa", "compile", [file], false);
+    const members = membersOf("test", [pa], [pa]);
+    for (const [outputs, includes] of [
+      [[`${link}//..config/./target///`], true],
+      [[join(repo, file)], true],
+      [["..config//target/*/p?"], true],
+      [["./rust/../"], true],
+      [[`${repo}/./`], true],
+      [[".", `!${join(link, file)}`], false],
+      [[join(link, "out/target")], false],
+      [["../..config/target", "!other"], false],
+      [["!../..config/target"], true],
+      [[`!${join(repo, "..", "other")}`], true],
+    ] as const) {
+      const build = task("pa", "build", [...outputs]);
+      const context = { ...contextOf([build, peer]), root: link };
+      const refused = sharedBuildFolders([build.id, peer.id], context);
+      const result = filesToKeep(members, ["pa:test"], workspace, context, undefined, directories);
+      expect({ outputs, refused: [...refused.keys()] }).toEqual({
+        outputs,
+        refused: includes ? [build.id, peer.id] : [],
+      });
+      expect(result).toMatchObject({
+        files: includes ? [{ path: join(repo, file), owner: build.id }] : [],
+      });
+    }
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it("keeps no files when the artifact directory links outside the repository", () => {
+    const repo = join(root, "rust");
+    symlinkSync("..", join(repo, "out"));
+    artifact = join(repo, "out", "..config", "target");
+    const build = task("pa", "build", ["."]);
+    const context = { ...contextOf([build]), root: repo };
+    const members = membersOf("test", [pa], [pa]);
+    expect(
+      filesToKeep(members, ["pa:test"], workspace, context, undefined, directories),
+    ).toMatchObject({ files: [] });
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it.each(["..", "dir/../../outside", "../..config/target"])(
+    "ignores an output outside the repository even when a peer declares the root: %s",
+    (outside) => {
+      const build = task("pa", "build", [outside]);
+      const peer = task("pa", "compile", ["."]);
+      expect(sharedBuildFolders([build.id, peer.id], contextOf([build, peer])).size).toBe(0);
+    },
+  );
+
+  // @mara verifies ADR-STAGED-BUILDS
+  it("refuses an uncached writer but keeps files only for the cached owner", () => {
+    const file = "rust/target/debug/pa";
+    const writer = task("pa", "compile", ["rust/target/*/pa"], false);
+    const build = task("pa", "build", [file]);
+    const tasks = [writer, build];
+    const refused = sharedBuildFolders([writer.id, build.id], contextOf(tasks));
+    expect([...refused.keys()]).toEqual([writer.id, build.id]);
+    expect(kept(membersOf("test", [pa], all), crates, [task("pa", "test"), ...tasks])).toEqual([
+      { path: file, owner: build.id },
+    ]);
+  });
+
   it("takes an output that is the repository root as a folder above every file", () => {
     const members = membersOf("test", [pa], all);
     for (const outputs of [["."], [root], [".", "!rust/target/debug/pb"]]) {
@@ -354,8 +458,15 @@ describe("filesToKeep", () => {
         ),
       ).toEqual({
         problem:
-          "could not read the outputs rust/target/*/pa of pa:build as Nx reads them, to tell which files those builds store, because Nx's glob matching could not be loaded: no native module",
+          "could not match the outputs rust/target/*/pa of pa:build with Nx: no native module",
       });
+      const graph = contextOf([
+        task("pa", "build", ["rust/target/*/pa"]),
+        task("pa", "compile", ["rust/target/debug/pa"]),
+      ]);
+      expect(sharedBuildFolders(["pa:compile"], graph).get("pa:compile")).toContain(
+        "could not match the outputs rust/target/*/pa of pa:build with Nx: no native module",
+      );
       // Outputs that name paths need no matching.
       expect(kept(members, workspace, builds("pa"))).toHaveLength(1);
     } finally {
