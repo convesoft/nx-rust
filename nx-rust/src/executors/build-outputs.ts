@@ -1,4 +1,4 @@
-import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { ExecutorContext, Task } from "@nx/devkit";
 import { loadNxNative, type MatchGlobPaths } from "../compatibility/nx-bridge";
 import { literalSegment } from "../graph/nx-glob";
@@ -28,11 +28,20 @@ export function buildOutputs(
   if (metadata?.target !== "build" || !task.outputs?.length) {
     return undefined;
   }
+  const rootPrefix = `${basename(context.root)}/`;
   const outputs = task.outputs.flatMap((output) => {
     const negated = isExclusion(output);
     const path = negated ? output.slice(1) : output;
-    const inside = repositoryPath(path, context.root);
-    return inside === undefined ? [] : [`${negated ? "!" : ""}${inside}`];
+    const inside = repositoryPath(path, context.root, negated);
+    if (inside === undefined) {
+      return [];
+    }
+    // Nx can match a relative exclusion against the end of the absolute
+    // path. In a workspace named repo, !repo/file also excludes ./file.
+    if (negated && inside === path && path.startsWith(rootPrefix) && isLiteral(path)) {
+      return [output, `!${path.slice(rootPrefix.length)}`];
+    }
+    return [`${negated ? "!" : ""}${inside}`];
   });
   // Nx supplies this inclusion implicitly, even when every exclusion
   // lies outside the repository. Dropping an outside inclusion must
@@ -150,14 +159,16 @@ function isExclusion(output: string): boolean {
 
 // An output relative to the repository, with `/` between its segments and
 // without a trailing one, `.` for the repository root itself; `undefined`
-// for one outside it. Nx matches the written path below either spelling of
-// the root, without following links in the output.
-function repositoryPath(output: string, repository: string): string | undefined {
+// for one outside it.
+function repositoryPath(output: string, repository: string, negated: boolean): string | undefined {
   if (!isAbsolute(output)) {
     const path = normalize(output);
     return leavesFolder(path) ? undefined : path.split(sep).join("/").replace(/\/+$/, "");
   }
-  for (const root of [repository, physicalPath(repository)]) {
+  // Nx applies absolute exclusions to the workspace root as written.
+  // A Cargo writer can still reach the file through either spelling.
+  const roots = negated ? [repository] : [repository, physicalPath(repository)];
+  for (const root of roots) {
     const inside = relative(root, output);
     if (!leavesFolder(inside)) {
       return inside.split(sep).join("/") || ".";
