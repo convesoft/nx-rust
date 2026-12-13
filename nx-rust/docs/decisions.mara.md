@@ -616,16 +616,30 @@ Build scripts, macros, and tests can read files, variables, or network data outs
 
 <a id="01M78FHG7F36BVH0EP3K2REH3E"></a>
 
-### Hosts can differ under the same toolchain key
+### Host settings can change results without changing the cache key
 
-| Type      | Risk                                                            |
-| --------- | --------------------------------------------------------------- |
-| ID        | RISK-HOST-ENVIRONMENT                                           |
-| Status    | Accepted                                                        |
-| Kind      | operational                                                     |
-| Threatens | [REQ-TOOLCHAIN-KEY](caching.mara.md#01M78FHG7FRC3KSSDACETE745J) |
+| Type      | Risk                                                             |
+| --------- | ---------------------------------------------------------------- |
+| ID        | RISK-HOST-ENVIRONMENT                                            |
+| Status    | Accepted                                                         |
+| Kind      | operational                                                      |
+| Threatens | [REQ-TOOLCHAIN-KEY](caching.mara.md#01M78FHG7FRC3KSSDACETE745J)  |
+| Threatens | [REQ-INPUT-FILES](caching.mara.md#01M78FHG7F5EMJYNVQRAZX9C63)    |
+| Threatens | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7) |
 
 System libraries, linkers, and native tools can differ on hosts with the same triple. Share results only across compatible environments.
+
+To share cached results across machines, we accept that a change to local
+configuration can leave a stale result in the cache. The plugin warns when
+external or ignored Cargo settings can affect a build or check, or when
+rustfmt uses a configuration file outside the repository. Nx hashes neither
+the files nor the warnings by default.
+
+Changing `build.rustflags` in `$CARGO_HOME/config.toml` can leave the build
+key unchanged. Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for
+`fmt-check`. A hit can restore the earlier result and
+[replay an old warning or omit a new one](setup.mara.md#error-messages-and-warnings).
+Run `nx reset` after a change to clear the local cache and stop the daemon.
 
 ---
 
