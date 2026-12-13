@@ -237,7 +237,7 @@ export async function discoverWorkspaces(
     }
   }
   warnings.push(...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)));
-  warnings.push(...clippyConfigurationWarnings(workspaces, workspaceRoot));
+  warnings.push(...(await clippyConfigurationWarnings(workspaces, workspaceRoot)));
   warnings.push(...(await rustfmtConfigurationWarnings(workspaces, workspaceRoot)));
   return {
     workspaceRoot,
