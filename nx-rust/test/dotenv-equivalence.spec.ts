@@ -3,15 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { dotenvDefinitions, dotenvProblem } from "../src/executors/dotenv-check";
+import { readTaskDotenv } from "../src/executors/dotenv-check";
+import { taskDotenvLayer } from "../src/executors/task-dotenv";
 import {
   batchTaskEnvironment,
   cargoTaskEnvironment,
   type EnvVariablesForTask,
   rootDotenvFiles,
-  runDependentVariables,
-  taskDotenvLayer,
-  withoutUnloadedRootValues,
 } from "../src/executors/task-env";
 
 // A guard against the dotenv check
@@ -41,9 +39,6 @@ import {
 const nx = dirname(require.resolve("nx/package.json"));
 const taskEnv = require("nx/src/tasks-runner/task-env") as {
   getTaskSpecificEnv(task: Task, graph: ProjectGraph): NodeJS.ProcessEnv;
-  unloadDotEnvFile(file: string, env: NodeJS.ProcessEnv): void;
-  loadAndExpandDotEnvFile(files: string[], env: NodeJS.ProcessEnv): void;
-  getEnvFilesForTask(task: Task, graph: ProjectGraph): string[];
   getEnvVariablesForTask: EnvVariablesForTask;
 };
 const workspaceRootModule = require("nx/src/utils/workspace-root") as {
@@ -413,11 +408,6 @@ function evaluateCase(
     ]) {
       delete batchProcess[name];
     }
-    // While the batch builds the task's dotenv layer, it gives Nx's own
-    // variables that the task's files define a value of its own.
-    const shieldedNames = dotenvDefinitions(task, graph, root).filter((name) =>
-      Object.prototype.hasOwnProperty.call(runDependentVariables, name),
-    );
     // A task run on its own: the layer in the nx process, the fork, and the
     // task's process.
     const piped = generated.way === "piped";
@@ -438,23 +428,16 @@ function evaluateCase(
       generated.way === "terminal"
         ? { ...defined(nxEnv), ...forked, NX_PSEUDO_TERMINAL_EXEC_ARGV: "" }
         : forked;
-    const alone = withoutUnloadedRootValues(
-      cargoTaskEnvironment({ ...started, NX_CLI_SET: "true" }, shape),
-      root,
-    );
-
-    const batched = withoutUnloadedRootValues(
-      batchTaskEnvironment(
-        taskDotenvLayer(taskEnv, root, task, graph, batchProcess, shieldedNames),
-        task,
-        taskEnv.getEnvVariablesForTask,
-        batchProcess,
-      ),
-      root,
-    );
-
-    const aloneProblem = dotenvProblem(task, graph, root, alone);
-    const batchProblem = dotenvProblem(task, graph, root, batched);
+    const files = readTaskDotenv(task, graph, root);
+    const single = taskDotenvLayer(files, { ...started, NX_CLI_SET: "true" }, "single");
+    const batch = taskDotenvLayer(files, batchProcess, "batch");
+    const aloneProblem = "failure" in single ? single.failure : undefined;
+    const batchProblem = "failure" in batch ? batch.failure : undefined;
+    const alone = "env" in single ? cargoTaskEnvironment(single.env, shape) : undefined;
+    const batched =
+      "env" in batch
+        ? batchTaskEnvironment(batch.env, task, taskEnv.getEnvVariablesForTask, batchProcess)
+        : undefined;
     const description = { label, files: generated.files, command: generated.command };
     const mismatches: object[] = [];
     if ((aloneProblem === undefined) !== (batchProblem === undefined)) {

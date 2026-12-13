@@ -309,5 +309,9 @@ or mismatched dependency registry blocks the release group. Before each
 upload, required local dependencies must exist at their declared registry
 or publish in the same call. Nx's `registry` option fails the crate's task.
 
+Publish tasks use the same dotenv check as other Cargo tasks, including
+during dry runs. In a batch, a refused task blocks its dependents. Unrelated
+crates can still publish.
+
 Publishing leaves tracked files outside Cargo's build directory unchanged.
 A dry run uploads nothing and reports crates it cannot check across calls.

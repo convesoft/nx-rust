@@ -782,6 +782,7 @@ describe("caching", () => {
         expect(graph.projects["core-lib"].targets.build.outputs).toEqual([
           `${folder}/libcore_lib.so`,
           `${folder}/libcore_lib.dylib`,
+          `${folder}/core_lib.wasm`,
           `${folder}/libcore_lib.a`,
         ]);
         // An rlib is Cargo's own.

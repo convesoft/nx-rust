@@ -26,12 +26,8 @@ import { installedNx } from "../src/compatibility/nx-version";
 import { readTaskDotenv } from "../src/executors/dotenv-check";
 import { commandRecords, excludesTaskDependencies, parseAsNx } from "../src/executors/nx-command";
 import { nxTaskFileParts, NxTaskFilesError } from "../src/executors/nx-task-files";
-import {
-  nxTaskConfiguration,
-  TaskEnvironmentError,
-  taskEnvironments,
-  withoutUnloadedRootValues,
-} from "../src/executors/task-env";
+import { taskEnvironments } from "../src/executors/task-dotenv";
+import { nxTaskConfiguration, TaskEnvironmentError } from "../src/executors/task-env";
 import { checkGraphCreation, UnsupportedNxError } from "../src/generators/init/graph-check";
 import { nxSegmentMatcher } from "../src/graph/nx-glob";
 import { nxGraphInternals, nxIgnoreRules } from "../src/graph/nx-internals";
@@ -285,8 +281,6 @@ describe("resolution from .nx/installation across migrated callers", () => {
         "exports.HashPlanInspector = class { async init() {} inspectTaskInputs() { return {}; } };\n",
       "dist/src/tasks-runner/task-env.js": [
         'exports.getEnvFilesForTask = () => [".env.install"];',
-        "exports.unloadDotEnvFile = (_file, env) => { delete env.UNLOADED_BY_INSTALL; };",
-        "exports.loadAndExpandDotEnvFile = (_files, env) => { env.FROM_INSTALL = 'yes'; };",
         "exports.getEnvVariablesForTask = (_task, env) => ({ ...env });",
         "",
       ].join("\n"),
@@ -298,6 +292,12 @@ describe("resolution from .nx/installation across migrated callers", () => {
       "dotenv",
       "16.4.7",
       'exports.parse = () => ({ PARSED_BY_INSTALL: "1" });\n',
+    );
+    writeDependency(
+      installBase,
+      "dotenv-expand",
+      "12.0.3",
+      "exports.expand = ({processEnv}) => { processEnv.FROM_INSTALL = 'yes'; };",
     );
     writeFileSync(join(root, ".env.install"), "PARSED_BY_INSTALL=1\n");
 
@@ -345,15 +345,19 @@ describe("resolution from .nx/installation across migrated callers", () => {
     expect(parts.glob(root, ["**/*"])).toEqual(["seen/a.rs"]);
     expect(parts.reset()).toBeUndefined();
 
-    // task-env.ts & dotenv-check.ts
-    expect(withoutUnloadedRootValues({ UNLOADED_BY_INSTALL: "1", KEPT: "2" }, root)).toEqual({
-      KEPT: "2",
-    });
+    // task-dotenv.ts & dotenv-check.ts
     const fakeGraph = {
       nodes: { app: { name: "app", type: "app", data: { root: "app" } } },
       dependencies: {},
     } as unknown as ProjectGraph;
-    const envOf = taskEnvironments(root, fakeGraph);
+    const envOf = taskEnvironments({
+      root,
+      projectGraph: fakeGraph,
+      cwd: root,
+      isVerbose: false,
+      nxJsonConfiguration: {},
+      projectsConfigurations: { version: 2, projects: {} },
+    });
     const loadSwitch = process.env.NX_LOAD_DOT_ENV_FILES;
     process.env.NX_LOAD_DOT_ENV_FILES = "true";
     try {
@@ -366,8 +370,8 @@ describe("resolution from .nx/installation across migrated callers", () => {
           parallelism: true,
           cache: false,
           projectRoot: "app",
-        }).FROM_INSTALL,
-      ).toBe("yes");
+        }),
+      ).toMatchObject({ env: { FROM_INSTALL: "yes", PARSED_BY_INSTALL: "1" } });
     } finally {
       if (loadSwitch === undefined) {
         delete process.env.NX_LOAD_DOT_ENV_FILES;
@@ -420,7 +424,7 @@ describe("bridge shape checks for missing or changed internal exports", () => {
       "dist/src/hasher/hash-plan-inspector.js": "exports.HashPlanInspector = {};\n",
       "dist/src/hasher/task-hasher.js":
         "exports.getInputs = () => {};\nexports.getNamedInputs = () => {};\nexports.expandSingleProjectInputs = () => {};\n",
-      "dist/src/tasks-runner/task-env.js": "exports.loadAndExpandDotEnvFile = () => {};\n",
+      "dist/src/tasks-runner/task-env.js": "exports.getEnvFilesForTask = () => {};\n",
       "dist/src/tasks-runner/create-task-graph.js": "exports.ProcessTasks = class {};\n",
     });
 
@@ -521,7 +525,7 @@ describe("bridge shape checks for missing or changed internal exports", () => {
       "function",
     );
     expectBridgeExportError(
-      () => loadTaskEnv(root, ["loadAndExpandDotEnvFile", "getEnvVariablesForTask"]),
+      () => loadTaskEnv(root, ["getEnvFilesForTask", "getEnvVariablesForTask"]),
       "nx/src/tasks-runner/task-env",
       "getEnvVariablesForTask",
       "function",
@@ -538,10 +542,16 @@ describe("bridge shape checks for missing or changed internal exports", () => {
     expect(() => nxTaskFileParts(root)).toThrow(
       "the installed Nx lacks HashPlanInspector in nx/src/hasher/hash-plan-inspector",
     );
-    expect(() => taskEnvironments(root, { nodes: {}, dependencies: {} })).toThrow(
-      TaskEnvironmentError,
-    );
-    expect(() => taskEnvironments(root, { nodes: {}, dependencies: {} })).toThrow(
+    const context = {
+      root,
+      projectGraph: { nodes: {}, dependencies: {} },
+      cwd: root,
+      isVerbose: false,
+      nxJsonConfiguration: {},
+      projectsConfigurations: { version: 2, projects: {} },
+    };
+    expect(() => taskEnvironments(context)).toThrow(TaskEnvironmentError);
+    expect(() => taskEnvironments(context)).toThrow(
       "the installed Nx lacks getEnvVariablesForTask in nx/src/tasks-runner/task-env",
     );
     expect(() =>

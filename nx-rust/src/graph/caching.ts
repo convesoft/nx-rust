@@ -77,7 +77,7 @@ export interface CacheContext extends InputContext {
    * directory give, by the workspace's root folder (`sharedRecordNames` in
    * `build-records.ts`), which the build input check does not read.
    */
-  sharedRecordNames?: ReadonlyMap<string, readonly string[]>;
+  sharedRecordNames?: ReturnType<typeof sharedRecordNames>;
   /**
    * The crates whose `build`, and maybe `test`, the plugin leaves uncached
    * because another crate puts a file of the same name into their artifact
@@ -417,6 +417,7 @@ export function configureCaching(
             place,
             alwaysNamesTriple([target, ...(options.targetTables?.(name) ?? [])]),
           ) ??
+          (context.plugin.kind === "uncached" ? context.plugin.reason : undefined) ??
           noLockfileTaskReason(name, subject, context) ??
           sharedArtifactNameReason(name, subject, context) ??
           (name === "napi-build" && napi?.addon === undefined
@@ -451,25 +452,23 @@ export function configureCaching(
         metadata.directoryVariables = variables;
       }
     }
-    if (metadata !== undefined && name === "build" && subject.pkg !== undefined) {
-      metadata.artifactFiles = namedArtifacts(subject.pkg);
-      metadata.records = buildRecordSource(
-        subject.pkg,
-        context.sharedRecordNames?.get(subject.workspace.root) ?? [],
-      );
-    }
     if (
       metadata !== undefined &&
-      (name === "napi-build" || name === "wasm-build") &&
+      (name === "build" || name === "napi-build" || name === "wasm-build") &&
       subject.pkg !== undefined
     ) {
       metadata.records = buildRecordSource(
         subject.pkg,
-        context.sharedRecordNames?.get(subject.workspace.root) ?? [],
+        context.sharedRecordNames?.get(subject.workspace.root),
+        name,
       );
-      const shared = context.sharedArtifactNames?.libraries.get(subject.pkg.manifest_path);
-      if (shared !== undefined) {
-        metadata.sharedLibrary = shared;
+      if (name === "build") {
+        metadata.artifactFiles = namedArtifacts(subject.pkg);
+      } else {
+        const shared = context.sharedArtifactNames?.libraries.get(subject.pkg.manifest_path);
+        if (shared !== undefined) {
+          metadata.sharedLibrary = shared;
+        }
       }
     }
     if (metadata !== undefined && name === "napi-build" && subject.pkg !== undefined) {

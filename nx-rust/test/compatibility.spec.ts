@@ -15,12 +15,17 @@ import {
 } from "../src/compatibility/nx-version";
 import {
   CargoCall,
+  defaultToolchain,
   fakeNxPackage,
   FileChanges,
   FixtureWorkspace,
   GraphCreationError,
   HARNESS_TIMEOUT,
+  pinnedToolchain,
+  pinnedToolchainAvailable,
   pluginWorkers,
+  runNx,
+  taskCalls,
   testEnvironment,
   withoutColours,
 } from "./harness";
@@ -473,6 +478,69 @@ describe("an installed Nx whose version cannot be read", () => {
       rmSync(base, { recursive: true, force: true });
     }
   });
+});
+
+// @mara verifies REQ-COMPATIBILITY
+// @mara verifies REQ-DIAGNOSTICS
+describe("a task whose .env selects another Cargo", () => {
+  // Give rustup an installed name. Only the task's wrapper reports the old version.
+  const selector = `RUSTUP_TOOLCHAIN=${defaultToolchain() ?? "stable"}`;
+  const older = `${selector}\nNX_RUST_TEST_CARGO_VERSION=1.90.0\n`;
+
+  it.each([
+    { target: "check", projects: ["model"], report: "old" },
+    { target: "check", projects: ["model", "testkit"], report: "old" },
+    { target: "check", projects: ["model"], report: "failed" },
+    { target: "fmt-check", projects: ["model"], report: "unused" },
+  ])(
+    "rejects $target for $projects before execution (metadata report $report)",
+    ({ target, projects, report }) => {
+      // A Cargo too old to read the manifest can fail before it prints a report.
+      const dotenv = report === "failed" ? `${older}CARGO_TERM_COLOR=invalid\n` : older;
+      return inFixture(
+        Object.fromEntries(projects.map((name) => [`rust/crates/${name}/.env`, dotenv])),
+        async (workspace) => {
+          const result = await runNx(workspace, [
+            "run-many",
+            "-t",
+            target,
+            "-p",
+            ...projects,
+            `--batch=${projects.length > 1}`,
+          ]);
+
+          expect(result.status).toBe(1);
+          for (const project of projects) {
+            expect(result.output).toContain(
+              `${project}:${target}: nx-rust needs Cargo 1.91 or later`,
+            );
+          }
+          expect(result.output).toContain("cargo 1.90.0");
+          expect(result.output).toContain(selector);
+          expect(result.output).toContain("Set RUSTUP_TOOLCHAIN");
+          expect(taskCalls(workspace)).toEqual([{ cwd: "rust", args: ["--version"] }]);
+        },
+      );
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  if (pinnedToolchainAvailable()) {
+    it(
+      "runs with Cargo 1.91 without another version query",
+      () =>
+        inFixture(
+          { "rust/crates/model/.env": `RUSTUP_TOOLCHAIN=${pinnedToolchain}\n` },
+          async (workspace) => {
+            const result = await runNx(workspace, ["run", "model:check"]);
+
+            expect(result.status).toBe(0);
+            expect(taskCalls(workspace).map((call) => call.args[0])).toEqual(["check"]);
+          },
+        ),
+      HARNESS_TIMEOUT,
+    );
+  }
 });
 
 describe("graph creation with an unsupported Cargo", () => {

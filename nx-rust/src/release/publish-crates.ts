@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { CargoDependency, CargoMetadata, CargoPackage } from "../cargo/metadata";
 import { PackageSpecReportError, workspaceReport } from "../cargo/package-specs";
+import { UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
 import { realPath } from "../graph/real-path";
 import { releasePublishTarget } from "../graph/targets";
@@ -334,17 +335,20 @@ export function reportOf(
     try {
       report = workspaceReport(folder, env);
     } catch (error) {
-      if (!(error instanceof PackageSpecReportError)) {
+      if (error instanceof UnsupportedCargoError) {
+        report = { failure: error.messageFor(folderLabel(store.root, folder)) };
+      } else if (error instanceof PackageSpecReportError) {
+        const output = error.stderr.trim();
+        report = {
+          failure: [
+            `cargo metadata failed in ${folderLabel(store.root, folder)}, so @convesoft/nx-rust cannot read the crates and dependencies there, and nothing was uploaded: ${error.message}.`,
+            ...(output === "" ? [] : [output]),
+            "Correct what cargo reports, such as a `registry` key that names a registry no Cargo configuration names, and run nx release publish again.",
+          ].join("\n"),
+        };
+      } else {
         throw error;
       }
-      const output = error.stderr.trim();
-      report = {
-        failure: [
-          `cargo metadata failed in ${folderLabel(store.root, folder)}, so @convesoft/nx-rust cannot read the crates and dependencies there, and nothing was uploaded: ${error.message}.`,
-          ...(output === "" ? [] : [output]),
-          "Correct what cargo reports, such as a `registry` key that names a registry no Cargo configuration names, and run nx release publish again.",
-        ].join("\n"),
-      };
     }
     store.reports.set(key, report);
   }

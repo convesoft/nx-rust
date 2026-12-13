@@ -214,7 +214,9 @@ We rejected resolving only affected crates because selection could change a shar
 
 Stage final files for workspace-wide builds and addon or wasm compilation. Publish only the files each task owns. Keep Cargo intermediates shared.
 
-Refuse builds of the same crate in one command when their resolved Nx outputs overlap. Check the crate's final files and literal paths. For custom outputs, also guard shared directories, identical globs and globs inside a declared directory, even when Cargo does not list the files. Include uncached builds with resolved outputs because Cargo can still overwrite a file that Nx restores or stores for another build. Builds without outputs do not participate. Test and bench batches put back only files that a cached build stores.
+Refuse builds of the same crate in one command when the plugin detects overlapping Nx outputs. Check the crate's final files, their Cargo dependency records and literal paths. Include uncached builds with resolved outputs because Cargo can still overwrite a file that Nx restores or stores for another build. Builds without outputs do not participate. Test and bench batches put back only files that a cached build stores.
+
+For custom outputs, guard shared directories, identical globs and globs inside a declared directory. Combine literal names and the fixed ends of wildcard segments to try paths such as `dist/pa.d` for `dist/*.d` and `dist/pa.*`. Apply both builds' exclusions to each path. A matched folder includes its descendants, so `dist/*.node` and `dist/*/*.node` can overlap under a folder named `x.node`. Candidate paths can miss overlaps involving recursive globs, several wildcards in one name or alternatives. Run builds with such overlapping outputs in separate Nx commands.
 
 We rejected linking directly into the shared output directory because one build can overwrite a sibling's restored executable.
 
@@ -663,9 +665,11 @@ System libraries, linkers, and native tools can differ on hosts with the same tr
 
 To share cached results across machines, we accept that a change to local
 configuration can leave a stale result in the cache. The plugin warns when
-external or ignored Cargo settings can affect a build or check, or when
-rustfmt uses a configuration file outside the repository. Nx hashes neither
-the files nor the warnings by default.
+external or ignored Cargo settings can affect a build or check, when Clippy
+finds a file above the repository without `CLIPPY_CONF_DIR`, or when rustfmt
+uses a file above the repository or a user file outside the crate or hidden
+from Nx. These warnings stay out of the key. An explicit `CLIPPY_CONF_DIR`
+includes the selected configuration in the `lint` key.
 
 Changing `build.rustflags` in `$CARGO_HOME/config.toml` can leave the build
 key unchanged. Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for
@@ -731,7 +735,13 @@ Nx cannot order a separate Cargo process that writes the same executable. Avoid 
 | Kind      | operational                                           |
 | Threatens | [REQ-BASELINE](ci.mara.md#01M78FHG7FMF300FJ3R9NCWRAZ) |
 
-A stale baseline widens the diff and can trigger a full collection. Measure collection cost and selection on real repositories before tuning the threshold.
+With an old baseline, a pull request can run tests for earlier changes as well as
+its own. The extra work depends on which code changed and which tests cover it.
+
+When the oldest collection exceeds `fullCollectThreshold`, `coverage-baseline`
+collects the full suite by default. The threshold does not limit test selection
+on pull requests. Measure both the extra tests and the cost of refreshing coverage
+in your repository before tuning the threshold.
 
 ---
 

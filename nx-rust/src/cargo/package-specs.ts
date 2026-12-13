@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { checkTaskCargo } from "../compatibility/cargo-version";
 import type { CargoMetadata, CargoPackage } from "./metadata";
 
 /** Cargo could not report the members of a workspace, such as with their package ID specifications. */
@@ -78,6 +79,7 @@ export function memberPackages(
  *
  * @throws {PackageSpecReportError} When cargo cannot be started, fails or
  *   prints no report with packages.
+ * @throws {UnsupportedCargoError} When the task uses an unsupported Cargo.
  */
 export function workspaceReport(workspaceRoot: string, env: NodeJS.ProcessEnv): CargoMetadata {
   const run = spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
@@ -96,6 +98,10 @@ export function workspaceReport(workspaceRoot: string, env: NodeJS.ProcessEnv): 
     );
   }
   if (run.status !== 0) {
+    // An older Cargo can reject the manifest before it prints a report.
+    if (run.status === 101) {
+      checkTaskCargo(workspaceRoot, env);
+    }
     throw new PackageSpecReportError(
       run.signal ? `cargo was stopped by ${run.signal}` : `cargo exited with status ${run.status}`,
       run.stderr,
@@ -110,5 +116,6 @@ export function workspaceReport(workspaceRoot: string, env: NodeJS.ProcessEnv): 
   if (!Array.isArray(report?.packages)) {
     throw new PackageSpecReportError("cargo printed no report with packages", run.stderr);
   }
+  checkTaskCargo(workspaceRoot, env, report);
   return report as CargoMetadata;
 }

@@ -162,8 +162,9 @@ output for successful tasks.
 
 On a cache hit, Nx replays the stored task output. Most project warnings
 affect the [cache key](caching.mara.md#what-is-in-a-cache-key), but warnings
-about [unhashed Cargo configuration](caching.mara.md#cargo-configuration-that-nx-does-not-hash)
-and [external rustfmt configuration](caching.mara.md#rustfmt-configuration-outside-the-repository)
+about [unhashed Cargo configuration](caching.mara.md#cargo-configuration-that-nx-does-not-hash),
+[Clippy configuration above the repository](caching.mara.md#clippy-configuration-above-the-repository),
+and [unhashed rustfmt settings](caching.mara.md#rustfmt-configuration-outside-the-repository)
 do not. Even with a fresh graph, a cached task can show an old warning or
 omit a new one.
 

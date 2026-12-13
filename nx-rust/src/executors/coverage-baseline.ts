@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
 import {
   defaultFullCollectThreshold,
@@ -44,9 +45,9 @@ import type { CargoTargetOptions } from "./command";
 import { declaredOptionsOf } from "./declared-options";
 import { NxTaskFilesError } from "./nx-task-files";
 import { type PreparedTask, prepareTask } from "./task";
+import { singleCargoEnvironment } from "./task-dotenv";
 import { runCargo } from "./task-execution";
-import { type PluginExecutor, projectWarnings, singleTaskShape, TaskError } from "./task-guards";
-import { cargoTaskEnvironment, TaskEnvironmentError, withoutUnloadedRootValues } from "./task-env";
+import { type PluginExecutor, projectWarnings, TaskError } from "./task-guards";
 import { baselineDatabase } from "./test-mode";
 
 // The executor, with the options of its schema, read where graph creation
@@ -88,20 +89,9 @@ export async function collectBaseline(
   let prepared: PreparedTask;
   let collected: BaselineContext;
   try {
-    try {
-      env = withoutUnloadedRootValues(
-        cargoTaskEnvironment(process.env, singleTaskShape(context)),
-        context.root,
-      );
-    } catch (error) {
-      if (!(error instanceof TaskEnvironmentError)) {
-        throw error;
-      }
-      throw new TaskError(
-        `${context.projectName}:${context.targetName}: @convesoft/nx-rust cannot build this task's environment, because ${error.message}. The task does not run. Use an Nx version that @convesoft/nx-rust supports.`,
-      );
-    }
+    env = singleCargoEnvironment(context);
     prepared = prepareTask(executor, options, context, env);
+    checkTaskCargo(prepared.cwd, env);
     for (const warning of prepared.warnings) {
       console.warn(warning);
     }
@@ -122,6 +112,12 @@ export async function collectBaseline(
     }
     collected = await collectionContext(prepared, context, env);
   } catch (error) {
+    if (error instanceof UnsupportedCargoError) {
+      console.error(
+        `${context.projectName}:${context.targetName}: ${error.messageFor("this workspace")}`,
+      );
+      return { success: false };
+    }
     if (error instanceof TaskError) {
       console.error(error.message);
       return { success: false };

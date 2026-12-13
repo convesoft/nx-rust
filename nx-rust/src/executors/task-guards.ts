@@ -434,13 +434,8 @@ export function checkOptionTriple(
   );
 }
 
-// The warnings that graph creation recorded for the task's project, whose
-// digest the task's key holds, then those that `createDependencies` found
-// for the task's target, each once, and those about its workspace's Cargo configuration that Nx
-// does not hash, which no key holds, so that a cache hit replays them as the
-// run that stored the result printed them; for `fmt-check` and `fmt`, also
-// the one about a rustfmt configuration outside the repository, which no key
-// holds either.
+// A cache hit replays the warnings printed by the original run. Cargo
+// and tool configuration warnings in project metadata stay out of the key.
 export function projectWarnings(context: ExecutorContext): string[] {
   const project = context.projectsConfigurations?.projects?.[context.projectName ?? ""];
   const cargo = project === undefined ? undefined : cargoMetadataOf(project);
@@ -451,6 +446,7 @@ export function projectWarnings(context: ExecutorContext): string[] {
   const warnings: unknown[] = [
     ...(Array.isArray(cargo?.warnings) ? cargo.warnings : []),
     ...(Array.isArray(cargo?.configurationWarnings) ? cargo.configurationWarnings : []),
+    ...(inferred === "lint" && Array.isArray(cargo?.lintWarnings) ? cargo.lintWarnings : []),
     ...(formats && Array.isArray(cargo?.formattingWarnings) ? cargo.formattingWarnings : []),
   ];
   const targetWarnings: unknown[] = Array.isArray(cargo?.targetWarnings)
