@@ -214,6 +214,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
         expect(run.output).toContain(executor);
         expect(run.output).toContain("@convesoft/nx-rust:lockfile");
         expect(run.output).toContain(`targetNames.${target}`);
+        expect(run.output).not.toContain("echo replacement");
         expect(run.output).not.toContain("Nx read the output from the cache");
         expect(lockfileCalls(workspace)).toEqual([]);
         expect(taskCalls(workspace)).toEqual([]);
@@ -232,10 +233,12 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
         expect(fixed.output).toContain(`nx run libs-rust:${renamed}`);
         expect(fixed.output).not.toContain("echo replacement");
         expect(lockfileCalls(workspace)).toHaveLength(1);
-        if (target === "hakari-check") {
-          expect(fixed.output).toContain("cargo-hakari hakari generate --diff");
-          expect(fixed.output).toContain("cargo-hakari hakari manage-deps --dry-run");
-        }
+        const hakari = taskCalls(workspace).filter((call) => call.args[0] === "hakari");
+        expect(hakari.map((call) => call.args.join(" "))).toEqual(
+          target === "hakari-check"
+            ? ["hakari generate --diff", "hakari manage-deps --dry-run"]
+            : [],
+        );
       } finally {
         workspace.remove();
       }

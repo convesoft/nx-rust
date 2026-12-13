@@ -15,7 +15,11 @@ import { projectEdges } from "./graph/edges";
 import { failOnPluginVersionOption } from "./graph/plugin-version";
 import { entryRegistration, Registration } from "./graph/registration";
 import { failOnTargetDefaults } from "./graph/target-defaults";
-import { failOnAffectedTestsOption, failOnCachedPublish } from "./graph/target-tables";
+import {
+  failOnAffectedTestsOption,
+  failOnCachedPublish,
+  failOnReplacedWorkspaceChecks,
+} from "./graph/target-tables";
 
 /**
  * The edges between the projects that this entry's `createNodes` created in
@@ -32,8 +36,9 @@ import { failOnAffectedTestsOption, failOnCachedPublish } from "./graph/target-t
  * that the plugin did not set. It then reports the
  * `targetDefaults` entries of `nx.json` that change the inferred targets,
  * which only the merged projects show, and keeps
- * their warnings for {@link createMetadata}. It also rejects caching on
- * the Rust publish target, even when a project file enables it.
+ * their warnings for {@link createMetadata}. It also rejects replacements
+ * of the workspace's lockfile and Hakari checks and caching on the Rust
+ * publish target, even when a project file enables it.
  *
  * Nx calls it as a method of its copy of the plugin for the entry, which is
  * `this`, with the options it passed to the entry's `createNodes`; where it
@@ -59,6 +64,7 @@ function createDependencies(
     nxSegmentMatcher(context.workspaceRoot),
   );
   failOnAffectedTestsOption(graph, context.projects);
+  failOnReplacedWorkspaceChecks(graph, context.projects);
   const edges = projectEdges(graph, context.projects);
   return failOnPluginVersionOption(graph, context, this)
     .then(() => failOnTargetDefaults(graph, context, this))

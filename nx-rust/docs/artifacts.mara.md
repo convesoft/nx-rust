@@ -211,7 +211,7 @@ the plugin's inputs. Nx never restores an addon built for another platform.
 | Type           | Requirement                                                     |
 | -------------- | --------------------------------------------------------------- |
 | ID             | REQ-MIXED-PROJECTS                                              |
-| Status         | Draft                                                           |
+| Status         | Accepted                                                        |
 | Enforcement    | behavioral                                                      |
 | Contributes to | [GOAL-ONE-MONOREPO](product.mara.md#01M78FHG7F29A0KR2HCWPTFFZ1) |
 
