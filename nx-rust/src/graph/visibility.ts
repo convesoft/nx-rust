@@ -69,6 +69,6 @@ function workspaceContextGlob(workspaceRoot: string): Glob | undefined {
 }
 
 // A path as a glob that matches only itself.
-function escapeGlob(path: string): string {
+export function escapeGlob(path: string): string {
   return path.replace(/[*?[\]{}()!@+\\]/g, "\\$&");
 }

@@ -10,6 +10,7 @@ import { napiAddon, napiOutputFiles, producesNodeAddon } from "./napi";
 import { recordedInput, scriptInputCommand, unrepeatableValue } from "./script-input";
 import type { ArtifactKind } from "./settings";
 import type { InferredTargetName } from "./targets";
+import { escapeGlob } from "./visibility";
 import { producesWasmPackage, wasmPackageFolder } from "./wasm";
 
 /**
@@ -581,16 +582,36 @@ function toolConfigurationInputs(
   subject: InputSubject,
   workspaceRoot: string,
   settings: InputSettings,
-): string[] {
+): Input[] {
   if (target === "test") {
     return settings.testRunner === "nextest" && workspaceRoot !== subject.root
       ? [fromRoot(workspaceRoot, ".config/nextest.toml")]
       : [];
   }
-  const names = toolFileNames[target] ?? [];
-  return foldersAbove(subject.root).flatMap((folder) =>
+  const names = toolFileNames[target];
+  if (!names) {
+    return [];
+  }
+  const inputs: Input[] = foldersAbove(subject.root).flatMap((folder) =>
     names.map((name) => fromRoot(folder, name)),
   );
+  const tool = target === "lint" ? "clippy" : "rustfmt";
+  const links = subject.pkg && subject.workspace.linkedToolConfigs?.get(subject.pkg.manifest_path);
+  for (const link of links ?? []) {
+    if (link.tool !== tool) {
+      continue;
+    }
+    if (link.target !== undefined) {
+      inputs.push(`{workspaceRoot}/${escapeGlob(link.target)}`);
+    }
+    // Nx can reuse the link's hash after an edit to its destination, even
+    // without the daemon. Read through the link on each cache lookup.
+    if (target !== "fmt") {
+      const command = scriptInputCommand(join(__dirname, "print-tool-config.js"), link.file);
+      inputs.push({ runtime: recordedInput(subject.root, target, command) });
+    }
+  }
+  return inputs;
 }
 
 /**
