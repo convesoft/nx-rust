@@ -828,13 +828,17 @@ describe("the reviewer's reproductions", () => {
   it.each([
     ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
     ["dist/*.d", "dist/pa.*", "dist/pa.d"],
+    ["dist/a*/b/pa.d", "dist/*/b/pa.?", "dist/abc/b/pa.d"],
+    ["dist/*/b/pa.?", "dist/a*/b/pa.d", "dist/abc/b/pa.d"],
   ])(
     "protects a cached %s from a build declaring %s",
     async (first, second, file) => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"), {
         "rust/crates/pa/build.rs": `fn main() {
-    std::fs::create_dir_all("../../../dist").unwrap();
-    std::fs::write("../../../dist/pa.d", if cfg!(feature = "extra") { "extra" } else { "plain" }).unwrap();
+    std::fs::create_dir_all("../../../dist/abc/b").unwrap();
+    let value = if cfg!(feature = "extra") { "extra" } else { "plain" };
+    std::fs::write("../../../dist/pa.d", value).unwrap();
+    std::fs::write("../../../dist/abc/b/pa.d", value).unwrap();
 }
 `,
         "rust/crates/pa/src/main.rs": '#[cfg(feature = "extra")] mod extra;\nfn main() {}\n',

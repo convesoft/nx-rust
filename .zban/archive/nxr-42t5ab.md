@@ -37,3 +37,7 @@ Both fixture cases now restore the original bytes and refuse the peer before Car
 Passed `pnpm nx run-many -t build lint --parallel=1`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. Pull request CI covers the full unit and end-to-end suites.
 
 The executor cannot refuse a command where every build is a cache hit. Candidate paths do not prove all intersections of arbitrary glob expressions. Separate issue nxr-7nz991 tracks the linked-root exclusion and repository reentry cases from nxr-2m21ya.
+
+Review found that the order of the two targets affected a mixed wildcard pair. With dist/a*/b/pa.d cached and dist/*/b/pa.? running, the fixture expected plain and received extra. Three stage cases also failed with a question mark, class or alternative against the literal file name. Preferring the literal segment now protects the file in both orders. The two new real Nx cases restored plain and refused the second build with zero Cargo build calls. Nx 24.0.6 expands dist/*.node to the x.node folder and dist/*/*.node to its inner.node file. Excluding dist/*.node/** removes that overlap.
+
+The serial CI-environment runs passed 68 stage, 28 batch-builds and 25 kept-files tests, plus build, lint and formatting. Clarified ADR-STAGED-BUILDS and filed nxr-8ynj7n for confirmed overwrites involving recursive globs, repeated stars and alternatives.

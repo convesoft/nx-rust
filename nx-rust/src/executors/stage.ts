@@ -620,6 +620,10 @@ function* globCandidates(a: BuildOutputs, b: BuildOutputs, files: string[]): Ite
 // For example, *.d and pa.* both match pa.*.d. A literal on either
 // side fixes the name, as in rust/target/*/*.d against rust/target/debug.
 function commonName(a: string, b: string): string {
+  const literal = literalSegment(a) ?? literalSegment(b);
+  if (literal !== undefined) {
+    return literal;
+  }
   if (a === b || !a.includes("*")) {
     return a;
   }
