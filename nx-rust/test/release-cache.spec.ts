@@ -100,18 +100,48 @@ module.exports = process.env.SEED_CACHE ? { createNodes: plugin.createNodes } : 
 );
 
 // @mara verifies REQ-RELEASE
-it(
-  "checks the merged project name and the Cargo metadata override",
-  async () => {
+it.each([
+  ["package", "rust/crates/base/Cargo.toml"],
+  ["workspace", "rust/Cargo.toml"],
+])(
+  "names the merged project and the %s table that enables caching",
+  async (scope, manifest) => {
+    const table = `[${scope}.metadata.nx.targets.nx-release-publish]`;
     const files: FileChanges = {
       "rust/crates/base/project.json": JSON.stringify({ name: "renamed" }),
-      "rust/crates/base/Cargo.toml": (file) =>
-        `${file}\n[package.metadata.nx.targets.nx-release-publish]\ncache = true\n`,
+      [manifest]: (file: string | undefined) => `${file}\n${table}\ncache = true\n`,
     };
     await withPublishCopy({ files }, async (copy) => {
-      await expect(copy.workspace.graph(copy.env)).rejects.toThrow(
-        /renamed:nx-release-publish.*cache = true/,
-      );
+      const result = await copy.workspace.nx(["show", "projects"], copy.env);
+      expect(result.status).toBe(1);
+      expect(result.output).toMatch(/renamed:nx-release-publish.*cache = true/);
+      expect(result.output).toContain(`${table} in ${manifest}`);
+    });
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-RELEASE
+it(
+  "explains how to disable caching when another plugin enables it",
+  async () => {
+    const files: FileChanges = {
+      "nx.json": (file = "") => {
+        const config = JSON.parse(file);
+        config.plugins.push("./other.cjs");
+        return JSON.stringify(config);
+      },
+      "other.cjs": `exports.createNodes = [
+  "rust/crates/base/Cargo.toml",
+  async (files) => files.map((file) => [file, { projects: {
+    "rust/crates/base": { name: "pub-base", targets: { "nx-release-publish": { cache: true } } }
+  } }]),
+];`,
+    };
+    await withPublishCopy({ files }, async (copy) => {
+      const result = await copy.workspace.nx(["show", "projects"], copy.env);
+      expect(result.status).toBe(1);
+      expect(result.output).toMatch(/pub-base:nx-release-publish.*another plugin/);
     });
   },
   HARNESS_TIMEOUT,

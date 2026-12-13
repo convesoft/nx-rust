@@ -382,20 +382,25 @@ export function failOnCachedPublish(
   graph: CargoGraph,
   projects: CreateDependenciesContext["projects"],
 ): void {
-  const roots = new Set(graph.projects.map((project) => project.root));
+  const byRoot = new Map(graph.projects.map((project) => [project.root, project]));
   const problems: string[] = [];
   for (const [name, project] of Object.entries(projects)) {
     const target = project.targets?.[releasePublishTarget];
-    if (
-      target?.executor === releasePublishExecutor &&
-      target.cache === true &&
-      roots.has(project.root)
-    ) {
-      const folder = project.root === "." ? "" : `${project.root}/`;
-      problems.push(
-        `${name}:${releasePublishTarget} cannot use caching. A cache hit would skip the upload even if you changed registries. Remove "cache": true from the target in ${folder}project.json or ${folder}package.json, or remove cache = true from its Cargo metadata table.`,
-      );
+    const own = byRoot.get(project.root);
+    if (target?.executor !== releasePublishExecutor || target.cache !== true || own === undefined) {
+      continue;
     }
+    const folder = project.root === "." ? "" : `${project.root}/`;
+    const tables = own.settings.targets
+      .filter(({ name, target }) => name === releasePublishTarget && target.cache === true)
+      .map(({ table, manifest }) => `${targetHeader(table, releasePublishTarget)} in ${manifest}`);
+    const remedy =
+      own.targets[releasePublishTarget]?.cache === true && tables.length > 0
+        ? `Remove cache = true from ${tables.join(" and ")}.`
+        : `Remove "cache": true from the target in ${folder}project.json or ${folder}package.json. If another plugin enables caching, change its configuration in nx.json.`;
+    problems.push(
+      `${name}:${releasePublishTarget} cannot use caching. A cache hit would skip the upload even if you changed registries. ${remedy}`,
+    );
   }
   if (problems.length > 0) {
     throw new Error(problems.join("\n"));

@@ -147,7 +147,8 @@ each upload to appear in the index.
 - Leave `nx-release-publish` uncached. A cache hit can skip an upload even
   when you switch registries. If graph creation fails, remove `"cache": true`
   from the target in `project.json` or `package.json`, or remove `cache = true`
-  from its Cargo metadata table.
+  from the target table in the crate's or workspace's `Cargo.toml`. If another
+  plugin enables caching for this target, change its configuration in `nx.json`.
 - npm flags `--tag`, `--access`, and `--otp` produce warnings. The
   `--registry` flag stops crate tasks before Cargo runs.
 
