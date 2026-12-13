@@ -31,10 +31,18 @@ The plugin includes entries from the `default` named input outside
 `{projectRoot}`, such as `sharedGlobals`. It includes the crate's whole folder
 regardless of your `default`.
 
-Changes to [project warnings](setup.mara.md#error-messages-and-warnings) also
-invalidate the affected crates and their dependents. This keeps cached output
-current. If a warning includes an absolute path, machines with different
-paths get different keys.
+Most [project warnings](setup.mara.md#error-messages-and-warnings) affect
+the keys of the crate and its dependents. When hashing a warning, the plugin
+uses relative paths inside the repository, so the checkout location makes
+no difference to the warning's hash. If Cargo's artifact directory lies
+outside the repository, the plugin hashes its absolute path in the warning.
+Switching between two such directories changes even the `fmt-check` key.
+
+Warnings about [Cargo configuration that Nx does not hash](#cargo-configuration-that-nx-does-not-hash)
+and [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository)
+stay out of the key. For example, a `fmt-check` cache hit can replay a
+warning about `~/.rustfmt.toml` after you remove it, or omit the warning
+if you added the file after the cached run.
 
 Local replacements through `[patch]`, `[replace]`, and `paths` count as
 [dependencies](workspaces.mara.md#the-dependency-graph), including their own
@@ -380,15 +388,21 @@ nx affected -t test --verbose --skip-nx-cache   # tasks with a cached result too
 ### Cargo configuration that Nx does not hash
 
 By default Nx skips Cargo configuration files above the repository, in your
-Cargo home, or hidden by `.gitignore` or `.nxignore`. If such a file sets something that can change a build or a check
+Cargo home, or hidden by `.gitignore` or `.nxignore`. If such a file sets
+something that can change a build or a check
 (`[build]`, `[target]`, `[host]`, `[profile]`, `[env]`, `[patch]`,
-`[source]`, `paths`, `[unstable]` or `[doc]`), every task of the workspaces it
-applies to starts with a warning that names the file. A file with only other
+`[source]`, `paths`, `[unstable]` or `[doc]`), each task in the affected
+workspaces names the file in a warning when it runs. A file with only other
 settings, such as `[alias]`, `[net]` or `[registries]`, draws none.
 
-- A result that Nx cached before you change such a file can be restored
-  afterwards, because the key stays the same. After changing the file, run
-  `nx reset`, which empties the local cache.
+The plugin leaves this warning out of the key so users with different
+Cargo homes can share cached results. On a hit, Nx replays the
+[stored task output](setup.mara.md#error-messages-and-warnings).
+
+- Changing `build.rustflags` in `~/.cargo/config.toml` can leave the key
+  unchanged, so Nx can restore an earlier result. A `[patch]` that adds a
+  dependency can still change the key through that dependency. After
+  changing the file, run `nx reset`, which empties the local cache.
 - `--skip-nx-cache` makes one command run its tasks, but Nx stores none of
   their results, so a later run without it can still restore a result from
   before the change.
@@ -399,9 +413,6 @@ settings, such as `[alias]`, `[net]` or `[registries]`, draws none.
   `hakari` feature strategy, until it creates the graph again; `nx reset`
   restarts it. Redirections in the root `Cargo.toml` or in a
   `.cargo/config.toml` that Nx reads are followed at once.
-- The warning itself stays out of the keys, so that your machine's Cargo
-  configuration does not give you keys of your own. A task restored from the
-  cache shows the warning as the run that stored the result printed it.
 
 ### Rustfmt configuration outside the repository
 
@@ -410,8 +421,10 @@ file it formats up to the file system's root. Where no folder between a
 crate's source files and the repository root holds one, it takes one from a
 folder above the repository, from your home folder (`~/.rustfmt.toml` or
 `~/rustfmt.toml`) or from `$XDG_CONFIG_HOME/rustfmt/` (by default
-`~/.config/rustfmt/`). Nx hashes none of these where they lie outside the repository, so the `fmt-check` and `fmt`
-tasks of such crates start with a warning that names the file.
+`~/.config/rustfmt/`). When `fmt-check` or `fmt` runs, it warns about the
+file rustfmt uses outside the repository. Nx hashes neither the file nor
+the warning, so a `fmt-check` hit can replay an
+[outdated warning](setup.mara.md#error-messages-and-warnings).
 
 - A `fmt-check` result that Nx cached before you change the file can be
   restored afterwards. Run `nx reset` after changing it; `--skip-nx-cache`
@@ -419,11 +432,6 @@ tasks of such crates start with a warning that names the file.
 - A `rustfmt.toml` at the repository root, even an empty one, makes rustfmt
   ignore the per-user files, formats the code alike on every machine and is
   hashed like the other configuration files.
-- The warning stays out of the keys, as the one about Cargo configuration
-  does. A task restored from the cache shows the warning as the run that
-  stored the result printed it, and with the Nx daemon, a file added or
-  removed outside the repository changes the warning only once Nx creates the
-  graph again, as after `nx reset`.
 
 ## What is stored
 
