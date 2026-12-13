@@ -1,6 +1,6 @@
 ---
 title: Check affected test selection after another batch group writes a file
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

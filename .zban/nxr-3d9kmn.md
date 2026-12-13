@@ -1,6 +1,6 @@
 ---
 title: Resolve same-name dependencies from separate Git repositories
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

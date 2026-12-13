@@ -1,6 +1,6 @@
 ---
 title: Report Cargo test failures consistently with progress and denied warnings
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

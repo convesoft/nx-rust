@@ -1,6 +1,6 @@
 ---
 title: Reject optional Hakari dependencies that leave features ununified
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

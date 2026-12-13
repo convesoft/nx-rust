@@ -1,6 +1,6 @@
 ---
 title: Check Linux nextest linking for napi crates
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

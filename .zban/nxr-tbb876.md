@@ -1,6 +1,6 @@
 ---
 title: Use the Cargo workspace root for manifests inside CARGO_HOME
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

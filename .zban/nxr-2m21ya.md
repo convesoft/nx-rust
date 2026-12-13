@@ -1,6 +1,6 @@
 ---
 title: Handle paths beginning with two dots inside the repository
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

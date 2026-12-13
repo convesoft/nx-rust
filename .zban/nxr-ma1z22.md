@@ -1,6 +1,6 @@
 ---
 title: Prevent cache hits from skipping a release upload
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

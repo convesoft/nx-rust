@@ -1,6 +1,6 @@
 ---
 title: Warn when Clippy or rustfmt reads configuration Nx cannot see
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

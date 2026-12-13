@@ -1,6 +1,6 @@
 ---
 title: Check for stale build inputs when Nx processes scan concurrently
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

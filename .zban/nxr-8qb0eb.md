@@ -1,6 +1,6 @@
 ---
 title: Diagnose an unsupported Cargo selected by a task
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

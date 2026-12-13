@@ -1,6 +1,6 @@
 ---
 title: Check whether napi CLI dependencies affect cached artifacts
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

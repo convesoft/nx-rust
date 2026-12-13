@@ -1,6 +1,6 @@
 ---
 title: Recognize plugin aliases in a real .nx/installation workspace
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

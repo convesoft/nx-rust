@@ -1,6 +1,6 @@
 ---
 title: Validate task dotenv files before expanding them
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

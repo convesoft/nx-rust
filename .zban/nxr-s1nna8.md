@@ -1,6 +1,6 @@
 ---
 title: Cover external dependencies of every workspace member
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

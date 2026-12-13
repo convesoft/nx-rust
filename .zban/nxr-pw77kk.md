@@ -1,6 +1,6 @@
 ---
 title: Restore wasm libraries and detect shared build records
-status: draft
+status: todo
 type: bug
 priority: deferred
 tags:

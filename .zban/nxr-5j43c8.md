@@ -1,6 +1,6 @@
 ---
 title: Show subprocess output when a test status assertion fails
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

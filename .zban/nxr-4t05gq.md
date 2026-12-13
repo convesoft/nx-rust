@@ -1,6 +1,6 @@
 ---
 title: Measure how baseline age affects test selection
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:

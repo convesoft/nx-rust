@@ -1,6 +1,6 @@
 ---
 title: Compare coverage baselines with the test task environment
-status: draft
+status: todo
 type: task
 priority: deferred
 tags:
