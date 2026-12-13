@@ -362,12 +362,15 @@ describeWithNextest("a run that nextest ends early", () => {
       },
     ],
   ] as const) {
+    // @mara verifies REQ-BATCHING
     it(
       `fails the task of a crate whose tests did not run after ${how} ended the run, and lists the tests that the run was to run`,
       async () => {
         const workspace = FixtureWorkspace.create("workspace-tests", files);
         try {
-          const env = workspace.cargo.environment(testEnvironment());
+          const env = workspace.cargo.environment(
+            testEnvironment({ NEXTEST_TEST_THREADS: undefined }),
+          );
           workspace.cargo.clear();
           const results = await runWorkspaceGroup(
             workspace,
