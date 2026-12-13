@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { CargoInvocation } from "../executors/cargo-invocation";
 import { declaredOptionsOf } from "../executors/declared-options";
 import { recordedNxCommand } from "../executors/nx-command";
+import type { TaskEnvironment } from "../executors/task-dotenv";
 import { projectWarnings } from "../executors/task-guards";
 import { type ExecutorOptions, ignoredOptionLine } from "../executors/task-options";
 import { cargoMetadataOf } from "../graph/collisions";
@@ -84,7 +85,7 @@ export interface PublishInput {
    * The task's environment, as the plugin runs cargo with it, or why it cannot be built,
    * which fails the task.
    */
-  env: NodeJS.ProcessEnv | { failure: string };
+  environment: TaskEnvironment;
 }
 
 /** The result that the executor reports for one task, as Nx 24 takes it from a batch. */
@@ -276,9 +277,10 @@ class Publisher {
         `${label}: ${releasePublishExecutor} runs only the target ${releasePublishTarget} that @convesoft/nx-rust infers for a crate, and ${label} is not one of them. Nothing was published. Remove the target, or let the plugin infer it.`,
       );
     }
-    if ("failure" in input.env) {
-      return fail(input.env.failure);
+    if ("failure" in input.environment) {
+      return fail(input.environment.failure);
     }
+    this.dotenv.dotenvs.set(input.id, input.environment.dotenv);
     const options = input.options;
     if (Object.prototype.hasOwnProperty.call(options, "registry")) {
       return fail(registryOptionMessage(label, options.registry, task));
@@ -299,7 +301,7 @@ class Publisher {
                 options,
                 configured: configuredOptions(taskContext),
                 graphTask: task,
-                record: recordedNxCommand(input.env),
+                record: recordedNxCommand(input.environment.env),
               },
               name,
               value,
@@ -307,7 +309,7 @@ class Publisher {
             ),
       );
     }
-    const env = { ...input.env };
+    const env = { ...input.environment.env };
     for (const name of perTaskVariables) {
       delete env[name];
     }

@@ -1,6 +1,6 @@
 import type { ExecutorContext, Task } from "@nx/devkit";
 import { dirname, join } from "node:path";
-import { readTaskDotenv } from "../executors/dotenv-check";
+import { readTaskDotenv, type TaskDotenv } from "../executors/dotenv-check";
 import { nxTaskConfiguration, TaskEnvironmentError } from "../executors/task-env";
 import { cargoMetadataOf } from "../graph/collisions";
 import { realPath } from "../graph/real-path";
@@ -22,7 +22,7 @@ export interface DotenvStore {
   readonly context: ExecutorContext;
   readonly root: string;
   /** The dotenv files of each task, by its id, or why they cannot be read. */
-  readonly dotenvs: Map<string, Record<string, string> | { failure: string }>;
+  readonly dotenvs: Map<string, TaskDotenv | { failure: string }>;
 }
 
 export function createDotenvStore(context: ExecutorContext): DotenvStore {
@@ -249,7 +249,7 @@ function sameDotenvSettings(store: DotenvStore, a: Task, b: Task): boolean | und
   if ("failure" in first || "failure" in second) {
     return undefined;
   }
-  return dotenvDifferences(dotenvSettings(first), dotenvSettings(second)).length === 0;
+  return dotenvDifferences(dotenvSettings(first.raw), dotenvSettings(second.raw)).length === 0;
 }
 
 /** How the Cargo settings of the dotenv files of two tasks differ, as a clause. */
@@ -259,7 +259,7 @@ function dotenvComparison(store: DotenvStore, a: Task, b: Task): string {
   if ("failure" in first || "failure" in second) {
     return `@convesoft/nx-rust cannot read their dotenv files to compare their Cargo settings (${"failure" in first ? first.failure : (second as { failure: string }).failure})`;
   }
-  const names = dotenvDifferences(dotenvSettings(first), dotenvSettings(second));
+  const names = dotenvDifferences(dotenvSettings(first.raw), dotenvSettings(second.raw));
   return `the dotenv files that Nx loads for ${configuredLabel(a)} and ${configuredLabel(b)} give different values to ${sentenceAnd(names)}${dotenvFiles(store, a, b, names)}`;
 }
 
@@ -277,7 +277,7 @@ function dotenvFiles(store: DotenvStore, a: Task, b: Task, names: readonly strin
 }
 
 /** The values that the dotenv files of `task` define, before expansion, or why they cannot be read. */
-function dotenvOf(store: DotenvStore, task: Task): Record<string, string> | { failure: string } {
+function dotenvOf(store: DotenvStore, task: Task): TaskDotenv | { failure: string } {
   let dotenv = store.dotenvs.get(task.id);
   if (dotenv === undefined) {
     const graph = store.context.projectGraph;
@@ -285,7 +285,7 @@ function dotenvOf(store: DotenvStore, task: Task): Record<string, string> | { fa
       dotenv = { failure: "Nx gave the task no project graph" };
     } else {
       try {
-        dotenv = readTaskDotenv(task, graph, store.root).raw;
+        dotenv = readTaskDotenv(task, graph, store.root);
       } catch (error) {
         if (!(error instanceof TaskEnvironmentError)) {
           throw error;
@@ -301,23 +301,13 @@ function dotenvOf(store: DotenvStore, task: Task): Record<string, string> | { fa
 /** The value that the dotenv files of `task` give `name`, before expansion. */
 export function dotenvValue(store: DotenvStore, task: Task, name: string): string | undefined {
   const dotenv = dotenvOf(store, task);
-  return "failure" in dotenv ? undefined : dotenv[name];
+  return "failure" in dotenv ? undefined : dotenv.raw[name];
 }
 
 /** The file that gives each variable of the dotenv files of `task`, relative to the repository root. */
 export function dotenvOrigins(store: DotenvStore, task: Task): Map<string, string> {
-  const graph = store.context.projectGraph;
-  if (graph === undefined) {
-    return new Map();
-  }
-  try {
-    return readTaskDotenv(task, graph, store.root).origin;
-  } catch (error) {
-    if (!(error instanceof TaskEnvironmentError)) {
-      throw error;
-    }
-    return new Map();
-  }
+  const dotenv = dotenvOf(store, task);
+  return "failure" in dotenv ? new Map() : dotenv.origin;
 }
 
 /** A key of an environment's variables that have a value, in a fixed order. */
