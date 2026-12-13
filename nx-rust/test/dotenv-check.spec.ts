@@ -415,6 +415,16 @@ describe("the check of a task's dotenv files", () => {
     }
   });
 
+  it("checks a long command cycle with repeated references without expanding it", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const length = 5000;
+    for (let index = 0; index < length; index++) {
+      const next = `\${V${(index + 1) % length}}`;
+      env[`V${index}`] = `${next} ${next}`;
+    }
+    expect(check({ ".env": "VALUE=$V0\n" }, env)).toBeUndefined();
+  });
+
   it("handles repeated references, many variables, and safe cycles without simulator bounds", () => {
     // The reviewer's file: fourteen references to a variable that the file
     // defines and the command does not set.
