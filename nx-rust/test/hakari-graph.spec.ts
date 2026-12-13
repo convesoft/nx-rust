@@ -150,6 +150,28 @@ describe("the hakari strategy at graph creation", () => {
 
   it.each<[string, FileChanges, string, string]>([
     [
+      "an optional hack crate enabled by default",
+      {
+        "hakari/b/Cargo.toml": edit(
+          /^workspace-hack = \{ (.*) \}$/m,
+          'workspace-hack = { $1, optional = true }\n\n[features]\ndefault = ["dep:workspace-hack"]',
+        ),
+      },
+      "a member can build without the hack crate",
+      "member b in hakari/b/Cargo.toml",
+    ],
+    [
+      "a target-specific dependency on the hack crate",
+      {
+        "hakari/a/Cargo.toml": edit(
+          "workspace-hack =",
+          "[target.'cfg(windows)'.dependencies]\nworkspace-hack =",
+        ),
+      },
+      "a member can build without the hack crate",
+      "member a in hakari/a/Cargo.toml",
+    ],
+    [
       "a features list on a member",
       {
         ...memberC("[features]", "g = []"),
@@ -339,6 +361,14 @@ describe("the hakari strategy at graph creation", () => {
   );
 
   it.each<[string, FileChanges]>([
+    [
+      "an optional dependency on a different member",
+      dependency('b = { path = "../b", optional = true }'),
+    ],
+    [
+      "a required hack crate with an extra dev-dependency",
+      dependency('workspace-hack = { path = "../workspace-hack" }', "[dev-dependencies]"),
+    ],
     ["a dependency with default features on a member", dependency('b = { path = "../b" }')],
     [
       "default-features = false on a member without a default feature",
