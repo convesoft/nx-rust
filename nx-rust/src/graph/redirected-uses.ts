@@ -62,6 +62,13 @@ export interface RedirectedUse {
   brings?: string[];
 }
 
+export interface RedirectedUses {
+  /** Only members with projects can contribute edges or per-project inputs. */
+  projects: RedirectedUse[];
+  /** All possible replacement folders, even if only a member without a project uses them. */
+  workspaceFolders: Map<CargoWorkspace, string[]>;
+}
+
 /**
  * The crates that the members of each workspace use, or may use, through the
  * workspace's redirections.
@@ -104,10 +111,8 @@ export interface RedirectedUse {
  *   the repository root.
  */
 // @mara implements REQ-DEPENDENCY-EDGES
-export function redirectedUses(
-  graph: CargoGraph,
-  projectRoots: readonly string[],
-): RedirectedUse[] {
+// @mara implements REQ-INPUT-FILES
+export function redirectedUses(graph: CargoGraph, projectRoots: readonly string[]): RedirectedUses {
   realPaths = new Map();
   const { workspaceRoot } = graph.discovery;
   const known = knownPackages(graph, realPath);
@@ -129,12 +134,14 @@ export function redirectedUses(
     }
   }
   const uses: RedirectedUse[] = [];
+  const workspaceFolders = new Map<CargoWorkspace, string[]>();
   // How cargo resolves a dependency in each workspace that redirects.
   const resolvers = new Map<CargoWorkspace, Resolver>();
   for (const workspace of graph.discovery.workspaces) {
     if (workspace.redirections.length > 0) {
       const found = workspaceUses(workspace, known, rootByFolder, virtualRoots);
       uses.push(...found.uses);
+      workspaceFolders.set(workspace, found.folders);
       resolvers.set(workspace, found.resolved);
     }
   }
@@ -163,7 +170,7 @@ export function redirectedUses(
       );
     }
   }
-  return uses;
+  return { projects: uses, workspaceFolders };
 }
 
 /**
@@ -258,7 +265,7 @@ function workspaceUses(
   known: Map<string, CargoPackage>,
   rootByFolder: Map<string, string>,
   virtualRoots: ReadonlySet<string>,
-): { uses: RedirectedUse[]; resolved: Resolver } {
+): { uses: RedirectedUse[]; resolved: Resolver; folders: string[] } {
   const targets = redirectedCrates(workspace, known, rootByFolder, virtualRoots);
   const byName = new Map<string, Target[]>();
   for (const target of targets.values()) {
@@ -285,12 +292,20 @@ function workspaceUses(
       behind.set(target.folder, projectsBehindDependency(target.pkg, hasProject, known, realPath));
     }
   }
-  const members = new Set(workspace.members.map((pkg) => folderOf(pkg)));
+  const projectMembers = new Set(workspace.members.map((pkg) => folderOf(pkg)));
   const uses: RedirectedUse[] = [];
-  for (const member of workspace.members) {
+  let mayRedirect = false;
+  for (const member of workspace.report.packages) {
     const own = folderOf(member);
-    const direct = directTargets(member, own, members, targets, resolved);
     const external = reachesExternal(member, known);
+    if (external === undefined) {
+      continue;
+    }
+    mayRedirect = true;
+    if (!projectMembers.has(own)) {
+      continue;
+    }
+    const direct = directTargets(member, own, projectMembers, targets, resolved);
     // The member's strongest use of each crate, by its folder.
     const used = new Map<string, Omit<RedirectedUse, "edge">>();
     const use = (folder: string, kind: RedirectedUse["kind"], projectRoot: string | undefined) => {
@@ -308,7 +323,7 @@ function workspaceUses(
     };
     for (const target of targets.values()) {
       const kind = direct.has(target.folder) ? "direct" : external;
-      if (target.folder === own || kind === undefined) {
+      if (target.folder === own) {
         continue;
       }
       use(target.folder, kind, target.projectRoot);
@@ -337,7 +352,7 @@ function workspaceUses(
       use.edge = false;
     }
   }
-  return { uses, resolved };
+  return { uses, resolved, folders: mayRedirect ? [...targets.keys()] : [] };
 }
 
 // The crates that the workspace's entries name, by real folder: the crate

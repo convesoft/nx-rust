@@ -6,15 +6,15 @@ import {
   knownCargoDirectories,
   pluginProjectRoots,
 } from "./declared-files";
-import type { CargoDiscovery, CargoWorkspace } from "./discovery";
+import { type CargoDiscovery, type CargoWorkspace, describeWorkspaces } from "./discovery";
 import type { Input, InputDefinition } from "./inputs";
 import { projectsReachedByPath } from "./reached-projects";
 import { realPath } from "./real-path";
-import type { RedirectedUse } from "./redirected-uses";
+import type { RedirectedUses } from "./redirected-uses";
 import { readCrateAddedInputs, readCrateFileInputs } from "./settings";
 import { foldersNxSees } from "./visibility";
 
-/** A crate without an Nx project that a crate with a project reaches. */
+/** A local crate whose inputs a target can need without an Nx edge. */
 export interface PathDependency {
   /** Its package name, or its folder's name where no report describes it. */
   name: string;
@@ -77,6 +77,8 @@ export interface CrateFolders {
    * they go onto the targets that read digests.
    */
   outsideWorkspace: Map<string, PathDependency[]>;
+  /** Unseen external crates before removing inputs already held through edges. */
+  unseenOutside: Map<CargoWorkspace, Map<string, PathDependency>>;
   /**
    * The problems of the declared files of those crates, each once, which
    * stop graph creation (`declaredFiles` in `declared-files.ts`).
@@ -113,14 +115,15 @@ export interface CrateFolders {
  * see its files; they are read from its report, so a crate without one
  * declares and adds none.
  *
- * @param uses The redirected uses of the members (`redirectedUses`), for the
- *   projects that this plugin entry creates.
+ * @param redirections The project uses and workspace-wide replacement folders.
  */
 // @mara implements REQ-CROSS-WORKSPACE-DEPS
+// @mara implements REQ-INPUT-FILES
 export async function findCrateFolders(
   discovery: CargoDiscovery,
-  uses: readonly RedirectedUse[],
+  redirections: RedirectedUses,
 ): Promise<CrateFolders> {
+  const { projects: uses, workspaceFolders } = redirections;
   const { workspaceRoot } = discovery;
   const repositoryRoot = realPath(workspaceRoot);
   // The real folders of the crates with a project.
@@ -216,7 +219,7 @@ export async function findCrateFolders(
   for (const workspace of discovery.workspaces) {
     outsideReached.set(
       join(workspace.report.workspace_root, "Cargo.toml"),
-      outsideCrates(workspace, uses, byRealFolder),
+      outsideCrates(workspace, workspaceFolders.get(workspace) ?? [], byRealFolder),
     );
   }
 
@@ -259,9 +262,14 @@ export async function findCrateFolders(
   }
   const edgesOf = new Map<string, string[]>();
   const outsideWorkspace = new Map<string, PathDependency[]>();
+  const unseenOutside = new Map<CargoWorkspace, Map<string, PathDependency>>();
   for (const workspace of discovery.workspaces) {
     const rootManifest = join(workspace.report.workspace_root, "Cargo.toml");
     const crates = (locatedOutside.get(rootManifest) ?? []).map((crate) => pathDependency(crate));
+    unseenOutside.set(
+      workspace,
+      new Map(crates.filter((crate) => !crate.seen).map((crate) => [crate.folder, crate])),
+    );
     for (const key of new Set([
       ...workspace.members.map((pkg) => pkg.manifest_path),
       rootManifest,
@@ -277,7 +285,14 @@ export async function findCrateFolders(
       );
     }
   }
-  return { withoutProject, leftOutEdges, outsideWorkspace, problems: [...problems], patterns };
+  return {
+    withoutProject,
+    leftOutEdges,
+    outsideWorkspace,
+    unseenOutside,
+    problems: [...problems],
+    patterns,
+  };
 
   // The folders, as `PathDependency.folder` names them, that the inputs of
   // the project whose crate's manifest, or whose workspace's root manifest,
@@ -455,30 +470,37 @@ export function crateInputs(crate: PathDependency): Input[] {
   ];
 }
 
-/**
- * The warning for a crate without a project whose files Nx does not see, naming the crate
- * and the dependency.
- *
- * @param crate The crate with a project that reaches it.
- * @param manifest The crate's manifest, relative to the repository root.
- */
 // @mara implements REQ-DIAGNOSTICS
 export function unseenPathDependencyWarning(
-  crate: string,
-  manifest: string,
   dependency: PathDependency,
+  recipient: { crate: string; manifest: string } | { workspace: CargoWorkspace },
 ): string {
   const outside = isAbsolute(dependency.folder);
+  const reason = outside
+    ? "it lies outside the repository"
+    : ".gitignore or .nxignore leaves it out";
+  const remedy = outside
+    ? "Move the crate into the repository"
+    : `Stop ignoring ${dependency.folder}`;
   const how =
     dependency.via === "path"
       ? "depends by path on"
-      : "may use, through a [patch], [replace] or paths entry of its workspace,";
+      : "may use, through a [patch], [replace] or paths entry,";
+  const shared = "workspace" in recipient;
+  const subject = shared
+    ? `a member of ${describeWorkspaces([recipient.workspace.root])}`
+    : `the crate "${recipient.crate}" (${recipient.manifest})`;
+  const table = shared
+    ? `[workspace.metadata.nx] of ${recipient.workspace.rootManifest}`
+    : `[package.metadata.nx] of ${recipient.manifest}`;
   return [
-    `nx-rust: the crate "${crate}" (${manifest}) ${how} "${dependency.name}" in ${dependency.folder}, which has no Nx project and whose files Nx cannot see, because ${outside ? "it lies outside the repository" : ".gitignore or .nxignore leaves it out"}.`,
-    `A change there changes no cache key of "${crate}" or of the crates that depend on it, so Nx can restore results built from the old files.`,
-    outside
-      ? `Move the crate into the repository, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of ${manifest}.`
-      : `Stop ignoring ${dependency.folder}, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of ${manifest}.`,
+    `nx-rust: ${subject} ${how} "${dependency.name}" in ${dependency.folder}. Nx cannot see its files because ${reason}.`,
+    shared
+      ? "Changes there can affect features across the workspace, so Nx can restore stale results for any member or the workspace's doc target."
+      : `Nx can restore stale results for "${recipient.crate}" and its dependents.`,
+    shared && recipient.workspace.members.length === 0
+      ? `${remedy}.`
+      : `${remedy}, or add a command whose output changes with its files to runtimeInputs in ${table}.`,
   ].join(" ");
 }
 
@@ -523,14 +545,14 @@ function reachedWithoutProject(
 // the order the walk meets them, by package name and the real path of its
 // folder: through the path
 // dependencies of every kind of each member, the members without a project
-// included, and the redirected crates that any member may use (`uses`), and
+// included, and the redirected crates that any member may use, and
 // behind those through normal and build path dependencies, through any
 // number of crates with a project or without. A member is never among them;
 // the walk goes on from each member as from the first. A crate that no
 // report describes counts, and what it depends on stays unknown.
 function outsideCrates(
   workspace: CargoWorkspace,
-  uses: readonly RedirectedUse[],
+  redirectedFolders: readonly string[],
   known: ReadonlyMap<string, CargoPackage>,
 ): { name: string; folder: string; via: PathDependency["via"] }[] {
   const ids = new Set(workspace.report.workspace_members);
@@ -556,10 +578,8 @@ function outsideCrates(
       }
     }
   }
-  for (const use of uses) {
-    if (use.workspace === workspace) {
-      reach(use.folder, basename(use.folder), "redirection");
-    }
+  for (const folder of redirectedFolders) {
+    reach(folder, basename(folder), "redirection");
   }
   while (queue.length > 0) {
     const { pkg, via } = queue.shift();

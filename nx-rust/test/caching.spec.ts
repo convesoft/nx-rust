@@ -635,22 +635,31 @@ describe("caching", () => {
     );
   });
 
+  // @mara verifies REQ-DIAGNOSTICS
   it(
-    "warns about a redirected crate without a project whose files Nx cannot see",
+    "warns the whole workspace once about an ignored fork, including members without registry dependencies",
     async () => {
-      const graph = await loadFixtureGraph("patched-workspaces", {
-        files: { ".gitignore": (text) => `${text}third_party/\n` },
+      const workspace = FixtureWorkspace.create("patched-workspaces", {
+        ".gitignore": (text) => `${text}third_party/\n`,
       });
-
-      expect(graph.projects.api.metadata.cargo.warnings).toEqual([
-        expect.stringMatching(
-          /the crate "api" \(rust\/crates\/api\/Cargo.toml\) may use, through a \[patch\], \[replace\] or paths entry of its workspace, "fork" in third_party\/fork, which has no Nx project and whose files Nx cannot see/,
-        ),
-      ]);
-      expect(graph.projects.api.namedInputs.default).not.toContain(
-        "{workspaceRoot}/third_party/fork/**/*",
-      );
-      expect(graph.projects.plain.metadata.cargo.warnings).toBeUndefined();
+      try {
+        const { graph, output } = await workspace.graphWithOutput();
+        const { api, plain, rust, types, viaw } = graph.projects;
+        const warnings = api.metadata.cargo.warnings;
+        expect(warnings).toEqual([
+          expect.stringContaining(
+            'a member of the Cargo workspace in rust may use, through a [patch], [replace] or paths entry, "fork" in third_party/fork',
+          ),
+        ]);
+        for (const project of [plain, rust, viaw]) {
+          expect(project.metadata.cargo.warnings).toEqual(warnings);
+        }
+        expect(types.metadata.cargo.warnings).toBeUndefined();
+        expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
+        expect(api.namedInputs.default).not.toContain("{workspaceRoot}/third_party/fork/**/*");
+      } finally {
+        workspace.remove();
+      }
     },
     HARNESS_TIMEOUT,
   );
@@ -675,13 +684,13 @@ describe("caching", () => {
             ignored,
             ".gitignore or .nxignore leaves it out",
             "vendor/parser",
-            "Stop ignoring vendor/parser, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of rust/crates/lib/Cargo.toml.",
+            "Stop ignoring vendor/parser, or add a command whose output changes with its files to runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml.",
           ],
           [
             outside,
             "it lies outside the repository",
             "/far",
-            "Move the crate into the repository, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of rust/crates/lib/Cargo.toml.",
+            "Move the crate into the repository, or add a command whose output changes with its files to runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml.",
           ],
         ] as const) {
           const workspace = FixtureWorkspace.create("vendored-crate", files);
@@ -692,7 +701,7 @@ describe("caching", () => {
               expect.arrayContaining([
                 expect.stringMatching(
                   new RegExp(
-                    `the crate "lib" \\(rust/crates/lib/Cargo.toml\\) depends by path on "(parser|far)" in \\S*${folder}, .*${reason.replace(/[.]/g, "\\.")}`,
+                    `a member of the Cargo workspace in rust depends by path on "(parser|far)" in \\S*${folder}\\. Nx cannot see its files because ${reason.replace(/[.]/g, "\\.")}`,
                   ),
                 ),
               ]),
@@ -703,8 +712,8 @@ describe("caching", () => {
             expect(fileInputs(graph.projects.rust.targets.lockfile)).not.toContainEqual(
               expect.stringContaining("{workspaceRoot}/../"),
             );
-            // app depends on lib, not on the crates behind it.
-            expect(graph.projects.app.metadata.cargo.warnings).toBeUndefined();
+            expect(graph.projects.app.metadata.cargo.warnings).toEqual(warnings);
+            expect(graph.projects.rust.metadata.cargo.warnings).toEqual(warnings);
 
             const { status, output } = await workspace.nx(["show", "projects"]);
             expect(status).toBe(0);
@@ -729,7 +738,7 @@ describe("caching", () => {
 
           expect(status).toBe(0);
           expect(withoutColours(output)).toMatch(
-            /the crate "lib" \(rust\/crates\/lib\/Cargo.toml\) depends by path on "parser" in vendor\/parser, which has no Nx project and whose files Nx cannot see/,
+            /a member of the Cargo workspace in rust depends by path on "parser" in vendor\/parser\. Nx cannot see its files/,
           );
         } finally {
           workspace.remove();
