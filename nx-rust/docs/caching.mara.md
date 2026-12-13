@@ -39,6 +39,14 @@ outside the Cargo workspace for every member's `build`, `check`, `lint`, `test`,
 local overrides through `[patch]`, `[replace]`, and `paths`. A sibling's
 dependencies alone do not affect `fmt-check`.
 
+If only ignored or excluded members reach a path dependency, Cargo can
+build it even when its own workspace lists a missing member. Without its
+metadata, nx-rust cannot follow the dependency's own paths. The targets
+listed above run uncached, including `doc`. If you use `hakari`, the missing
+report triggers the fallback to `workspace-build`. Repair the dependency's
+workspace and rerun the metadata command in the warning. Until then, use
+`nx run-many` because `nx affected` can miss changes behind the dependency.
+
 If Nx cannot see a dependency, move it into the repository or remove the
 ignore rule. If neither works, set `runtimeInputs` for the whole workspace.
 A command on one consumer misses unrelated members. This example covers a
@@ -759,6 +767,10 @@ of all Cargo members, including members ignored by Nx or excluded by the
 plugin entry. Include their declared inputs and follow normal and build
 path dependencies beyond the workspace. For crates Nx cannot see, include
 the variables and commands that Cargo reports.
+
+If Cargo cannot report a path dependency reached only through ignored or
+excluded members, leave the affected workspace's targets that would read
+lockfile digests uncached. Keep `fmt-check` cacheable.
 
 Each key covers the versions of nx-rust that infer the target and run its
 executor. If the plugin cannot determine either version, it disables caching

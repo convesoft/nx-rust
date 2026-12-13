@@ -144,6 +144,8 @@ export interface InputContext {
    * that Nx cannot see, such as that manifest.
    */
   outsideCrateInputs?: ReadonlyMap<string, readonly Input[]>;
+  /** Why a workspace's transitive path inputs are incomplete, by workspace root. */
+  incompleteInputs?: ReadonlyMap<string, string>;
   /**
    * The manifests inside the repository of the path packages that each
    * workspace's members reach, by the workspace's root folder relative to
@@ -397,8 +399,11 @@ export function targetInputs(
       ? []
       : (context.redirectedInputs.get(subject.pkg.manifest_path) ?? []);
   const named = namedInputs(subject, context, settings)[crateInputName];
+  // Keep the known folders for nx affected even when missing metadata rules out a cache hit.
   const outside =
-    readsDigest && settings.featureUnification !== "hakari"
+    (readsDigest ||
+      (compilingTargets.has(target) && context.incompleteInputs?.has(subject.workspace.root))) &&
+    settings.featureUnification !== "hakari"
       ? withoutHeldInputs(context.outsideCrateInputs?.get(wholeWorkspaceKey(subject)) ?? [], [
           ...named,
           ...redirected,
