@@ -77,8 +77,8 @@ export interface CrateFolders {
    * they go onto the targets that read digests.
    */
   outsideWorkspace: Map<string, PathDependency[]>;
-  /** Unseen external crates before removing inputs already held through edges. */
-  unseenOutside: Map<CargoWorkspace, Map<string, PathDependency>>;
+  /** External crates before removing inputs already held through edges. */
+  allOutside: Map<CargoWorkspace, PathDependency[]>;
   /**
    * The problems of the declared files of those crates, each once, which
    * stop graph creation (`declaredFiles` in `declared-files.ts`).
@@ -262,14 +262,11 @@ export async function findCrateFolders(
   }
   const edgesOf = new Map<string, string[]>();
   const outsideWorkspace = new Map<string, PathDependency[]>();
-  const unseenOutside = new Map<CargoWorkspace, Map<string, PathDependency>>();
+  const allOutside = new Map<CargoWorkspace, PathDependency[]>();
   for (const workspace of discovery.workspaces) {
     const rootManifest = join(workspace.report.workspace_root, "Cargo.toml");
     const crates = (locatedOutside.get(rootManifest) ?? []).map((crate) => pathDependency(crate));
-    unseenOutside.set(
-      workspace,
-      new Map(crates.filter((crate) => !crate.seen).map((crate) => [crate.folder, crate])),
-    );
+    allOutside.set(workspace, crates);
     for (const key of new Set([
       ...workspace.members.map((pkg) => pkg.manifest_path),
       rootManifest,
@@ -289,7 +286,7 @@ export async function findCrateFolders(
     withoutProject,
     leftOutEdges,
     outsideWorkspace,
-    unseenOutside,
+    allOutside,
     problems: [...problems],
     patterns,
   };

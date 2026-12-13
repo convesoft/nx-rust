@@ -1,5 +1,5 @@
 import type { NxJsonConfiguration, TargetConfiguration } from "@nx/devkit";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { PackageVersion } from "../cargo/lockfile";
 import { type PickedTriples, pickText, unnamedTripleProblem } from "../cargo/target-triples";
 import type { CargoPackage } from "../cargo/metadata";
@@ -162,14 +162,32 @@ export async function cacheContext(
     outsideCrateInputs.set(key, uniqueInputs(crates.flatMap(crateInputs)));
   }
   const repositoryRoot = realPath(workspaceRoot);
+  const incompleteInputs = new Map<string, string>();
+  const failureOf = (folder: string) =>
+    discovery.unreportedPathDependencies.get(resolve(repositoryRoot, folder));
   for (const workspace of discovery.workspaces) {
-    const unseen =
+    const shared =
       workspace.rootManifestHanded &&
-      strategies.get(workspace.root)?.featureUnification !== "hakari"
-        ? folders.unseenOutside.get(workspace)
-        : undefined;
-    for (const dependency of unseen?.values() ?? []) {
-      const message = unseenPathDependencyWarning(dependency, { workspace });
+      strategies.get(workspace.root)?.featureUnification !== "hakari";
+    const unseen = new Set<string>();
+    for (const dependency of folders.allOutside.get(workspace) ?? []) {
+      const failure = failureOf(dependency.folder);
+      let message: string;
+      if (failure?.scope === "workspace") {
+        const reason = `Cargo did not report the path dependencies of ${dependency.folder}`;
+        incompleteInputs.set(workspace.root, reason);
+        message = [
+          `nx-rust: ${reason} for ${describeWorkspace(workspace)}.`,
+          "Member builds, checks, lint, tests and workspace docs run uncached.",
+          "Use `nx run-many` because `nx affected` can miss changes behind this dependency.",
+          failure.message,
+        ].join("\n");
+      } else if (shared && !dependency.seen) {
+        unseen.add(dependency.folder);
+        message = unseenPathDependencyWarning(dependency, { workspace });
+      } else {
+        continue;
+      }
       for (const manifest of workspaceManifests(workspace)) {
         warn(manifest, message);
       }
@@ -178,15 +196,11 @@ export async function cacheContext(
       const dependencies = folders.withoutProject.get(crate.manifest_path) ?? [];
       const leftOut = folders.leftOutEdges.get(crate.manifest_path) ?? [];
       for (const dependency of [...dependencies, ...leftOut]) {
-        // Its folder relative to the repository's real path, or absolute.
-        const folder = isAbsolute(dependency.folder)
-          ? dependency.folder
-          : join(repositoryRoot, dependency.folder);
-        const message = discovery.unreportedPathDependencies.get(folder);
-        if (message !== undefined) {
-          warn(crate.manifest_path, message);
+        const failure = failureOf(dependency.folder);
+        if (failure?.scope === "path") {
+          warn(crate.manifest_path, failure.message);
         }
-        if (!dependency.seen && !unseen?.has(dependency.folder)) {
+        if (!dependency.seen && !unseen.has(dependency.folder)) {
           warn(
             crate.manifest_path,
             unseenPathDependencyWarning(dependency, {
@@ -277,6 +291,7 @@ export async function cacheContext(
     artifactDirectories,
     warnings,
     withoutLockfileTask,
+    incompleteInputs,
     sharedRecordNames: sharedRecordNames(compared, sharers),
     sharedArtifactNames: sharedNames,
     strategies,
@@ -402,6 +417,7 @@ export interface CacheOptions {
  * `inferTargets` in `targets.ts`.
  */
 // @mara implements REQ-NO-RUST-TASK-DEPS
+// @mara implements REQ-INPUT-FILES
 export function configureCaching(
   targets: Map<InferredTargetName, TargetConfiguration>,
   subject: CacheSubject,
@@ -433,6 +449,9 @@ export function configureCaching(
           ) ??
           (context.plugin.kind === "uncached" ? context.plugin.reason : undefined) ??
           noLockfileTaskReason(name, subject, context) ??
+          (name !== "fmt-check"
+            ? context.incompleteInputs?.get(subject.workspace.root)
+            : undefined) ??
           sharedArtifactNameReason(name, subject, context) ??
           (name === "napi-build" && napi?.addon === undefined
             ? "rustc -vV names no host triple in the workspace root, so the plugin cannot name the addon's file among the outputs"

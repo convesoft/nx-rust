@@ -1,12 +1,18 @@
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   CacheKeyRow,
   describeCacheKeyMatrix,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   hakariSetup,
   HARNESS_TIMEOUT,
+  inFixture,
+  loadFixtureGraph,
+  runNx,
+  testEnvironment,
   withoutColours,
 } from "./harness";
 
@@ -29,12 +35,12 @@ const hiddenMembers = {
 function workspace(
   strategy: string,
   route: keyof typeof routes,
-  hidden: keyof typeof hiddenMembers,
+  hidden: keyof typeof hiddenMembers | "visible",
   command?: string,
 ): FileChanges {
   const runtime = command ? `runtimeInputs = ["${command}"]\n` : "";
   return {
-    ...hiddenMembers[hidden],
+    ...(hidden === "visible" ? {} : hiddenMembers[hidden]),
     "rust/Cargo.toml": (text) =>
       `${text}\n[workspace.metadata.nx]\nfeatureUnification = "${strategy}"\n${runtime}${routes[route]}`,
     ...(route === "paths" ? { "rust/.cargo/config.toml": 'paths = ["../vendor/parser"]\n' } : {}),
@@ -94,6 +100,182 @@ function row(
 }
 
 const source = { "vendor/parser/src/lib.rs": "// changed\n" };
+
+// Cargo builds parser and its dependency lexer for lib, but parser's own
+// metadata request also loads a missing member of its workspace.
+const incomplete: FileChanges = {
+  "vendor/parser/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
+};
+
+// @mara verifies REQ-INPUT-FILES
+// @mara verifies REQ-DIAGNOSTICS
+// @mara verifies ADR-WORKSPACE-FEATURES
+describe.each(["workspace-build", "cargo", "hakari"])(
+  "incomplete dependency workspace under %s",
+  (strategy) => {
+    const files = (visibility: keyof typeof hiddenMembers | "visible") => ({
+      ...workspace(strategy, "direct", visibility),
+      ...(strategy === "hakari" ? hakariSetup("rust") : {}),
+      ...incomplete,
+    });
+    function checkWorkspace(fixture: FixtureWorkspace) {
+      execFileSync("cargo", ["check", "--offline", "--workspace"], {
+        cwd: join(fixture.root, "rust"),
+        env: testEnvironment(),
+        stdio: "pipe",
+      });
+    }
+
+    it(
+      "keeps the metadata error for a visible consumer",
+      () =>
+        inFixture("vendored-crate", files("visible"), async (fixture) => {
+          checkWorkspace(fixture);
+          await expect(fixture.graph()).rejects.toThrow(
+            /vendor\/parser\/Cargo.toml.*rust\/crates\/lib\/Cargo.toml/,
+          );
+        }),
+      HARNESS_TIMEOUT,
+    );
+
+    it.each(["excluded", "ignored"] as const)(
+      "warns once and disables caching for workspace inputs when lib is %s",
+      (visibility) =>
+        inFixture("vendored-crate", files(visibility), async (fixture) => {
+          checkWorkspace(fixture);
+          const {
+            graph: { projects },
+            output,
+          } = await fixture.graphWithOutput();
+          expect(projects.lib).toBeUndefined();
+          expect(projects.app.metadata.cargo.featureUnification).toBe(
+            strategy === "cargo" ? "cargo" : "workspace-build",
+          );
+          const warnings: string[] = projects.rust.metadata.cargo.warnings;
+          const failures = warnings.filter((message) =>
+            message.includes("failed to load manifest for workspace member"),
+          );
+          expect(failures).toHaveLength(1);
+          const [warning] = failures;
+          expect(warning).toContain("vendor/parser/Cargo.toml");
+          expect(warning).toContain("uncached");
+          expect(warning).toContain(
+            "cargo metadata --no-deps --manifest-path '../vendor/parser/Cargo.toml'",
+          );
+          expect(withoutColours(output).split(warning)).toHaveLength(2);
+          for (const project of Object.values(projects)) {
+            expect(project.metadata.cargo.warnings).toContain(warning);
+          }
+          for (const project of [projects.app, projects.other]) {
+            for (const name of ["build", "check", "test", "lint"]) {
+              expect(project.targets[name].cache).toBe(false);
+            }
+            expect(project.targets["fmt-check"].cache).toBe(true);
+          }
+          expect(projects.app.targets["napi-build"].cache).toBe(false);
+          expect(projects.app.targets["wasm-build"].cache).toBe(false);
+          expect(projects.app.targets.build.inputs).toContain("{workspaceRoot}/vendor/parser/**/*");
+          expect(projects.rust.targets.doc.cache).toBe(false);
+          expect(projects.rust.targets.doc.metadata.cargo.uncached).toContain("vendor/parser");
+        }),
+      HARNESS_TIMEOUT,
+    );
+  },
+);
+
+// @mara verifies REQ-DIAGNOSTICS
+it(
+  "fails when Nx supplies the broken workspace itself",
+  async () => {
+    const graph = loadFixtureGraph("vendored-crate", {
+      files: {
+        ...hiddenMembers.ignored,
+        ...incomplete,
+        "nx.json": (text) => text.replace('"vendor/**"', '"vendor/lexer/**"'),
+      },
+    });
+    await expect(graph).rejects.toThrow("the Cargo workspace of vendor/parser/Cargo.toml");
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-INPUT-FILES
+it(
+  "limits the fallback to workspaces that use the unreported crate",
+  async () => {
+    const { projects } = await loadFixtureGraph("vendored-crate", {
+      files: {
+        ...workspace("cargo", "direct", "excluded"),
+        "vendor/Cargo.toml": "[workspace]\nmembers = []\n",
+        "tools/Cargo.toml": '[package]\nname = "tools"\nversion = "0.1.0"\nedition = "2024"\n',
+        "tools/src/lib.rs": "",
+      },
+    });
+    expect(projects.app.targets.check.cache).toBe(false);
+    expect(projects.rust.targets.doc.cache).toBe(false);
+    expect(projects.tools.targets.check.cache).toBe(true);
+    expect(projects.tools.targets.doc.cache).toBe(true);
+    expect(projects.tools.metadata.cargo.warnings ?? []).toEqual([]);
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-DIAGNOSTICS
+it(
+  "keeps the error when a project reaches the dependency through an ignored member",
+  async () => {
+    const graph = loadFixtureGraph("vendored-crate", {
+      files: { ...hiddenMembers.ignored, ...incomplete },
+    });
+    await expect(graph).rejects.toThrow("failed to load manifest for workspace member");
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-INPUT-FILES
+it(
+  "reruns doc after a change outside the unreported dependency's folder",
+  async () => {
+    const fixture = FixtureWorkspace.create(
+      "vendored-crate",
+      { ".nxignore": "rust/crates/\n" },
+      incomplete,
+    );
+    try {
+      const doc = () => runNx(fixture, ["run", "rust:doc"]);
+      expectStatus(await doc(), 0);
+      writeFileSync(
+        join(fixture.root, "vendor/lexer/src/lib.rs"),
+        'compile_error!("lexer changed");\n',
+      );
+      const changed = await doc();
+      expectStatus(changed, 1);
+      expect(changed.output).toContain("lexer changed");
+    } finally {
+      fixture.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-INPUT-FILES
+it(
+  "warns the workspace about an indirect failure when no member has a project",
+  async () => {
+    const { projects } = await loadFixtureGraph("vendored-crate", {
+      files: {
+        ".nxignore": "rust/crates/\n",
+        "vendor/lexer/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
+      },
+    });
+    expect(Object.keys(projects)).toEqual(["rust"]);
+    expect(projects.rust.targets.doc.cache).toBe(false);
+    expect(projects.rust.metadata.cargo.warnings).toContainEqual(
+      expect.stringContaining("vendor/lexer/Cargo.toml"),
+    );
+  },
+  HARNESS_TIMEOUT,
+);
 
 // @mara verifies REQ-INPUT-FILES
 // @mara verifies ADR-WORKSPACE-FEATURES
