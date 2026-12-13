@@ -154,6 +154,14 @@ Where they might not, the task fails, and the message says what to change:
 | A value holds a dynamic or ambiguous `$` form from which the static check cannot tell which variables Nx looks up (such as `${X${Y}}`, `$${NAME}`, `$&` in a referenced value, or an unbraced reference that can join adjacent text) | Use plain `$NAME` or `${NAME}` references with static variable names, brace unbraced references before following text, or escape literal `$` as `\$`                           |
 | The installed Nx lacks or has changed a part that the dotenv check reads                                                                                                                                                             | Use an Nx version that `@convesoft/nx-rust` supports                                                                                                                           |
 
+A command override such as `\$ $A` keeps the first dollar literal. In
+`\$AEXECUTOR $A`, however, Nx can replace the first `$A` even though you
+escaped it. With `A=x$NX_FORKED_TASK_`, the replacement forms a reference
+to `$NX_FORKED_TASK_EXECUTOR`. A batch can reject this ambiguity even when
+a single task passes. Nx removes the backslash before the single executor
+checks the override. Write `A=x${NX_FORKED_TASK_}` to keep the variable name
+separate from the following text.
+
 ## Feature unification
 
 Cargo merges the features of shared dependencies across whichever crates are

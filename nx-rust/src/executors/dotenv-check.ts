@@ -217,7 +217,7 @@ interface SiteContext {
   /** Whether text substituted here can immediately precede `[A-Za-z_{$]`. */
   followedByRefStart: boolean;
   /**
-   * Whether an escaped `\$` appeared earlier in an enclosing value, so
+   * Whether an escaped reference could start earlier in an enclosing value, so
    * `String.prototype.replace` can substitute any matched reference into that
    * earlier escaped site regardless of what follows it here.
    */
@@ -454,8 +454,8 @@ function hasReplaceSpecialPattern(value: string): boolean {
  * - Any `$` immediately preceded by `\` (`(?<!\\)`) is not matched by
  *   `dotenv-expand`. However, `String.prototype.replace` replaces the first
  *   literal occurrence of a matched reference template — an earlier escaped
- *   copy included (`\$NAMEEXECUTOR $NAME`) — so any matched reference after an
- *   earlier escaped `\$` conservatively inherits joinable site context.
+ *   copy included (`\$NAMEEXECUTOR $NAME`) — so later references conservatively
+ *   inherit joinable site context after a possible escaped reference.
  * - Inside a referenced value or default (`isSubstituted`), JavaScript
  *   `String.prototype.replace` interprets `$&`, `$'` and `` $` `` even after
  *   `\`, so those patterns are rejected before skipping escaped dollars.
@@ -503,7 +503,7 @@ function scanReferences(
             followedByRefStart: outerSite.followedByRefStart,
             afterEscapedDollar: hasEarlierEscapedDollar,
           };
-    // If an escaped `\$` appeared earlier in `value` (or an enclosing value),
+    // If an escaped reference appeared earlier in `value` (or an enclosing value),
     // `String.prototype.replace` can substitute into that earlier escaped
     // occurrence, where identifier or brace text may follow it.
     return hasEarlierEscapedDollar
@@ -517,14 +517,16 @@ function scanReferences(
       i += 1;
       continue;
     }
+    const next = value[i + 1];
     // `dotenv-expand`'s regex uses `(?<!\\)`: any `$` immediately preceded by
     // `\` is skipped by matching (including `\\$`).
     if (i > 0 && value[i - 1] === "\\") {
-      hasEarlierEscapedDollar = true;
+      // A fixed separator in `\$ $A` rules out an earlier copy. Another
+      // dollar can still supply the start of a name by substitution.
+      hasEarlierEscapedDollar ||= next !== undefined && refStartChar.test(next);
       i += 1;
       continue;
     }
-    const next = value[i + 1];
     if (next === "{") {
       if (value[i + 2] === "}") {
         if (isSubstituted) {
