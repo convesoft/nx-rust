@@ -274,6 +274,8 @@ describe("filesToKeep", () => {
       [["rust/*/debug/p?"], true],
       [["rust/{target,dist}"], true],
       [["!rust/target/debug/pb"], true],
+      [["rust/target/debug", "!rust/target/debug/!(pa)"], true],
+      [["rust/target/debug", "!rust/target/debug/!(pb)"], false],
       [["rust/target/debug", `!${join(root, file)}`], false],
       [["rust/**", "!rust/target/deb*/"], false],
       [["!rust/target/debug/pa"], false],

@@ -619,7 +619,7 @@ function outputSegments(path: string): string[] {
 // A slash inside an alternative can disappear from a match. Count nested
 // groups too: the first segment of {a,{b}/c} still has an open brace.
 function losesAlignment(part: string): boolean {
-  if (part === "**" || part.includes("!(")) {
+  if (part === "**" || /[!?*]\(/.test(part)) {
     return true;
   }
   if (!/[{(]/.test(part)) {
@@ -632,6 +632,8 @@ function losesAlignment(part: string): boolean {
     if (character === "}") braces--;
     if (character === "(") parentheses++;
     if (character === ")") parentheses--;
+    // A closing delimiter in a character class can hide a later opener.
+    if (braces < 0 || parentheses < 0) return true;
   }
   return braces !== 0 || parentheses !== 0;
 }

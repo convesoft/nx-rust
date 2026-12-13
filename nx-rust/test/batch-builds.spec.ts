@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { unreportedProblems } from "../src/executors/batch";
 import {
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -887,6 +888,38 @@ describe("the reviewer's reproductions", () => {
         expect(readFileSync(path, "utf8")).toBe(contents);
         expect(taskCalls(workspace)).toEqual([]);
         expect(run.status).toBe(1);
+        expect(run.output).toContain(
+          "pa:build-alt: pa:build of this command builds the same crate",
+        );
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies ADR-STAGED-BUILDS
+  it(
+    "keeps the binary that a negated group leaves in the cache",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
+      try {
+        await buildAlt(workspace, { allFeatures: true });
+        const project = join(workspace.root, "rust/crates/pa/project.json");
+        const config = JSON.parse(readFileSync(project, "utf8"));
+        const folder = "{workspaceRoot}/rust/target/debug";
+        config.targets.build = { outputs: [folder, `!${folder}/!(pa)`] };
+        config.targets["build-alt"].outputs = [`${folder}/pa`];
+        writeFileSync(project, JSON.stringify(config));
+        expectStatus(await runNx(workspace, ["run", "pa:build"]), 0);
+        expect(prints(workspace, "pa")).toBe("plain");
+        rmSync(join(workspace.root, "rust/target/debug/pa"));
+        workspace.cargo.clear();
+        const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expect(run.output).toMatch(/nx run pa:build\s+\[local cache\]/);
+        expect(prints(workspace, "pa")).toBe("plain");
+        expect(taskCalls(workspace)).toEqual([]);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "pa:build-alt: pa:build of this command builds the same crate",
         );

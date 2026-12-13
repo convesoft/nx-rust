@@ -59,7 +59,14 @@ export function buildOutputs(
   // A directory matched by a glob also includes its descendants. Nx
   // applies exclusions to the entire set, including these descendants.
   const globs = outputs.map((output) => (output === "." ? "**" : output === "!." ? "!**" : output));
-  const patterns = [...globs, ...globs.map((glob) => `${glob}/**`)];
+  // With !dist/!(pa.node), matching everything together drops pa.node
+  // even though Nx stores it. Match the exclusion list as a set of its
+  // own so a negated group affects only the files being excluded.
+  const separate = globs.some((glob) => isExclusion(glob) && glob.includes("!("));
+  const patterns = withDescendants(separate ? globs.filter((glob) => !isExclusion(glob)) : globs);
+  const excluded = separate
+    ? withDescendants(globs.filter(isExclusion).map((glob) => glob.slice(1)))
+    : [];
   return {
     owner,
     outputs,
@@ -68,7 +75,12 @@ export function buildOutputs(
     matches(paths) {
       try {
         match ??= loadNxNative(context.root).matchGlobPaths;
-        return match(patterns, paths);
+        const included = match(patterns, paths);
+        if (excluded.length === 0) {
+          return included;
+        }
+        const removed = match(excluded, paths);
+        return included.map((yes, index) => yes && !removed[index]);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
         return {
@@ -77,6 +89,10 @@ export function buildOutputs(
       }
     },
   };
+}
+
+function withDescendants(globs: string[]): string[] {
+  return [...globs, ...globs.map((glob) => `${glob}/**`)];
 }
 
 // Two globs can cover the same final file before it exists on disk.
