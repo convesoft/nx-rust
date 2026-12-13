@@ -1,4 +1,13 @@
-import { copyFileSync, cpSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   expectStatus,
@@ -43,6 +52,13 @@ function install(workspace: FixtureWorkspace, config: object): void {
   );
 }
 
+function setVersion(folder: string, version: string | undefined): void {
+  writeFileSync(
+    join(folder, "package.json"),
+    JSON.stringify({ ...require("../package.json"), version }),
+  );
+}
+
 describe.each([
   ["in a worker", pluginWorkers],
   ["in one process", { NX_ISOLATE_PLUGINS: "false" }],
@@ -80,6 +96,54 @@ describe.each([
           /\[(local cache|existing outputs match the cache, left as is)\]/,
         );
         expect(taskCalls(workspace)).toEqual([]);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-COMPATIBILITY
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "invalidates a build when only the executor or graph plugin changes",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        install(workspace, { plugins: [pluginPackageName] });
+        const graph = join(workspace.root, ".nx/installation/node_modules", pluginPackageName);
+        const executor = join(workspace.root, "node_modules", pluginPackageName);
+        unlinkSync(graph);
+        cpSync(pluginPackage(), graph, { recursive: true });
+        cpSync(pluginPackage(), executor, { recursive: true });
+        setVersion(graph, "9.9.9");
+        setVersion(executor, "8.8.8");
+        const binary = join(workspace.root, "tools/xtask/target/debug/xtask");
+        const build = async () => {
+          workspace.cargo.clear();
+          const result = await runNx(workspace, ["run", "xtask:build"], env);
+          expectStatus(result, 0);
+          const ran = taskCalls(workspace).some((call) => call.args[0] === "build");
+          const hash = (await workspace.hashTasks(["xtask:build"], { env }))["xtask:build"].value;
+          expect(existsSync(binary)).toBe(true);
+          unlinkSync(binary);
+          return { hash, ran };
+        };
+
+        const before = await build();
+        expect(before.ran).toBe(true);
+        expect(await build()).toEqual({ hash: before.hash, ran: false });
+
+        setVersion(executor, "8.8.9");
+        const updated = await build();
+        expect(updated.hash).not.toBe(before.hash);
+        expect(updated.ran).toBe(true);
+
+        setVersion(graph, "9.9.10");
+        const changed = await build();
+        expect(changed.hash).not.toBe(updated.hash);
+        expect(changed.ran).toBe(true);
+
+        setVersion(executor, undefined);
+        const { projects } = await workspace.graph(env);
+        expect(projects.xtask.targets?.build.cache).toBe(false);
       });
     },
     HARNESS_TIMEOUT,
@@ -149,38 +213,48 @@ describe.each([
     },
     HARNESS_TIMEOUT,
   );
-});
 
-// @mara verifies REQ-INPUT-FILES
-it(
-  "keeps the root npm dependency when a path loads the root copy despite another installation",
-  async () => {
-    await inFixture(
-      "standalone-crate",
-      {
-        "package.json": JSON.stringify({
-          name: "repo",
-          private: true,
-          devDependencies: { [pluginPackageName]: version },
-        }),
-        "pnpm-lock.yaml": pnpmLockfile(version),
-        "node_modules/.modules.yaml": "{}\n",
-      },
-      async (workspace) => {
-        const installed = join(
-          workspace.root,
-          ".nx",
-          "installation",
-          "node_modules",
-          pluginPackageName,
-        );
-        cpSync(pluginPackage(), installed, { recursive: true });
-        const { projects } = await workspace.graph();
-        expect(projects.xtask.targets?.build.inputs).toContainEqual({
-          externalDependencies: [pluginPackageName],
-        });
-      },
-    );
-  },
-  HARNESS_TIMEOUT,
-);
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "keeps the root npm dependency when a path loads the root copy despite another installation",
+    async () => {
+      await inFixture(
+        "standalone-crate",
+        {
+          "package.json": JSON.stringify({
+            name: "repo",
+            private: true,
+            devDependencies: { [pluginPackageName]: version },
+          }),
+          "pnpm-lock.yaml": pnpmLockfile(version),
+          "node_modules/.modules.yaml": "{}\n",
+        },
+        async (workspace) => {
+          const installed = join(
+            workspace.root,
+            ".nx",
+            "installation",
+            "node_modules",
+            pluginPackageName,
+          );
+          cpSync(pluginPackage(), installed, { recursive: true });
+          const { projects } = await workspace.graph(env);
+          expect(projects.xtask.targets?.build.inputs).toContainEqual({
+            externalDependencies: [pluginPackageName],
+          });
+          const key = async () =>
+            (await workspace.hashTasks(["xtask:build"], { env }))["xtask:build"].value;
+          const before = await key();
+          setVersion(installed, "9.9.9");
+          expect(await key()).toBe(before);
+          writeFileSync(
+            join(workspace.root, "pnpm-lock.yaml"),
+            pnpmLockfile(version, { tslib: `sha512-${"9".repeat(86)}==` }),
+          );
+          expect(await key()).not.toBe(before);
+        },
+      );
+    },
+    HARNESS_TIMEOUT,
+  );
+});
