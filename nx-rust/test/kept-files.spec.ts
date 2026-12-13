@@ -310,16 +310,34 @@ describe("filesToKeep", () => {
       [[".", `!${join(link, file)}`], false],
       [[join(link, "out/target")], false],
       [["../..config/target", "!other"], false],
+      [["!../..config/target"], true],
+      [[`!${join(repo, "..", "other")}`], true],
     ] as const) {
       const build = task("pa", "build", [...outputs]);
       const context = { ...contextOf([build, peer]), root: link };
       const refused = sharedBuildFolders([build.id, peer.id], context);
       const result = filesToKeep(members, ["pa:test"], workspace, context, undefined, directories);
-      expect([...refused.keys()]).toEqual(includes ? [build.id, peer.id] : []);
+      expect({ outputs, refused: [...refused.keys()] }).toEqual({
+        outputs,
+        refused: includes ? [build.id, peer.id] : [],
+      });
       expect(result).toMatchObject({
         files: includes ? [{ path: join(repo, file), owner: build.id }] : [],
       });
     }
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it("keeps no files when the artifact directory links outside the repository", () => {
+    const repo = join(root, "rust");
+    symlinkSync("..", join(repo, "out"));
+    artifact = join(repo, "out", "..config", "target");
+    const build = task("pa", "build", ["."]);
+    const context = { ...contextOf([build]), root: repo };
+    const members = membersOf("test", [pa], [pa]);
+    expect(
+      filesToKeep(members, ["pa:test"], workspace, context, undefined, directories),
+    ).toMatchObject({ files: [] });
   });
 
   // @mara verifies REQ-CACHE-OUTPUTS

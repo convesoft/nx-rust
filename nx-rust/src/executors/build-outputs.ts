@@ -2,7 +2,7 @@ import { isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { ExecutorContext, Task } from "@nx/devkit";
 import { loadNxNative, type MatchGlobPaths } from "../compatibility/nx-bridge";
 import { literalSegment } from "../graph/nx-glob";
-import { physicalPath } from "../graph/real-path";
+import { leavesFolder, physicalPath } from "../graph/real-path";
 import { type TargetCargoMetadata, targetCargoMetadataKey } from "../graph/targets";
 import { profileFolder } from "./build-records";
 
@@ -34,9 +34,12 @@ export function buildOutputs(
     const inside = repositoryPath(path, context.root);
     return inside === undefined ? [] : [`${negated ? "!" : ""}${inside}`];
   });
-  // An all-negative list includes everything else in Nx. Dropping an
-  // out-of-repository inclusion must not turn it into such a list.
-  if (!outputs.length || (outputs.every(isExclusion) && !task.outputs.every(isExclusion))) {
+  // Nx supplies this inclusion implicitly, even when every exclusion
+  // lies outside the repository. Dropping an outside inclusion must
+  // not turn a mixed list into an all-negative one.
+  if (task.outputs.every(isExclusion)) {
+    outputs.unshift("**");
+  } else if (outputs.every(isExclusion)) {
     return undefined;
   }
   const owner = `${project}:${target}`;
@@ -59,8 +62,7 @@ export function buildOutputs(
   const patterns = [...globs, ...globs.map((glob) => `${glob}/**`)];
   return {
     owner,
-    // Nx supplies this inclusion implicitly. The declaration check needs it too.
-    outputs: outputs.every(isExclusion) ? ["**", ...outputs] : outputs,
+    outputs,
     literals,
     artifacts,
     matches(paths) {
@@ -104,14 +106,16 @@ function isExclusion(output: string): boolean {
 
 // An output relative to the repository, with `/` between its segments and
 // without a trailing one, `.` for the repository root itself; `undefined`
-// for an absolute one outside it.
+// for one outside it. Nx matches the written path below either spelling of
+// the root, without following links in the output.
 function repositoryPath(output: string, repository: string): string | undefined {
   if (!isAbsolute(output)) {
-    return normalize(output).split(sep).join("/").replace(/\/+$/, "") || ".";
+    const path = normalize(output);
+    return leavesFolder(path) ? undefined : path.split(sep).join("/").replace(/\/+$/, "");
   }
   for (const root of [repository, physicalPath(repository)]) {
     const inside = relative(root, output);
-    if (!inside.startsWith("..") && !isAbsolute(inside)) {
+    if (!leavesFolder(inside)) {
       return inside.split(sep).join("/") || ".";
     }
   }

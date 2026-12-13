@@ -700,11 +700,9 @@ describe("caching", () => {
             expect(graph.projects.lib.namedInputs.default).toEqual(
               expect.not.arrayContaining([expect.stringContaining(folder)]),
             );
-            if (files === outside) {
-              expect(fileInputs(graph.projects.rust.targets.lockfile)).not.toContainEqual(
-                expect.stringContaining("/far/Cargo.toml"),
-              );
-            }
+            expect(fileInputs(graph.projects.rust.targets.lockfile)).not.toContainEqual(
+              expect.stringContaining("{workspaceRoot}/../"),
+            );
             // app depends on lib, not on the crates behind it.
             expect(graph.projects.app.metadata.cargo.warnings).toBeUndefined();
 

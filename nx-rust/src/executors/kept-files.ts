@@ -1,5 +1,5 @@
 import { constants, copyFileSync, linkSync, lstatSync, mkdirSync, type Stats } from "node:fs";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type { ExecutorContext } from "@nx/devkit";
 import {
   type CargoDirectories,
@@ -10,7 +10,7 @@ import { hostTriple } from "../cargo/host-triple";
 import type { CargoPackage } from "../cargo/metadata";
 import type { MatchGlobPaths } from "../compatibility/nx-bridge";
 import { finalFileNames } from "../graph/outputs";
-import { physicalPath } from "../graph/real-path";
+import { leavesFolder, physicalPath } from "../graph/real-path";
 import { testReplacesExecutables } from "../graph/targets";
 import { buildOutputs, type BuildOutputs } from "./build-outputs";
 import { callTriples, profileFolder } from "./build-records";
@@ -185,7 +185,7 @@ export function filesToKeep(
       for (const name of finalFileNames(crate)) {
         const path = join(directories.artifact, triple, profile, name);
         const inside = relative(root, path);
-        if (seen.has(path) || inside.startsWith("..") || isAbsolute(inside)) {
+        if (seen.has(path) || leavesFolder(inside)) {
           continue;
         }
         seen.add(path);
