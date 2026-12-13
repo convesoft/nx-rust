@@ -582,11 +582,7 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
 
   // A profile may still contain dep-info and other files after a build
   // excludes its binary. Custom globs can also name files Cargo never lists.
-  const excluded = new Set(
-    [...a.outputs, ...b.outputs]
-      .filter((path) => path.startsWith("!"))
-      .map((path) => path.slice(1)),
-  );
+  const excluded = new Set([...knownExclusions(a), ...knownExclusions(b)]);
   const checked = new Set(paths);
   const declarations = (build: BuildOutputs) =>
     build.outputs
@@ -604,11 +600,40 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
   return undefined;
 }
 
+// Nx can store files under a folder rejected by !(...). In an exclusion
+// the group can even re-include files removed by another exclusion.
+function knownExclusions(build: BuildOutputs): string[] {
+  const exclusions = build.outputs.filter((path) => path.startsWith("!"));
+  return exclusions.some((path) => path.includes("!("))
+    ? []
+    : exclusions.map((path) => path.slice(1));
+}
+
 // Nx includes descendants of matched directories, so matching every
 // direct child also covers every file further down the tree. A trailing
 // ** therefore needs no search below a literal that Nx already checked.
 function outputSegments(path: string): string[] {
   return path === "." ? [] : path.replace(/(^|\/)(?:\*\*\/\*|\*\*)$/, "$1*").split("/");
+}
+
+// A slash inside an alternative can disappear from a match. Count nested
+// groups too: the first segment of {a,{b}/c} still has an open brace.
+function losesAlignment(part: string): boolean {
+  if (part === "**" || part.includes("!(")) {
+    return true;
+  }
+  if (!/[{(]/.test(part)) {
+    return false;
+  }
+  let braces = 0;
+  let parentheses = 0;
+  for (const character of part) {
+    if (character === "{") braces++;
+    if (character === "}") braces--;
+    if (character === "(") parentheses++;
+    if (character === ")") parentheses--;
+  }
+  return braces !== 0 || parentheses !== 0;
 }
 
 function outputPattern(path: string, checked: boolean) {
@@ -621,12 +646,7 @@ function outputPattern(path: string, checked: boolean) {
   }
   // After ** or an alternative spanning folders, the same index can
   // refer to different parts of a shared path.
-  const unaligned = segments.findIndex(
-    (part) =>
-      part === "**" ||
-      part.lastIndexOf("{") > part.lastIndexOf("}") ||
-      part.lastIndexOf("(") > part.lastIndexOf(")"),
-  );
+  const unaligned = segments.findIndex(losesAlignment);
   if (unaligned !== -1) {
     segments.splice(unaligned, segments.length, "*");
   }

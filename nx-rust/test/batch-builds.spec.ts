@@ -834,6 +834,8 @@ describe("the reviewer's reproductions", () => {
       ["dist/**/*.d", "dist/a/b", "dist/a/b/pa.d"],
       ["dist/**/*.d", "dist/a/b/pa.*", "dist/a/b/pa.d"],
       ["dist/*.{d,node}", "dist/pa.*", "dist/pa.d"],
+      ["dist/{a,{b}/c}/pa.d", "dist/a/p?.d", "dist/a/pa.d"],
+      ["dist/abc/!(x.d)", "dist/abc/x.d", "dist/abc/x.d/pa.d"],
       ["dist/pa.?", "dist/*.d", "dist/pa.d"],
       ["dist/*/pa.?", "dist/abc/*.d", "dist/abc/pa.d"],
       ["dist/pa.[de]", "dist/*.d", "dist/pa.d"],
@@ -849,7 +851,7 @@ describe("the reviewer's reproductions", () => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"), {
         "rust/crates/pa/build.rs": `fn main() {
     let value = if cfg!(feature = "extra") { "extra" } else { "plain" };
-    for dir in ["dist", "dist/abc", "dist/abc/b", "dist/a/b"] {
+    for dir in ["dist", "dist/abc", "dist/abc/b", "dist/a/b", "dist/a", "dist/abc/x.d"] {
         std::fs::create_dir_all(format!("../../../{dir}")).unwrap();
         std::fs::write(format!("../../../{dir}/pa.d"), value).unwrap();
     }
