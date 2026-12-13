@@ -24,6 +24,27 @@ describe("fixture workspace", () => {
     folders = [];
   });
 
+  it("does not read Git's maintenance lock when listing files", () =>
+    inFixture("standalone-crate", undefined, async (workspace) => {
+      const before = workspace.files();
+      const objects = join(workspace.root, ".git", "objects");
+      fs.mkdirSync(objects, { recursive: true });
+      // Like a lock Git removed after the directory listing, this name exists but the read fails.
+      fs.symlinkSync("missing", join(objects, "maintenance.lock"));
+      expect(workspace.files()).toEqual(before);
+
+      fs.symlinkSync("missing", join(workspace.root, "maintenance.lock"));
+      expect(() => workspace.files()).toThrow(expect.objectContaining({ code: "ENOENT" }));
+    }));
+
+  it("omits a root gitfile but records .gitignore and a new nested repository", () =>
+    inFixture("standalone-crate", undefined, async (workspace) => {
+      const before = workspace.files();
+      const changes = { ".gitignore": "target/\n", "rust/.git/HEAD": "ref: refs/heads/main\n" };
+      workspace.reset({ ".git": "gitdir: ../worktrees/repo\n", ...changes });
+      expect(workspace.files()).toEqual({ ...before, ...changes });
+    }));
+
   it("removes its temporary folders when it cannot be created", () => {
     // Records the folders that `create` makes, and still makes them: the
     // copy's, and where the test run has a socket folder, one for its sockets.
