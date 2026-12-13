@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { clippyConfigurationCommand, configuredClippyFolders } from "../src/graph/clippy-input";
-import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls } from "./harness";
+import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
 
 // Cache keys for CLIPPY_CONF_DIR, with the real Nx hasher and a real cargo clippy:
 // the key of lint follows the file that clippy takes in the folder that the
@@ -20,6 +20,78 @@ describe("CLIPPY_CONF_DIR", () => {
 
   const write = (file: string, text: string) => writeFileSync(join(conf, file), text);
   const threshold = (value: number) => `too-many-arguments-threshold = ${value}\n`;
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it.each(["clippy.toml", ".clippy.toml"])(
+    "warns on lint and replays the warning after removing %s above the repository",
+    async (name) => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/crates/model/clippy.toml": "",
+      });
+      const env = { CLIPPY_CONF_DIR: undefined };
+      const file = join(dirname(workspace.root), name);
+      const warning = `nx-rust: Clippy takes its configuration from ${file} for`;
+      const key = async () => (await workspace.hashTasks(["api:lint"], { env }))["api:lint"].value;
+      try {
+        const before = await key();
+        writeFileSync(file, threshold(5));
+        expect(await key()).toBe(before);
+        const graph = await runNx(workspace, ["show", "projects"], env);
+        expect(graph.output).toContain(warning);
+        expect(graph.output).toContain("Nx can restore a stale lint result");
+        const lint = await runNx(workspace, ["run", "api:lint"], env);
+        expect(lint.status).toBe(0);
+        expect(taskOutput(lint.output, "api:lint")).toContain(warning);
+        for (const task of ["model:lint", "api:check"]) {
+          const result = await runNx(workspace, ["run", task], env);
+          expect(result.status).toBe(0);
+          expect(taskOutput(result.output, task)).not.toContain(warning);
+        }
+
+        rmSync(file);
+        const calls = taskCalls(workspace).length;
+        const hit = await runNx(workspace, ["run", "api:lint"], env);
+        expect(hit.status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(taskOutput(hit.output, "api:lint")).toContain(warning);
+        expect((await runNx(workspace, ["show", "projects"], env)).output).not.toContain(warning);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "prefers the dot file and skips the ancestor warning for nearer files and explicit overrides",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace");
+      const parent = dirname(workspace.root);
+      const show = async (directory?: string) => {
+        const result = await runNx(workspace, ["show", "projects"], { CLIPPY_CONF_DIR: directory });
+        expect(result.status).toBe(0);
+        return result.output;
+      };
+      const warning = "nx-rust: Clippy takes its configuration from ";
+      try {
+        writeFileSync(join(parent, "clippy.toml"), threshold(2));
+        writeFileSync(join(parent, ".clippy.toml"), threshold(5));
+        const both = await show();
+        expect(both).toContain(warning + join(parent, ".clippy.toml"));
+        expect(both).not.toContain(warning + join(parent, "clippy.toml"));
+        expect(await show(parent)).not.toContain(warning);
+        workspace.reset({ "rust/.cargo/config.toml": `[env]\nCLIPPY_CONF_DIR = ${JSON.stringify(parent)}\n` });
+        expect(await show()).not.toContain(warning);
+        workspace.reset({ "clippy.toml": "" });
+        expect(await show()).not.toContain(warning);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   it(
     "changes the key of lint, and of no other target, with the configuration file that clippy takes there",

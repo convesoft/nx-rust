@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskOutput } from "./harness";
+import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
 
 // Tests for a rustfmt configuration outside the
 // repository (RISK-HOST-ENVIRONMENT), with a real rustfmt: graph creation
@@ -148,6 +148,40 @@ describe("the warning about a rustfmt configuration outside the repository", () 
             ),
           },
         }).toEqual({ model: { status: 1, warned: true }, api: { status: 0, warned: false } });
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "warns for an ignored HOME inside the crate even when a cache hit omits the new warning",
+    async () => {
+      const folder = "rust/crates/api/user";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", { ".nxignore": `${folder}/\n` });
+      const env = { ...environment(), HOME: join(workspace.root, folder) };
+      const task = "api:fmt-check";
+      const warning = `nx-rust: rustfmt takes its configuration from ${folder}/.rustfmt.toml`;
+      try {
+        mkdirSync(env.HOME);
+        const first = await runNx(workspace, ["run", task], env);
+        expect(first.status).toBe(0);
+        writeFileSync(join(env.HOME, ".rustfmt.toml"), "tab_spaces = 2\n");
+        const calls = taskCalls(workspace).length;
+        const hit = await runNx(workspace, ["run", task], env);
+        expect(hit.status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(hit.output).toContain(warning);
+        expect(taskOutput(hit.output, task)).not.toContain(warning);
+        const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
+        expect(fresh.status).toBe(1);
+        const output = taskOutput(fresh.output, task);
+        expect(output).toContain(warning);
+        expect(output).toContain("Nx ignores this file");
+        expect(output).not.toContain("outside the folders");
       } finally {
         workspace.remove();
       }
