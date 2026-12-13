@@ -17,13 +17,12 @@ type Lookup = string | "none" | "stop";
 /**
  * The rustfmt configuration file that rustfmt takes for a file of the
  * repository where no folder from the file's up to the repository root
- * holds one, or `undefined` where it takes none or fails
- * (`DES-DIAGNOSTICS`, "Rustfmt configuration outside the repository").
+ * holds one, or `undefined` where it takes none or fails.
  * rustfmt looks in each folder above the file's, up to the file system's
  * root, then in the home folder and then in `rustfmt` in the user's
  * configuration folder, and in each for `.rustfmt.toml` before
  * `rustfmt.toml`, and takes the first file it finds; an error other than a
- * missing file or folder stops it (`EVD-CLIPPY-RUSTFMT-CONFIG-LOOKUP`).
+ * missing file or folder stops it.
  * This repeats only the folders above the repository's real path and the
  * two per-user folders: the home folder from `HOME`, or the user's entry
  * where it is unset or empty, and the configuration folder from an absolute
@@ -87,11 +86,11 @@ export function outsideRustfmtConfiguration(
  * each crate that it concerns, whose `fmt-check` and `fmt` tasks print it at
  * their start; like the warning about Cargo configuration that Nx does not
  * hash, no key holds it, so that a machine's rustfmt configuration gives no
- * keys of their own (`RISK-HOST-ENVIRONMENT`, `DES-DIAGNOSTICS`).
+ * keys of their own (`RISK-HOST-ENVIRONMENT`).
  *
  * @param repositoryRoot The absolute path of the repository root.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function rustfmtConfigurationWarnings(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,

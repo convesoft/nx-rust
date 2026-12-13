@@ -6,8 +6,8 @@ import { describeList } from "./cargo-output";
 import type { CargoTargetOptions } from "./command";
 
 // The record of the context in which a coverage baseline was collected
-// (`DES-BASELINE`, `ADR-AFFECTED-BASELINE-CONTEXT`): the collection target
-// writes it beside cargo-affected's database, and step 1 of `DES-TEST-RUN`
+// (`ADR-AFFECTED-BASELINE-CONTEXT`): the collection target
+// writes it beside cargo-affected's database, and the test executor
 // compares it with the group's context before it trusts a report. Both use
 // this module, so that they read and write one format.
 
@@ -16,7 +16,7 @@ export const contextRecordFile = join("target", "affected", "nx-rust-context.jso
 
 /**
  * The prefixes of the variables that the toolchain input of `test` with the
- * nextest runner prints (`DES-INPUTS`), apart from `CARGO_TARGET_DIR`, which
+ * nextest runner prints, apart from `CARGO_TARGET_DIR`, which
  * says where the artifacts go and not what they are.
  */
 export const contextVariablePrefixes = ["CARGO_PROFILE_", "CARGO_TARGET_", "NEXTEST_"] as const;
@@ -54,7 +54,7 @@ export interface BaselineContext {
 /**
  * Whether a runtime input is the plugin's test mode command, which the
  * record leaves out: its output is the mode and the baseline, which the key
- * holds and which step 1 checks on its own (`DES-TEST-MODE`).
+ * holds and the selector checks separately.
  */
 export function isTestModeCommand(command: string): boolean {
   return command.includes("print-test-mode.js");
@@ -72,8 +72,8 @@ export function contextRuntimeCommands(commands: Iterable<string>): string[] {
 
 /**
  * The SHA-256 of what each command prints, run as Nx runs a runtime input:
- * through `sh -c` in the repository root with the task's environment
- * (`EVD-NX-24-INPUT-SEMANTICS`); or why one cannot be run, as a command that
+ * through `sh -c` in the repository root with the task's environment; or why one cannot
+ * be run, as a command that
  * fails, which Nx cannot hash either.
  */
 export function runtimeContext(
@@ -217,7 +217,8 @@ export function readContextRecord(
  * its value, an unset one being a value of its own; so does a runtime input
  * of the group that the record does not hold, by the hash of its output.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-SELECTION-SAFETY
+// @mara implements ADR-AFFECTED-BASELINE-CONTEXT
 export function contextDifferences(record: BaselineContext, current: BaselineContext): string[] {
   const differences: string[] = [];
   const option = (name: string, collected: unknown, now: unknown) => {

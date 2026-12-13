@@ -5,7 +5,7 @@ import { type ArtifactSubject, producesArtifact } from "./artifact-kinds";
 import type { CargoWorkspace } from "./discovery";
 import { scriptInputCommand } from "./script-input";
 
-/** The npm package of the napi CLI, whose exported functions post-process an addon (`DES-NAPI`). */
+/** The npm package of the napi CLI, whose exported functions post-process an addon. */
 export const napiCliPackage = "@napi-rs/cli";
 
 /** The file that `napi-build` writes the JS loader to, as `napi build --platform` does. */
@@ -30,7 +30,7 @@ export interface NapiAddon {
 export type NapiSubject = ArtifactSubject;
 
 /**
- * Whether a crate produces a Node addon (`DES-ARTIFACT-STEPS`): its library
+ * Whether a crate produces a Node addon: its library
  * target has the crate type `cdylib` and it depends directly, through a
  * normal dependency, on the package `napi`, also one declared for one
  * platform only. An `artifacts` list in the crate's `[package.metadata.nx]`
@@ -44,7 +44,7 @@ export function producesNodeAddon(subject: NapiSubject): boolean {
  * The `binaryName` of the crate's napi settings, as `readNapiConfig` of
  * `@napi-rs/cli` 3 reads it from the `package.json` in the crate's folder:
  * `napi.binaryName`, else the deprecated `napi.name`, else `index`, also
- * where the file is missing or no JSON (`DES-NAPI`).
+ * where the file is missing or no JSON.
  */
 export function napiBinaryName(crateFolder: string): string {
   try {
@@ -69,7 +69,7 @@ export function napiBinaryName(crateFolder: string): string {
  * `package.json`, which `generateTypeDef` of `@napi-rs/cli` 3 reads from the
  * crate's folder for the header of `index.d.ts`: relative to the repository
  * root where it lies inside it, absolute where it lies outside; `undefined`
- * where the settings name none (`DES-NAPI`).
+ * where the settings name none.
  */
 export function napiHeaderFile(crateFolder: string, repositoryRoot: string): string | undefined {
   let file: unknown;
@@ -175,7 +175,7 @@ export function napiAddon(
 
 /**
  * The files that `napi-build` writes into the crate's folder, which are its
- * outputs and no input of the crate's targets (`DES-ARTIFACT-STEPS`): the
+ * outputs and no input of the crate's targets: the
  * addon, the JS loader and the type definitions.
  */
 export function napiOutputFiles(addon: NapiAddon): string[] {
@@ -189,8 +189,7 @@ export function napiOutputFiles(addon: NapiAddon): string[] {
 const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
 
 /**
- * The inputs that `napi-build` has beside those of `build` (`DES-INPUTS`,
- * `REQ-ARTIFACT-CACHE`):
+ * The inputs that `napi-build` has beside those of `build` (`REQ-ARTIFACT-CACHE`):
  *
  * - a `runtime` input whose command runs the plugin's own script in the
  *   repository root with the crate's folder as its argument, which prints the
@@ -216,7 +215,6 @@ const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
  *
  * @param root The crate's folder, relative to the repository root.
  */
-// @mara implements DES-INPUTS
 // @mara implements REQ-ARTIFACT-CACHE
 export function napiInputs(
   root: string,

@@ -90,15 +90,15 @@ const readRustWorkspace: CargoCall = {
  * The same call with which a cached `build` or `doc` asks cargo for its
  * artifact directory: once in its artifact folder input, when Nx hashes the
  * task; when the task starts, once as the executor runs that input again to
- * say whether it fails (`DES-INPUTS`, "Failing runtime inputs"), and once
- * more for its own check (`DES-OUTPUTS`).
+ * say whether it fails, and once
+ * more for its own check.
  */
 const reportRustDirectories: CargoCall = readRustWorkspace;
 
 /**
  * The call with which a task that selects its crate asks cargo, where its
  * command will start, for the package ID specifications of the members of
- * the workspace in `rust/` (`DES-INVOCATION`).
+ * the workspace in `rust/`.
  */
 const listRustMembers: CargoCall = {
   cwd: "rust",
@@ -154,6 +154,7 @@ describe("@convesoft/nx-rust", () => {
     }
   });
 
+  // @mara verifies REQ-INIT
   it("is registered by nx add, which changes no other file than the install's", () => {
     // The install changes the package manager's files: package.json, the
     // lockfile and pnpm-workspace.yaml, where pnpm records build scripts.
@@ -189,6 +190,7 @@ describe("@convesoft/nx-rust", () => {
 
   // The suite runs on the Nx that this repository installs, so the range
   // names exactly the majors it has passed on (REQ-COMPATIBILITY).
+  // @mara verifies REQ-COMPATIBILITY
   it("names the Nx major that the suite runs on, and no other, in its peer dependency range", () => {
     const installed = JSON.parse(
       readFileSync(
@@ -201,8 +203,7 @@ describe("@convesoft/nx-rust", () => {
   });
 
   // The global setup builds the plugin from this project's folder, not from
-  // the workspace root, and the package has to look the same either way
-  // (VER-SETUP).
+  // the workspace root, and the package has to look the same either way.
   it("has the README and the licences at the package root", () => {
     const installed = join(projectDirectory, "node_modules", "@convesoft", "nx-rust");
     const sources = {
@@ -218,7 +219,8 @@ describe("@convesoft/nx-rust", () => {
 
   // Agents and developers read the documentation of the installed version
   // there, through node_modules: PLUGIN.md and every file of nx-rust/docs, as
-  // it is in the repository (ADR-BUNDLED-DOCS, VER-SETUP).
+  // it is in the repository (ADR-BUNDLED-DOCS).
+  // @mara verifies ADR-BUNDLED-DOCS
   it("has PLUGIN.md at the package root and the docs folder as it is", () => {
     const installed = join(projectDirectory, "node_modules", "@convesoft", "nx-rust");
     const docs = join(workspaceRoot, "nx-rust", "docs");
@@ -230,6 +232,7 @@ describe("@convesoft/nx-rust", () => {
     expect(Object.keys(fileDigests(docs))).toContain("index.mara.md");
   });
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "creates a crate with the installed library generator",
     () => {
@@ -262,6 +265,8 @@ describe("@convesoft/nx-rust", () => {
 
     beforeEach(() => cargo.clear());
 
+    // @mara verifies REQ-INFERRED-PROJECTS
+    // @mara verifies REQ-DEPENDENCY-EDGES
     it(
       "creates the fixture's projects and edges through the installed plugin",
       () => {
@@ -308,6 +313,8 @@ describe("@convesoft/nx-rust", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-INFERRED-TARGETS
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it(
       "infers the targets through the installed plugin, with no task dependencies but those on the lockfile task",
       () => {
@@ -386,7 +393,7 @@ describe("@convesoft/nx-rust", () => {
         );
         // One runtime input, the toolchain command, checked by what it prints
         // as Nx runs it: the compiler's version, every profile and target
-        // variable whole, and the line after them (DES-INPUTS).
+        // variable whole, and the line after them.
         expect(inputs.runtime).toHaveLength(1);
         const [toolchain] = inputs.runtime as string[];
         const printed = spawnSync("sh", ["-c", toolchain], {
@@ -520,7 +527,7 @@ describe("@convesoft/nx-rust", () => {
       );
     });
 
-    // VER-CARGO-UNCHANGED, as far as tasks that run one cargo call each show
+    // Cargo compatibility, as far as tasks that run one cargo call each show
     // it: the test project becomes a git repository of its own, with the
     // ignore rules of a real one.
     describe("when Nx runs the inferred targets", () => {
@@ -543,7 +550,7 @@ describe("@convesoft/nx-rust", () => {
         );
       // The plain cargo commands that do what `nx run-many -t build test lint`
       // does: under workspace-build, which the fixture uses, its commands
-      // select the whole workspace (DES-UNIFICATION).
+      // select the whole workspace.
       const plainCargo = () =>
         [
           ["build", "--workspace"],
@@ -596,6 +603,7 @@ describe("@convesoft/nx-rust", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-CACHE-OUTPUTS
       it(
         "restores a cached task from the cache, running no cargo build",
         () => {
@@ -618,6 +626,7 @@ describe("@convesoft/nx-rust", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-UNKNOWN-OPTIONS
       it(
         "ignores options that the executor does not know and says they came from the command line",
         () => {
@@ -680,6 +689,7 @@ describe("@convesoft/nx-rust", () => {
       );
 
       // Without Nx's cache, which would restore the tasks instead of running cargo.
+      // @mara verifies REQ-CARGO-UNCHANGED
       it(
         "shares its builds with plain cargo in both orders",
         () => {
@@ -720,7 +730,7 @@ describe("@convesoft/nx-rust", () => {
           expect(output).toContain("Successfully ran targets build, test, lint for 4 projects");
           // Only the test binaries' step compiles what plain cargo test builds
           // otherwise: codegen, which api's build script uses and whose
-          // library only its doctests need besides, and api (DES-TEST-RUN).
+          // library only its doctests need besides, and api.
           const compiled = [...output.matchAll(/^\s*(?:Compiling|Checking) (\S+) /gm)].map(
             (match) => match[1],
           );
@@ -755,6 +765,7 @@ describe("@convesoft/nx-rust", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-NO-MANIFEST-WRITES
       it(
         "leaves no file changed or new in the repository",
         () => {
@@ -776,6 +787,7 @@ describe("@convesoft/nx-rust", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-EXTERNAL-DEPS
       it(
         "brings a stale Cargo.lock up to date through the lockfile task, and fails instead in locked mode, changing nothing",
         () => {
@@ -859,9 +871,8 @@ describe("@convesoft/nx-rust", () => {
       );
     });
 
-    // DES-DIAGNOSTICS, "Warnings where they are seen": the installed
-    // executor finds graph creation's warning in the project's metadata,
-    // also where the daemon created the graph and printed it to its log.
+    // Even when the daemon logs the warning, the installed executor must
+    // find it in the project's metadata.
     describe("when no ignore file covers Cargo's directory", () => {
       beforeAll(() => {
         installFixture(projectDirectory, "subfolder-workspace", { ".gitignore": null });
@@ -899,13 +910,13 @@ describe("@convesoft/nx-rust", () => {
       );
     });
 
-    // DES-DIAGNOSTICS, missing tools: the installed executor checks for the
-    // tool that a task runs before cargo runs, and installs nothing.
+    // The executor checks for missing tools before Cargo runs.
     describe("when the tool that a task runs is missing", () => {
       beforeAll(() => {
         installFixture(projectDirectory, "subfolder-workspace");
       });
 
+      // @mara verifies REQ-DIAGNOSTICS
       it(
         "fails audit before cargo runs, naming the tool, the target and how to get it",
         () => {
@@ -948,8 +959,8 @@ describe("@convesoft/nx-rust", () => {
   });
 
   // Nx resolves the version actions that each crate's project names through
-  // the installed package (DES-RELEASE, "Registration");
-  // release-version.spec.ts checks what they do (VER-RELEASE).
+  // the installed package;
+  // release-version.spec.ts checks what they do.
   describe("with crates configured for Nx release", () => {
     const gitConfig = join(process.cwd(), "tmp", "release-gitconfig");
     // An empty Cargo home of the test's own, offline: the lockfile step's
@@ -988,6 +999,7 @@ describe("@convesoft/nx-rust", () => {
       rmSync(cargoHome, { recursive: true, force: true });
     });
 
+    // @mara verifies REQ-RELEASE
     it(
       "versions a crate and its dependents with the installed version actions, and Nx commits and tags them",
       () => {
@@ -1043,6 +1055,7 @@ describe("@convesoft/nx-rust", () => {
       });
     });
 
+    // @mara verifies REQ-METADATA-OVERRIDES
     it(
       "names the projects and applies the tables through the installed plugin",
       () => {
@@ -1098,7 +1111,7 @@ describe("@convesoft/nx-rust", () => {
         );
 
         expect(status).toBe(1);
-        // Each workspace belongs to one entry (DES-PLUGIN-OPTIONS, "Several entries").
+        // Each workspace belongs to one entry.
         expect(withoutColours(`${stdout}${stderr}`)).toContain(
           "nx-rust: the entries plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml and 1 more of its manifests, plugins[1] receives rust/crates/codegen/Cargo.toml and 2 more of its manifests)",
         );

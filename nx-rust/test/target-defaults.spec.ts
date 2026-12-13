@@ -21,11 +21,11 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks VER-TARGET-DEFAULT-GUARD and the target-default cases of VER-SETUP
+// Checks target defaults
 // with Nx's own graph creation and a real `nx g`. Every cached crate target
 // but fmt-check depends on the workspace's lockfile task, so an entry that
 // adds to a crate target's dependsOn keeps that dependency with "...", or it
-// replaces it (DES-LOCKFILE-HASHING).
+// replaces it.
 
 const pluginName = "@convesoft/nx-rust";
 const nxVersion: string = require("nx/package.json").version;
@@ -52,7 +52,7 @@ const allCrates = Object.entries(crates).map(([name, manifest]) => `${name} (${m
  * What `output` leaves out of a finding: `change`, what an entry does to
  * which targets, and each of `projects`, each a fact of its own. The reason
  * the report gives for the change, its layout and the order of the projects
- * are left out; DES-DIAGNOSTICS asks the tests for the fact and for what
+ * are left out; the test checks for the fact and for what
  * the user can do.
  */
 function missingFromReport(output: string, change: string, projects: string[]): string[] {
@@ -69,8 +69,7 @@ const web: FileChanges = {
 
 /**
  * Cargo's configuration of the workspace picks a triple whose folder the
- * plugin cannot name, so that it leaves `build` and `doc` uncached
- * (`DES-OUTPUTS`).
+ * plugin cannot name, so that it leaves `build` and `doc` uncached.
  */
 const tripleFromConfiguration: FileChanges = {
   "rust/.cargo/config.toml": '[build]\ntarget = "host-tuple"\n',
@@ -86,7 +85,7 @@ const tripleFromConfiguration: FileChanges = {
  * cross one of them run in a worker: the guard's error and its warnings, which leave the
  * worker; `nx.json` and the projects that the plugins listed before and
  * after nx-rust give, which reach it; and what `createNodes` recorded, which
- * `createDependencies` reads in the same worker (VER-TARGET-DEFAULT-GUARD).
+ * `createDependencies` reads in the same worker.
  * The permutations of rules and messages run in Nx's own process alone, in
  * {@link nxProcessOnly}.
  */
@@ -217,6 +216,7 @@ describe("a target default that adds dependencies on other projects' tasks", () 
   );
 });
 
+// @mara verifies REQ-TARGET-DEFAULT-GUARD
 describe("a target default that fails graph creation", () => {
   it(
     "turns on caching for build, keyed by the target's name, where the plugin leaves build uncached because Cargo's configuration picks a triple that it cannot name",
@@ -646,7 +646,7 @@ describe("a target default that writes out the dependency on the lockfile task",
   // Nx rewrites the project names in the dependsOn of the project nodes that
   // a plugin in its own process returns and writes them back only where the
   // list survives the merge, so a list that an entry replaces kept Nx's
-  // placeholder in what the plugin had inferred (EVD-NX-24-PLUGIN-NODES).
+  // placeholder in what the plugin had inferred.
   // A plugin in a worker hands Nx a copy, so only Nx's own process can show
   // that.
   const modes = nxProcessOnly;
@@ -729,7 +729,7 @@ describe("a target default that writes out the dependency on the lockfile task",
 describe("a declared reference to a project that a file renames", () => {
   // Nx gives each project name in a dependsOn or inputs that the plugin
   // declares the final name of the project that had it when the plugin's
-  // projects were merged (EVD-NX-24-PLUGIN-NODES): here model's
+  // projects were merged: here model's
   // project.json renames it model-rs. The check gives the declared
   // references the same names, and a difference that it still cannot
   // attribute does not switch off the check of another field.
@@ -1667,8 +1667,7 @@ describe("an extra target that a targets table in Cargo metadata defines", () =>
   );
 });
 
-// The maintainer's decision of 15 November 2026 (DES-TARGET-DEFAULT-GUARD,
-// "Other layers"): a lost inputs, outputs or dependsOn entry that neither a
+// The maintainer's decision of 15 November 2026: a lost inputs, outputs or dependsOn entry that neither a
 // targetDefaults entry nor the crate's own project.json or package.json
 // explains fails graph creation; the crate's own files are its statement.
 describe("another layer that takes away what the plugin declares", () => {
@@ -1950,8 +1949,7 @@ exports.createNodes = [
   );
 });
 
-// The same decision applied to what a list means (DES-TARGET-DEFAULT-GUARD,
-// "Other layers"): a negated pattern or a named input defined anew takes
+// The same decision applied to what a list means: a negated pattern or a named input defined anew takes
 // files out of the key while every inferred entry stays.
 describe("another layer that narrows what a list of the plugin means", () => {
   /** A plugin, listed after nx-rust, whose node for api's folder is `node`. */

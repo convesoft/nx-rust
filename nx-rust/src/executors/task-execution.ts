@@ -13,46 +13,43 @@ import type { DigestStep } from "./task-guards";
 
 /** The cargo command of one task and the lines it prints before cargo starts. */
 export interface TaskInvocation extends CargoInvocation {
-  /** One warning line per option that the task ignores (`DES-UNKNOWN-OPTIONS`). */
+  /** One warning line per option that the task ignores. */
   warnings: string[];
   /**
-   * What the task does with the workspace's lockfile once cargo has succeeded
-   * (`DES-LOCKFILE-HASHING`): the lockfile task writes the members' digests,
+   * What the task does with the workspace's lockfile once cargo has succeeded: the
+   * lockfile task writes the members' digests,
    * and a task whose key holds digests checks them again.
    */
   digests?: DigestStep;
   /**
    * On a crate's `build`: the check of the files that cargo recorded for the
-   * crate against the task's inputs, after cargo has succeeded
-   * (`DES-BUILD-INPUT-CHECK`).
+   * crate against the task's inputs, after cargo has succeeded.
    */
   inputCheck?: BuildInputCheck;
 }
 
 /**
- * The message of a failed `hakari-check`, after cargo-hakari's own output
- * (`DES-UNIFICATION`, "Drift"; `DES-DIAGNOSTICS`): which command failed, and
+ * The message of a failed `hakari-check`, after cargo-hakari's own output: which command failed, and
  * that running `cargo hakari generate` and `cargo hakari manage-deps` and
  * committing the result brings the hack crate up to date.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function hakariCheckFailure(task: string, args: readonly string[]): string {
   return `${task}: \`cargo ${args.join(" ")}\` failed, so the hack crate of cargo-hakari is not current, or cargo-hakari could not read the package graph, as its output above says. No task of the workspace's crates that depends on this check runs, so that Nx stores no result for them. Run \`cargo hakari generate\` and \`cargo hakari manage-deps\` in the workspace root and commit the result.`;
 }
 
 /**
- * The checks of a task after its cargo call has succeeded, in one step
- * (`DES-LOCKFILE-HASHING`, "Post-check"): first what the task does with the
+ * The checks of a task after its cargo call has succeeded, in one step: first what the task does with the
  * lockfile's digests, which the lockfile task writes and a cached task
  * computes again, then, on a crate's `build`, the comparison of the files
- * that cargo recorded with the task's inputs (`DES-BUILD-INPUT-CHECK`). Both
+ * that cargo recorded with the task's inputs. Both
  * run, so that a failed task names every problem at once.
  *
  * @returns The failure messages, without which the task succeeds, and the
  *   warning that the input check did not run, for the task's output.
  */
-// @mara implements DES-LOCKFILE-HASHING
-// @mara implements DES-BUILD-INPUT-CHECK
+// @mara implements REQ-EXTERNAL-DEPS
+// @mara implements REQ-BUILD-INPUT-CHECK
 export async function checksAfterCargo(
   invocation: Pick<TaskInvocation, "digests" | "inputCheck">,
   context: ExecutorContext,
@@ -73,7 +70,7 @@ export async function checksAfterCargo(
   if (check !== undefined) {
     // Where the installed Nx lacks a part that the check needs, which only
     // an Nx that the plugin does not support can, the task warns and the
-    // check does not run (`DES-DIAGNOSTICS`).
+    // check does not run.
     try {
       const parts = nxTaskFileParts(context.root);
       const inputFailure = await checkBuildInputs(check, context.root, () =>
@@ -105,11 +102,10 @@ export async function checksAfterCargo(
  *
  * @param shownFor In a verbose run, the task whose command it is: the
  *   command's lines ({@link printCommand}), built from the same invocation,
- *   go to standard error before cargo starts (`DES-INVOCATION`, "Printing the
- *   command"). Undefined in every other run, which prints nothing of it.
+ *   go to standard error before cargo starts. Undefined in every other run, which prints nothing of it.
  * @returns Whether cargo exited with status 0.
  */
-// @mara implements DES-INVOCATION
+// @mara implements REQ-INFERRED-TARGETS
 export async function runCargo(
   invocation: CargoInvocation,
   taskEnv: NodeJS.ProcessEnv,

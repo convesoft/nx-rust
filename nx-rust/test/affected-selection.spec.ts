@@ -37,7 +37,7 @@ import {
 } from "../src/executors/test-mode";
 import { commitAll, gitIn, initGitRepository, writeBaseline } from "./harness";
 
-// The rules of steps 1 to 3 of DES-TEST-RUN and the guard of DES-TEST-MODE
+// Affected selection and the test mode check
 // between hashing and the run, as functions of their inputs: the reports are
 // ones that cargo-affected 0.4.1 wrote (data/cargo-affected-reports.json, from
 // the experiments of nxr-tabkjx), git runs in throwaway repositories, and no
@@ -208,7 +208,9 @@ describe("reading cargo-affected's report", () => {
   });
 });
 
-describe("widening the selection (step 2)", () => {
+// @mara verifies REQ-SELECTION-SAFETY
+// @mara verifies ADR-AFFECTED-TESTS-WIDENING
+describe("widening the selection", () => {
   const member = (name: string, extra: Partial<WideningMember> = {}): WideningMember => ({
     name,
     folder: `rust/crates/${name}`,
@@ -374,7 +376,7 @@ describe("widening the selection (step 2)", () => {
   });
 });
 
-describe("the selection's -E arguments (step 3)", () => {
+describe("the selection's -E arguments", () => {
   const some = (tests: Record<string, string[]>, integration?: string): CrateSelection => ({
     kind: "some",
     tests: new Map(Object.entries(tests).map(([binary, names]) => [binary, new Set(names)])),
@@ -423,6 +425,7 @@ describe("the selection's -E arguments (step 3)", () => {
   });
 });
 
+// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
 describe("the record of a baseline's context", () => {
   let folder: string;
   beforeEach(() => {

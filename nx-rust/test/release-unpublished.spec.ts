@@ -21,14 +21,13 @@ import {
   removeSharedRegistry,
 } from "./harness";
 
-// Checks group 8 of VER-RELEASE: the check _Unpublished dependencies_ of
-// DES-RELEASE and the hack crate of cargo-hakari, with the real Nx and
+// Tests for unpublished dependencies and the hack crate of cargo-hakari, with the real Nx and
 // cargo, in copies of the fixture publish-crates, each with an empty harness
 // registry (`SparseRegistry`), whose server the file's tests share, that
 // stands in for crates.io and receives the uploads. Every command gets the registry's variables, which
 // pin `CARGO_REGISTRY_DEFAULT` to it, so that the executor runs no probe. No
 // test reaches a real registry. The hack crate is written as cargo-hakari
-// 0.9.39 writes it (`hackCrateFiles`, `EVD-HAKARI-PUBLISHING`); the last case
+// 0.9.39 writes it (`hackCrateFiles`); the last case
 // lets the real tool write it and skips where cargo-hakari is not installed.
 
 const base = "pub-base:nx-release-publish";
@@ -118,6 +117,7 @@ function publishedCrates(copy: PublishCopy): string[] {
 
 afterAll(removeSharedRegistry);
 
+// @mara verifies REQ-RELEASE
 describe("nx release publish with dependencies that are not published", () => {
   it(
     "fails a crate whose dependency has publish = false before any upload, with a batch, without one and in a dry run, also where the registry has an unrelated crate of that name, and leaves out the crates of its call that depend on it",
@@ -240,7 +240,7 @@ describe("nx release publish with dependencies that are not published", () => {
         expect(graph.projects["pub-hack"].targets?.["nx-release-publish"]).toBeUndefined();
 
         // The hack crate has no task that would publish it, so a dry run fails
-        // its dependent as a real run does (DES-RELEASE, "Dry run").
+        // its dependent as a real run does.
         const before = await nxRelease(copy, ["publish", "--dry-run"]);
 
         expect(before).toMatchObject({ status: 1 });

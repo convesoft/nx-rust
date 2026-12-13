@@ -11,7 +11,7 @@ import {
 } from "./baseline-context";
 import { describeList } from "./cargo-output";
 
-// The coverage baseline target (`DES-BASELINE`, `REQ-BASELINE`): which
+// The coverage baseline target (`REQ-BASELINE`): which
 // collection it runs, from what cargo-affected's report says, the files it
 // removes before collecting, and the lock that keeps two collections of one
 // checkout apart. Everything here but the files is a function of its
@@ -32,21 +32,20 @@ export const collectionLockFile = join("target", "affected", "nx-rust-collect.lo
 
 /** How the commands of the collection are built, besides the target's options. */
 export interface CollectionFlags {
-  /** Locked mode (`DES-INVOCATION`). */
+  /** Locked mode. */
   locked: boolean;
-  /** Whether the workspace uses the `cargo` strategy (`DES-UNIFICATION`). */
+  /** Whether the workspace uses the `cargo` strategy. */
   workspaceUnification: boolean;
 }
 
 /**
  * The arguments that cargo-affected passes to `cargo nextest run` for the
- * collection (`DES-BASELINE`): `--workspace --no-fail-fast`, then the cargo
+ * collection: `--workspace --no-fail-fast`, then the cargo
  * arguments of the test runs as `test` with the nextest runner gives them,
  * the feature flags, `--cargo-profile` for the `profile` option, the flags of
  * the `cargo` strategy and `--locked` in locked mode. No `--no-tests`:
  * cargo-affected passes its own.
  */
-// @mara implements DES-BASELINE
 export function collectionNextestArguments(
   options: CargoTargetOptions,
   flags: CollectionFlags,
@@ -98,7 +97,7 @@ export type CollectionChoice = { kind: "diff" | "full"; reason: string };
 
 /**
  * The collection that the report of `cargo affected status` asks for
- * (`DES-BASELINE`, `REQ-BASELINE`): `collect --diff` where the report shows
+ * (`REQ-BASELINE`): `collect --diff` where the report shows
  * usable data, as `hit-exact` or `hit-with-divergence` with a collection
  * that `HEAD` reaches, and no reachable collection lies more than
  * `threshold` commits behind `HEAD`; a full collection otherwise, with the
@@ -108,7 +107,6 @@ export type CollectionChoice = { kind: "diff" | "full"; reason: string };
  * `HEAD` reaches), or the oldest collection is further behind. A full
  * collection is always correct, so every doubt gives one.
  */
-// @mara implements DES-BASELINE
 // @mara implements REQ-BASELINE
 export function collectionChoice(
   exit: { code: number | null; signal?: string | null; failure?: string },
@@ -202,8 +200,8 @@ function record(value: unknown): Record<string, unknown> | undefined {
 /**
  * Why the coverage that the database holds cannot be kept for this
  * collection, so that only a full collection into an empty database will
- * do, or `undefined` where `collect --diff` may run (`DES-BASELINE`,
- * `ADR-AFFECTED-BASELINE-CONTEXT`): `--diff` re-collects only what changed
+ * do, or `undefined` where `collect --diff` may run (`ADR-AFFECTED-BASELINE-CONTEXT`):
+ * `--diff` re-collects only what changed
  * and keeps every other test's rows, which then stand for the context that
  * the new record names. It may run only where the record that is there
  * before the collection can be read, is of the current version and equals
@@ -215,7 +213,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
  * stopped, an unreadable one, one of another version and one that differs
  * each give the reason, in words for the task's output.
  */
-// @mara implements DES-BASELINE
 export function previousRecordProblem(
   workspaceRoot: string,
   collected: BaselineContext,
@@ -265,12 +262,11 @@ export function previousRecordProblem(
 
 /**
  * Removes, in the workspace root `workspaceRoot`, what a collection replaces
- * before it starts ("Order of writing" in `DES-BASELINE`): the context
+ * before it starts: the context
  * record always, and for a full collection cargo-affected's database with
  * its `-wal` and `-shm` files, so that it starts from an empty database.
  * Nothing else: no folder of Cargo's and no other file of cargo-affected's.
  */
-// @mara implements DES-BASELINE
 export function removeBeforeCollection(workspaceRoot: string, full: boolean): void {
   rmSync(join(workspaceRoot, contextRecordFile), { force: true });
   if (full) {
@@ -321,7 +317,6 @@ export interface LockSeams {
  * usual and the marker stays. That is safe, because a taker still alive in
  * that window then fails to create the lock and is refused.
  */
-// @mara implements DES-BASELINE
 export function takeCollectionLock(
   workspaceRoot: string,
   pid = process.pid,

@@ -75,7 +75,7 @@ export interface MemberResult {
 
 /**
  * What a batch shows of cargo's output while a group's command runs, besides
- * each task's result (`DES-BATCH`, "Cargo's output while a batch runs"):
+ * each task's result:
  *
  * - `lines`: cargo's lines as they arrive, on the batch process's standard
  *   error, where Nx's terminal UI shows them in the batch's pane;
@@ -91,26 +91,24 @@ export type LiveOutput = "lines" | "status" | "none";
  * What a batch process shows of cargo's output while it runs
  * ({@link LiveOutput}): its lines under Nx's terminal UI, which Nx tells the
  * batch process with `NX_TUI=true`, and a status line in every other output
- * style, which the batch process cannot tell apart (`EVD-NX-24-BATCHES`,
- * "Terminal output"). The maintainer chose this on 15 November 2026.
+ * style, which the batch process cannot tell apart. The maintainer chose this on 15 November 2026.
  *
  * @param batchEnv The batch process's own environment.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function batchLiveOutput(batchEnv: NodeJS.ProcessEnv): LiveOutput {
   return batchEnv.NX_TUI === "true" ? "lines" : "status";
 }
 
 /**
- * Runs a group of tasks (`TERM-GROUP`): one cargo command for each step of
+ * Runs a group of tasks: one cargo command for each step of
  * their target, in the workspace root with the group's environment, and the
- * checks that follow cargo for each task whose crate passed every step
- * (`DES-BATCH`).
+ * checks that follow cargo for each task whose crate passed every step.
  *
  * Cargo's standard output and error go to one file, so that the output
  * keeps the order in which cargo and the test executables wrote it, and only
  * what {@link LiveOutput} asks for reaches the batch process's own output,
- * which belongs to no task (`EVD-NX-24-BATCHES`).
+ * which belongs to no task.
  *
  * Each step runs even where a step before it failed for some crates, and a
  * step is left out where no crate of the group can take part any more:
@@ -126,13 +124,11 @@ export function batchLiveOutput(batchEnv: NodeJS.ProcessEnv): LiveOutput {
  * output shows that its crate passed.
  *
  * Then each task whose crate passed runs the checks that a task run on its
- * own runs after cargo (`DES-LOCKFILE-HASHING`, "Post-check";
- * `DES-BUILD-INPUT-CHECK`), so that no task of a batch skips one.
+ * own runs after cargo, so that no task of a batch skips one.
  *
  * In a verbose run, each command's lines are printed once, before cargo
  * starts, with a first line that names the tasks of the command, so that
- * they belong to no task's output in a batch (`DES-INVOCATION`, "Printing
- * the command"): from the invocation that cargo is started with, through
+ * they belong to no task's output in a batch: from the invocation that cargo is started with, through
  * {@link printCommand}.
  *
  * @param members The tasks of one group, all with the same command.
@@ -141,12 +137,11 @@ export function batchLiveOutput(batchEnv: NodeJS.ProcessEnv): LiveOutput {
  * @param live What the batch shows of cargo's output while it runs.
  * @param observe Receives each step's whole output once cargo has ended, as
  *   `napi-build` and `wasm-build` need it for the library that cargo
- *   reports (`DES-NAPI`, `DES-WASM`).
+ *   reports.
  * @returns One result per member, in order.
  */
-// @mara implements DES-BATCH
-// @mara implements DES-INVOCATION
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-INFERRED-TARGETS
+// @mara implements REQ-TEST-RUNNER
 export async function runGroup(
   members: readonly GroupMember[],
   verbose = false,
@@ -177,7 +172,7 @@ export async function runGroup(
       : { members: first.invocation.workspaceMembers, root: cwd };
   const state = members.map(() => ({ failed: false, lines: [] as string[] }));
   const label = members.map((member) => member.prepared.task).join(", ");
-  // Steps 1 and 2 of `DES-TEST-RUN` where the group selects affected tests:
+  // Steps 1 and 2 of test execution where the group selects affected tests:
   // the selection goes into the nextest step's `-E` arguments, and an empty
   // one leaves the step out.
   const selected = await selectAffected(members, steps, state, verbose);
@@ -236,7 +231,7 @@ export async function runGroup(
         unexplained = end.kind === "unexplained" ? end.reason : undefined;
         const report = readJunitReport(toolConfiguration.report);
         // Where nextest exits with 100, a test failed or the run ended early:
-        // its list says which tests the run was to run (`DES-TEST-RUN`).
+        // its list says which tests the run was to run.
         let listed: ListedTests | undefined;
         if (end.kind === "tests-failed" && "cases" in report && step.listArgs !== undefined) {
           const list: CargoInvocation = { ...invocation, args: step.listArgs };
@@ -299,7 +294,7 @@ export async function runGroup(
   // context, which this process keeps from its first use, also across the
   // groups of a batch. Cleared once here, after the group's cargo calls and
   // before any member's check, it is listed again from the files as these
-  // calls left them (`DES-BUILD-INPUT-CHECK`, point 5). The members' checks
+  // calls left them. The members' checks
   // run at the same time, so none clears it for itself.
   if (
     members.some(
@@ -327,7 +322,7 @@ export async function runGroup(
 }
 
 /**
- * Steps 1 and 2 of `DES-TEST-RUN` for a nextest group of the `test` target
+ * Selects tests for a nextest group of the `test` target
  * whose tasks select affected tests ({@link affectedSelection}): where they
  * give a selection, the first step, `cargo nextest run`, gets its `-E`
  * arguments in place of the group's package filterset, and its list command
@@ -339,7 +334,6 @@ export async function runGroup(
  *   no test is selected, so that the group leaves the nextest step out, and
  *   `undefined` where the group runs its full suite.
  */
-// @mara implements DES-TEST-RUN
 async function selectAffected(
   members: readonly GroupMember[],
   steps: CargoStep[],
@@ -446,10 +440,10 @@ export function selectionLine(
  * The checks after cargo of a task that shared its group's command with
  * other tasks: under `hakari`, the post-check compares the digests of every
  * member, although the task's key holds its own, because its result rests
- * on the drift check, which judged the whole lockfile (`DES-LOCKFILE-HASHING`,
- * "Post-check"). Under the other strategies the key holds them already.
+ * on the drift check, which judged the whole lockfile. Under the other strategies the key
+ * holds them already.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function sharedCommandChecks(invocation: GroupInvocation): GroupInvocation {
   const digests = invocation.digests;
   return digests?.kind === "check" && digests.sharedMembers !== undefined
@@ -485,8 +479,8 @@ function readStep(
 ): CrateOutcome[] {
   // A group of one crate that selects it runs the command that its task runs
   // on its own, and passes each step where cargo exits with status 0. The
-  // compiles of the artifact targets print JSON messages also for one crate
-  // (`DES-NAPI`, `DES-WASM`), which their output is read from.
+  // compiles of the artifact targets print JSON messages also for one crate, which their
+  // output is read from.
   if (members.length === 1 && scope === undefined && !reportsLibrary(members[0].prepared.target)) {
     return [{ passed: end.kind === "succeeded", output }];
   }
@@ -518,7 +512,7 @@ function readStep(
 // What the output of a command for several crates, or for the whole
 // workspace, shows for each crate. A command with JSON messages also fails
 // every task that passed where its messages report a warning and Cargo
-// denies warnings (`DES-BATCH`, "Denied warnings").
+// denies warnings.
 function sharedOutcomes(
   members: readonly GroupMember[],
   crates: readonly OutputCrate[],
@@ -539,7 +533,7 @@ function sharedOutcomes(
     case "napi-build":
       return withWarnings(readJsonStep(output, end, crates, false, scope));
     case "wasm-build":
-      // Its compile builds the libraries alone, with `--lib` (`DES-WASM`).
+      // Its compile builds the libraries alone, with `--lib`.
       return withWarnings(readJsonStep(output, end, crates, false, scope, true));
     case "check":
     case "lint":
@@ -569,7 +563,6 @@ function sharedOutcomes(
  * left out of every task's output, since the step's output already holds
  * the build.
  */
-// @mara implements DES-TEST-RUN
 async function listNextestTests(
   invocation: CargoInvocation,
   taskEnv: NodeJS.ProcessEnv,
@@ -666,7 +659,7 @@ interface CapturedRun {
 
 /**
  * Runs cargo with the group's environment and the variables of the
- * invocation, as for a task run on its own (`DES-INVOCATION`), and its
+ * invocation, as for a task run on its own, and its
  * standard output and error both written to one file in a folder of its own
  * under the system's temporary folder, which is removed afterwards. Signals
  * that stop the process reach cargo too.
@@ -675,7 +668,6 @@ interface CapturedRun {
  *   error as they arrive ({@link LiveOutput}): read back from the file, so
  *   that the file, and with it every task's output, is the same either way.
  */
-// @mara implements DES-INVOCATION
 async function runCaptured(
   invocation: CargoInvocation,
   taskEnv: NodeJS.ProcessEnv,

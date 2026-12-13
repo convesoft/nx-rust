@@ -17,7 +17,7 @@ import {
   testEnvironment,
 } from "./harness";
 
-// Checks the part of VER-GRAPH about the crates that `cargo vendor` writes,
+// Tests for the crates that `cargo vendor` writes,
 // which hold `.cargo-checksum.json`. Each test vendors for real: a registry
 // outside the repository holds `hello`, which depends on `greet`, a member
 // depends on `hello`, and `cargo vendor` copies both into the fixture's
@@ -90,6 +90,7 @@ function edges(graph: FixtureGraph): string[] {
   return graph.dependencies.map((edge) => `${edge.source} -> ${edge.target}`).sort();
 }
 
+// @mara verifies REQ-SKIP-CRATES
 describe("crates that cargo vendor writes", () => {
   let base: string;
   let registry: LocalRegistry;

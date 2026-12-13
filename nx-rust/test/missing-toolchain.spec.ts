@@ -15,7 +15,7 @@ import {
   testEnvironment,
 } from "./harness";
 
-// Checks the graph-creation cases of a missing pinned toolchain in VER-SETUP:
+// Checks the graph-creation cases of a missing pinned toolchain:
 // graph creation runs cargo with RUSTUP_AUTO_INSTALL=0, so that rustup fails
 // instead of installing a toolchain (ADR-GRAPH-NO-TOOLCHAIN-INSTALL).
 //
@@ -164,6 +164,7 @@ describeWithRustup("graph creation with a pinned toolchain that is not installed
   );
 });
 
+// @mara verifies ADR-GRAPH-NO-TOOLCHAIN-INSTALL
 describe("RUSTUP_AUTO_INSTALL for graph-time cargo", () => {
   it(
     "is set on every cargo call of graph creation when Nx's environment lacks it, and not on a task's cargo",

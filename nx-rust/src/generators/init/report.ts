@@ -33,7 +33,7 @@ const cachingGuide =
  *
  * @param env The environment whose `PATH` and `CARGO_HOME` say where tools are installed.
  */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-INIT
 export function initReport(
   check: GraphCheck,
   workspaceRoot: string,

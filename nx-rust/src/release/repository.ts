@@ -44,7 +44,7 @@ export interface ReleaseWorkspace {
 
 /**
  * The Cargo workspaces of the repository that the plugin reads, with their
- * members, as the version actions need them (`DES-RELEASE`): the
+ * members, as the version actions need them: the
  * workspaces whose root manifest one of the graph's projects names in its
  * `metadata.cargo`, each from a `cargo metadata --no-deps` report of its
  * own, started in its root folder.
@@ -154,7 +154,7 @@ export function releaseRepository(root: string, graph: ProjectGraph): ReleaseRep
  * `workspaceRoot`, in descending precedence, each once: in each folder from
  * there up and in the Cargo home, `.cargo/config` where it exists and
  * `.cargo/config.toml` otherwise, and the files that their `include` names,
- * as graph creation reads them (`DES-METADATA-REPORT`). An included file
+ * as graph creation reads them. An included file
  * that cannot be read or parsed is left out, as graph creation leaves it
  * out with a warning. A file that cannot even be looked at, as in a folder
  * that may not be searched, counts as absent, as it does for cargo.

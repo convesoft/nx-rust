@@ -25,7 +25,7 @@ export interface SharedArtifact {
 }
 
 /**
- * The backstop of `DES-OUTPUTS` ("Files of one name") for what graph
+ * The name collision check for what graph
  * creation could not see, such as projects that another installation of the
  * plugin, registered in `nx.json` under another name, creates: a target of
  * another project in `projects`, the whole project graph that Nx hands the
@@ -44,7 +44,7 @@ export interface SharedArtifact {
  * `build` records, falling back to the binaries of its build records where
  * a graph of an older version of the plugin recorded no files.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 export function sharedArtifact(
   projects: Readonly<Record<string, ProjectConfiguration>>,
   cached: CachedTask,

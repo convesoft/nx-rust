@@ -21,8 +21,7 @@ import {
 } from "./harness";
 
 // Checks what the plugin's executors run, with a real cargo and real Nx task
-// runs: the commands of VER-TARGETS, and the parts of VER-CARGO-UNCHANGED
-// about where cargo starts, locked mode and the crates that fmt touches, as
+// runs. Check where cargo starts, locked mode and the crates that fmt touches, as
 // far as one cargo call per task can show them. The cargo wrapper of the
 // harness logs each call with its folder and arguments.
 
@@ -108,8 +107,7 @@ const rust = (args: string[]): CargoCall => ({ cwd: "rust", args });
 
 /**
  * `-p` and the package ID specification with which cargo commands other
- * than `cargo fmt` select `crate` of the workspace in `folder` of the copy
- * (`DES-INVOCATION`).
+ * than `cargo fmt` select `crate` of the workspace in `folder` of the copy.
  */
 const select = (workspace: FixtureWorkspace, crate: string, folder = "rust"): string[] => [
   "-p",
@@ -572,8 +570,8 @@ describe("the cargo executor", () => {
 });
 
 // A `targetDefaults` entry that caches a target that the plugin leaves
-// uncached already fails graph creation (DES-TARGET-DEFAULT-GUARD,
-// target-defaults.spec.ts). The executor's check is the second line, for a
+// uncached already fails graph creation (target-defaults.spec.ts). The executor's check
+// is the second line, for a
 // configuration that the graph does not blame on a target default, such as a
 // project.json in the crate's folder.
 describe("a target that the plugin leaves uncached and the configuration caches", () => {

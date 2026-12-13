@@ -81,8 +81,8 @@ export interface PublishInput {
   /** The task's options, as Nx combines them for the task. */
   options: Record<string, unknown>;
   /**
-   * The task's environment, as the plugin runs cargo with it
-   * (`DES-BATCH`), or why it cannot be built, which fails the task.
+   * The task's environment, as the plugin runs cargo with it, or why it cannot be built,
+   * which fails the task.
    */
   env: NodeJS.ProcessEnv | { failure: string };
 }
@@ -108,8 +108,7 @@ export interface PublishRun {
   /** The batch's or the task's executor context, whose task graph holds the tasks. */
   context: ExecutorContext;
   /**
-   * Called before each cargo command, so that a verbose run prints it
-   * (`DES-INVOCATION`, "Printing the command"); absent otherwise.
+   * Called before each cargo command, so that a verbose run prints it; absent otherwise.
    */
   announce?: (tasks: string, invocation: CargoInvocation) => Promise<void>;
 }
@@ -137,11 +136,11 @@ interface Disagreement {
 type Outcome =
   | { kind: "failed"; lines: string[] }
   | { kind: "succeeded"; lines: string[] }
-  /** Left out of cargo in a dry run, because another call would publish a dependency (`DES-RELEASE`, "Dry run"). */
+  /** Left out of cargo in a dry run, because another call would publish a dependency. */
   | { kind: "not-verified"; lines: string[] };
 
 /**
- * Publishes the crates of `inputs` (`DES-RELEASE`): for each task, the
+ * Publishes the crates of `inputs`: for each task, the
  * checks of the options and the crate's target registry; then one
  * `cargo publish --locked` per Cargo workspace, target registry, environment
  * and dry run, each after the calls whose crates its crates depend on, each
@@ -150,11 +149,11 @@ type Outcome =
  * and one result per task from cargo's output.
  *
  * It yields a result for every task it receives, also for one that it does
- * not hand to cargo, and throws for none (`EVD-NX-24-BATCHES`): a failure of
+ * not hand to cargo, and throws for none: a failure of
  * its own machinery fails every task that has no result yet.
  */
-// @mara implements DES-RELEASE
 // @mara implements REQ-RELEASE
+// @mara implements ADR-BATCHED-PUBLISH
 export async function* publishTasks(
   inputs: readonly PublishInput[],
   run: PublishRun,
@@ -246,7 +245,7 @@ class Publisher {
    * Records a task that failed {@link prepare}: it stays a task that this
    * executor received and failed, never one of another run
    * (`otherRunTasks`), and a crate that depends on its crate fails before
-   * its call (`DES-RELEASE`, "Dotenv files").
+   * its call.
    */
   refuse(input: PublishInput): void {
     const project = this.run.context.projectsConfigurations?.projects?.[input.task.target.project];
@@ -258,7 +257,7 @@ class Publisher {
 
   /**
    * The checks of one task that need no registry: its target, its options
-   * and its crate (`DES-RELEASE`, "Options"). A task whose options hold
+   * and its crate. A task whose options hold
    * `registry` fails here, before cargo runs, whatever the value.
    */
   prepare(input: PublishInput, start: number): Prepared | { failed: string[] } {
@@ -404,7 +403,7 @@ class Publisher {
   }
 
   /**
-   * The checks before the first call (`DES-RELEASE`): for each crate of the
+   * The checks before the first call: for each crate of the
    * run, those that the executor received with a target registry and the
    * others of the task graph, the registry of each normal or build
    * dependency with a version requirement on a crate of the repository,
@@ -585,7 +584,7 @@ class Publisher {
     const result = await runCapturedCargo(invocation, env);
     // Each task's result from what cargo's output shows for its own crate:
     // uploaded in a real call, verified in a dry run. What the output does
-    // not show counts as failed (`DES-RELEASE`, "Batch").
+    // not show counts as failed.
     const uploaded = uploadedCrates(result.output);
     const verified = verifiedCrates(result.output);
     const done = dryRun ? verified : uploaded;
@@ -631,7 +630,7 @@ class Publisher {
   }
 
   /**
-   * The checks of one crate before its call (`DES-RELEASE`): whether the
+   * The checks of one crate before its call: whether the
    * registry has its version already (**Existing versions**), then for the
    * normal and build dependencies with a version requirement on crates of
    * the repository, _Unpublished dependencies_ for each of them, and then
@@ -774,8 +773,7 @@ class Publisher {
 /**
  * The calls in an order in which each comes after the calls whose crates its
  * crates depend on, where no cycle prevents it; the calls of a cycle keep
- * their order, and the checks or cargo fail the one that cannot resolve
- * (`DES-RELEASE`, "Batch").
+ * their order, and the checks or cargo fail the one that cannot resolve.
  */
 function orderCalls<T extends { tasks: Prepared[] }>(
   calls: readonly T[],

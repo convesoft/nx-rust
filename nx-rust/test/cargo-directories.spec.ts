@@ -17,15 +17,14 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks the paragraph of VER-SETUP about Cargo's build and artifact
-// directories inside the repository that Nx does not ignore
-// (DES-DIAGNOSTICS): the warning when the graph is created, its absence where
+// Checks Cargo's build and artifact
+// directories inside the repository that Nx does not ignore: the warning when the graph
+// is created, its absence where
 // an ignore file or a folder that Nx always ignores leaves the directory out,
 // its presence where only a git excludes file outside the repository does,
 // its repetition at the start of a task, its place among the other warnings
 // that a project records, and that recording it changes the keys of those
-// projects' tasks through their configuration alone (DES-DIAGNOSTICS,
-// "Warnings where they are seen").
+// projects' tasks through their configuration alone.
 // init.spec.ts checks that `init` prints it.
 
 /**
@@ -173,7 +172,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
   );
 
   // Cargo writes to the folder that the system reaches through the path that
-  // it reports, which decides and names the directory (DES-DIAGNOSTICS).
+  // it reports, which decides and names the directory.
   describe("reached through a symbolic link", () => {
     const targetDir = (path: string): FileChanges => ({
       "rust/.cargo/config.toml": `[build]\ntarget-dir = ${JSON.stringify(path)}\n`,
@@ -288,9 +287,9 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
   });
 
   // Nx reads .git/info/exclude and the user's global git excludes file on
-  // the machine where it runs (EVD-NX-24-SETUP), but neither is part of the
-  // repository, so other clones and CI do not leave the directory out
-  // (DES-DIAGNOSTICS). A project.json in the directory shows whether Nx read
+  // the machine where it runs, but neither is part of the
+  // repository, so other clones and CI do not leave the directory out. A project.json in
+  // the directory shows whether Nx read
   // it. A home folder of the test's own keeps git's and Nx's view of the
   // global excludes file away from the user's configuration.
   it.each<[string, (root: string, home: string) => void, boolean]>([

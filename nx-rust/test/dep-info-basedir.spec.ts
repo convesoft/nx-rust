@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { configuredDepInfoBasedir } from "../src/cargo/dep-info-basedir";
 
-// Checks the order in which the build input check of DES-BUILD-INPUT-CHECK
+// Checks the order in which the build input check
 // finds build.dep-info-basedir, which decides how it reads the paths that
 // Cargo's dependency files record. build-input-check.spec.ts checks the
 // setting with real builds.

@@ -36,7 +36,7 @@ export function createDotenvStore(context: ExecutorContext): DotenvStore {
 /**
  * The other `nx-release-publish` tasks of the run's task graph, those of
  * crates whose tasks the executor did not receive, as when Nx runs each
- * task on its own (`DES-RELEASE`, "Checks before the first call"): never
+ * task on its own: never
  * one of `received`, the tasks that it received, also those that failed
  * before they were prepared. Each
  * gets the environment of a received task whose dotenv files give the
@@ -108,7 +108,7 @@ export function otherRunTasks(
 
 /**
  * What the cargo commands for `dependency` run with, the environment of
- * its own task (`DES-RELEASE`, "A dependency's environment"): the task
+ * its own task: the task
  * that the executor received for it, or another task of the run for it;
  * otherwise `task`, where the dependency has no `nx-release-publish`
  * task, or where the dotenv files that Nx loads for the dependency's task
@@ -155,7 +155,7 @@ export function ownRunner(
 /**
  * The `nx-release-publish` task of `dependency`'s project, which is not in
  * the run's task graph, with the configuration that Nx would give it in a
- * command like this one (`DES-RELEASE`, "A dependency's environment"):
+ * command like this one:
  * the configuration of `task` where `task`'s target did not take it as its
  * own default and the dependency's target declares it, otherwise the
  * dependency's `defaultConfiguration`, by Nx's own rule. Because another

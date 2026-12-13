@@ -19,8 +19,7 @@ import {
   taskOutput,
 } from "./harness";
 
-// Checks the part of VER-SETUP about "Warnings where they are seen" in
-// DES-DIAGNOSTICS: each project's warnings reach its tasks' keys through a
+// Each project's warnings reach its tasks' keys through a
 // digest in a named input, so that a task prints the warnings of the graph
 // that the command uses, whether it runs or is restored from the cache.
 
@@ -63,7 +62,7 @@ const crateP = (workspace?: string) =>
  * cross-workspace-path where server depends on extra/p/x, a crate in the
  * folder of the crate p, and the plugin gives neither a project. Where p
  * names a missing folder in package.workspace, cargo refuses x's report and
- * builds x all the same, so server warns (EVD-CARGO-UNREPORTED-CRATES). p's
+ * builds x all the same, so server warns. p's
  * manifest is no input of server's tasks.
  */
 const belowCrateP: FileChanges = {
@@ -519,7 +518,7 @@ describe("a task's output", () => {
 });
 
 // The warning about Cargo configuration that Nx does not hash
-// (DES-DIAGNOSTICS, RISK-HOST-ENVIRONMENT): every task of the projects of
+// (RISK-HOST-ENVIRONMENT): every task of the projects of
 // the workspace concerned prints it, and no key holds it, so that a
 // machine's Cargo home gives no keys of its own.
 describe("the warning about Cargo configuration that Nx does not hash", () => {
@@ -675,9 +674,8 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
 });
 
 // The warnings that createDependencies finds, once Nx has merged the
-// projects (DES-TARGET-DEFAULT-GUARD): createMetadata gives them to the
-// targets they concern, and the key follows their cause. Checks the last
-// paragraph of VER-TARGET-DEFAULT-GUARD and its part of VER-SETUP.
+// projects: createMetadata gives them to the
+// targets they concern, and the key follows their cause.
 describe("a task's output of the warnings about targetDefaults", () => {
   /** The start of the warning for the entry keyed fmt-check. */
   const entryWarning =

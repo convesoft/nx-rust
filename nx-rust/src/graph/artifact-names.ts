@@ -7,7 +7,7 @@ import { testReplacesExecutables } from "./targets";
 /**
  * Which crates' targets the plugin leaves uncached because another crate
  * puts a file of the same name into their artifact directory, and the
- * warnings that say so (`DES-OUTPUTS`, "Files of one name").
+ * warnings that say so.
  */
 export interface SharedArtifactNames {
   /** Why the plugin leaves a crate's `build` uncached, by the crate's manifest path. */
@@ -18,14 +18,13 @@ export interface SharedArtifactNames {
    * For each crate whose library has the file name of another crate's
    * `cdylib`, `dylib`, proc-macro or `staticlib` file, by the crate's manifest
    * path: the shared name and the other crates, for the message with which
-   * its `napi-build` or `wasm-build` fails before cargo runs (`DES-NAPI`,
-   * "Library names"; `DES-WASM`).
+   * its `napi-build` or `wasm-build` fails before cargo runs.
    */
   libraries: ReadonlyMap<string, string>;
   /**
    * One warning for each file name that crates of one artifact directory
    * share, with the manifest paths of the crates that it names, in whose
-   * projects' warnings it belongs (`DES-DIAGNOSTICS`).
+   * projects' warnings it belongs.
    */
   warnings: readonly { message: string; manifests: readonly string[] }[];
 }
@@ -47,8 +46,7 @@ interface Writer extends NamedArtifact {
 
 /**
  * The final artifacts that each crate puts into the folders of its
- * artifact directory under a name of its target, not of the crate
- * (`EVD-CARGO-ARTIFACT-WRITERS`): the executable of each binary, named
+ * artifact directory under a name of its target, not of the crate: the executable of each binary, named
  * after the binary; and the file of a library, `lib<name>` with each `-` as
  * `_`, `.so` on Linux and `.dylib` on macOS for a `cdylib`, a `dylib` and a
  * proc macro, and `.a` for a `staticlib`. Only the executables and the
@@ -92,10 +90,10 @@ export function foldedFileName(name: string): string {
 
 /**
  * Finds the crates whose final artifacts share a file name in one artifact
- * directory (`DES-OUTPUTS`, "Files of one name"). Cargo writes one file
+ * directory. Cargo writes one file
  * for them in every folder that both crates build into, that of the crate it
  * wrote last, and warns of an output filename collision only where one
- * call builds both (`EVD-CARGO-ARTIFACT-WRITERS`).
+ * call builds both.
  *
  * The workspaces that share an artifact directory, as `sharers` gives them
  * for `doc`, also through a third, are compared as one, with every member of
@@ -121,7 +119,7 @@ export function foldedFileName(name: string): string {
  * @param repositoryRoot The repository root, against which the warnings name
  *   the crates' folders.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 export function sharedArtifactNames(
   workspaces: readonly ReportedWorkspace[],
   sharers: ReadonlyMap<ReportedWorkspace, readonly ReportedWorkspace[]>,
@@ -280,9 +278,9 @@ function sharedClause(
   return `${list(own)}, which ${list(others.map((other) => `${other.name} in ${folderOf(other)}`))} ${others.length > 1 ? "write" : "writes"} too`;
 }
 
-// The warning of `DES-DIAGNOSTICS` for one file name that crates of one
+// The warning for one file name that crates of one
 // artifact directory share.
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 function sharedNameWarning(shared: {
   crates: string[];
   files: string[];

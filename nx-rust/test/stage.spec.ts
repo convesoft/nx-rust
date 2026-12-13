@@ -28,7 +28,7 @@ import {
 } from "../src/executors/stage";
 import type { GroupInvocation } from "../src/executors/task";
 
-// VER-BATCHING, "Staged builds" of DES-BATCH: the stage that a
+// Staged builds: the stage that a
 // whole-workspace build and the compile of napi-build and wasm-build build
 // in, and what moves out of it. The runs through the real Nx batch runner
 // are in batch-deferral.spec.ts.
@@ -182,6 +182,7 @@ describe("createStage and removeStage", () => {
   });
 });
 
+// @mara verifies ADR-STAGED-BUILDS
 describe("stagedFinalFiles and moveStagedFiles", () => {
   let stage: Stage;
   beforeEach(() => {

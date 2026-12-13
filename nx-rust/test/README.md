@@ -35,10 +35,10 @@ each fixture still has the workspaces and members listed there, and with
 | `declared-files`       | `api` in the `rust/` workspace reads files outside its folder: its build script reads `proto/greeting.proto`, which the workspace table declares under `fileInputs` for every member, and its library includes `docs/banner.txt` with `include_str!`, which its own table declares. `app` depends on `api`; `other` depends on neither.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `undeclared-files`     | Crates in the `rust/` workspace read files in `shared/` that nothing declares. `reader`, which depends on `base`, has a build script that names `shared/proto.txt` and the folder `shared/assets` with `rerun-if-changed`, and a library that includes `shared/banner.txt`. `multi` has a library and the binaries `one`, `two`, which includes `shared/tool.txt`, and `three`, which requires the feature `extra` and includes `shared/extra.txt`. `macros` is a proc macro that includes `shared/macro.txt`, `plain` an `rlib` that includes `shared/plain.txt`, and `cola`, with a library, and `colb` each have a binary `cli` that includes `shared/cli.txt`. The workspace defines the profiles `ctest` and `cbench`, which inherit from `test` and `bench`.                                                     |
 | `shared-names`         | `good` in the `rust/` workspace depends on `third_party/good`, another package named `good` with another version, which the fixture's `nx.json` excludes from the plugin, so that `cargo test -p good` is ambiguous. `kit`, in the folder `crates/toolkit`, gets a dependency on a registry package `kit` of its own version in the tests that need one.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `binary-tests`         | Binaries in the `rust/` workspace beside the library `flavour`, whose feature `extra` each binary's dev-dependency on it turns on, so that `cargo test` builds another executable than `cargo build`. Each crate has one shape of `DES-TARGETS`' rule for `test` waiting for `build`: `app`'s integration test runs `CARGO_BIN_EXE_app` and expects `extra`, `harnessless` has a test without harness, `benched` a bench with `test = true` and `gated` a binary with `required-features` beside an integration test; `showcase` has an example only, `unit` unit tests only, `untested` a `[[test]]` with `test = false`, `timed` a bench without `test`, `library` a library with an integration test and `addon` a `cdylib` and `staticlib` with one.                                                               |
+| `binary-tests`         | Binaries in the `rust/` workspace beside the library `flavour`, whose feature `extra` each binary's dev-dependency on it turns on, so that `cargo test` builds another executable than `cargo build`. Each crate has one shape of the rule for `test` waiting for `build`: `app`'s integration test runs `CARGO_BIN_EXE_app` and expects `extra`, `harnessless` has a test without harness, `benched` a bench with `test = true` and `gated` a binary with `required-features` beside an integration test; `showcase` has an example only, `unit` unit tests only, `untested` a `[[test]]` with `test = false`, `timed` a bench without `test`, `library` a library with an integration test and `addon` a `cdylib` and `staticlib` with one.                                                                          |
 | `batch-groups`         | Crates in the `rust/` workspace whose failures the batch tests switch on by replacing one file: `dep` depends on `base`, `user` on `breakable`, and `devuser` has `breakable` as a dev-dependency of its only test, a unit test; `indep` has an integration test, `base` a doctest and `scripted` a build script. Every crate passes as checked in.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `release-crates`       | Release groups in `nx.json`: `core` and `api` in `rust/` inherit `version.workspace = true`, as the fixed group `crates`; the other crates with a project, but `unreleased`, form the group `others`. `base` 0.1.0 is required in every form: normal, build, renamed and optional, `cfg(unix)`, dev, without a version, `*`, through `[workspace.dependencies]`, from `hidden` (excluded, behind which `via-hidden` uses it), `private` (`publish = false`) and `tools/`'s `xtask`. `rust/`'s `[patch.crates-io]` redirects `base` and `fork` (`third_party/fork`, excluded), which `registry-user` uses. `cli` 0.3.0 depends on `api`.                                                                                                                                                                                |
-| `publish-crates`       | For publishing through Nx release (groups 6, 7 and 9 of `VER-RELEASE`). In `rust/`, `pub-core` depends on `pub-base` through `[workspace.dependencies]` and `pub-private` (`publish = false`) on it as well; `tools/`, a Cargo workspace of one crate, holds `pub-tool`, which depends on `pub-core`. Every entry on a crate of the repository names the harness registry, `registry = "nx-rust-test"`, so every cargo command on it, graph creation included, needs the harness's Cargo home and variables. `nx.json` puts the three published crates into one independent release group and commits and tags versions.                                                                                                                                                                                               |
+| `publish-crates`       | For publishing through Nx release. In `rust/`, `pub-core` depends on `pub-base` through `[workspace.dependencies]` and `pub-private` (`publish = false`) on it as well; `tools/`, a Cargo workspace of one crate, holds `pub-tool`, which depends on `pub-core`. Every entry on a crate of the repository names the harness registry, `registry = "nx-rust-test"`, so every cargo command on it, graph creation included, needs the harness's Cargo home and variables. `nx.json` puts the three published crates into one independent release group and commits and tags versions.                                                                                                                                                                                                                                    |
 | `shared-executables`   | Two crates of the `rust/` workspace whose binaries are both called `cli`: `alpha` with a `[[bin]]` table, whose integration test runs `CARGO_BIN_EXE_cli` and passes with either crate's executable, and `beta` with `src/bin/cli.rs`; `gamma` has a binary of its own name. The standalone crate `tools` has a binary called `cli` too, in an artifact directory of its own until a test gives both workspaces one.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `workspace-tests`      | Crates in the `rust/` workspace for `test` under `workspace-build`: `a` depends on `shared` without its feature `x`, which `b` turns on; `a` has unit, integration and doc tests and an example without `test = true`; `c` has a unit test, an integration test and a doctest that fail where `NX_RUST_FIXTURE_FAIL` is set, its integration test then sleeping for ten minutes first, and its unit and integration tests write a file beside the workspace's `Cargo.toml` when they run; `d` has doctests in edition 2021, `tool` is a binary only, and `h` has an integration test with `harness = false`.                                                                                                                                                                                                           |
 | `napi-addons`          | Node addons in the `rust/` workspace: `addon-a` and `addon-b` are `cdylib` crates that depend on `napi` and `napi-derive`, with a build script that calls `napi_build::setup()`, a feature `extra` that adds an exported function, and a `package.json` whose `napi.binaryName` names the addon; `addon-a` re-exports `core-napi`, a library with a `#[napi]` function on which the ordinary library `consumer` depends too, and `plain-cdylib` is a `cdylib` without napi. The crates.io packages, `napi` 3, `napi-derive` 3, `napi-build` 2 and what they depend on, come from a Cargo local registry in `registry/`, which `rust/.cargo/config.toml` puts in place of crates.io, so that cargo needs no network. The tests link this repository's `@napi-rs/cli`, a dev dependency, into the copy's `node_modules`. |
@@ -79,7 +79,7 @@ the template, so this does not rest on the files' times;
 `fixture-builds.spec.ts` shows that the template stays in its folder. The
 two tests run the build as the plugin does, in a stage with the copy's
 `target` folder as the build directory, which reuses what the plain commands
-of the template compiled (`DES-BATCH`, "Staged builds"). To warm another fixture, add its workspaces and the cargo commands
+of the template compiled (`ADR-STAGED-BUILDS`). To warm another fixture, add its workspaces and the cargo commands
 that its tests repeat, with the same profile, features, package selection
 and triple. The template goes with the run's folder at the end of the run.
 
@@ -136,8 +136,7 @@ describeCacheKeyMatrix("cache keys", [
 ]);
 ```
 
-[`cache-keys.spec.ts`](cache-keys.spec.ts) holds the rows of
-`VER-CACHE-KEYS` that the plugin's inputs decide. `compareCacheKeys(row)`
+[`cache-keys.spec.ts`](cache-keys.spec.ts) checks the cache keys for declared inputs. `compareCacheKeys(row)`
 returns the hashes instead of failing. A state's `prepare(workspace, env)` runs
 once its files are in place, after the base's own, for steps such as a cargo
 command; with `lockfileTask: true` on the row, **`runLockfileTasks(workspace,
@@ -154,8 +153,7 @@ whose configuration puts it in place of crates.io: give commands
 publish endpoint; `SparseRegistry` has both.
 
 **`SparseRegistry.start({ indexDelay })`** starts a sparse registry with a
-publish endpoint, which stands in for crates.io where tests publish, as those
-of `VER-RELEASE` do, in this folder and in `nx-rust-e2e` alike. Its server,
+publish endpoint, which stands in for crates.io in the unit and end-to-end suites. Its server,
 [`harness/registry-server.mts`](harness/registry-server.mts), runs in a Node
 process of its own, so that a test may run cargo or Nx synchronously, and
 listens on 127.0.0.1 on a port that the system picks, so that tests, test
@@ -187,7 +185,7 @@ with it, makes it `registry.default`, so that `cargo publish` needs no
 `--registry`, and holds `registry.token`, the only token that it takes for an
 upload. The registry is also cargo's HTTP proxy and refuses every other host,
 because `cargo publish --registry crates-io` does not follow source
-replacement (`EVD-CARGO-PUBLISH`).
+replacement.
 
 A configuration file in a folder above the working folder, such as
 `~/.cargo/config.toml` where the temporary folder lies below the home folder,
@@ -256,7 +254,7 @@ itself can write; and Nx's own requests.
   does not answer.
 - Beside it, the same server serves two more registries, `alpha` and `beta`
   (`registry.named`), each under a path of its own with its own index,
-  publish endpoint and token, for the cases of group 9 of `VER-RELEASE`.
+  publish endpoint and token for release tests.
   Every Cargo home names them, and `env()` pins their indexes, tokens and
   credential providers as it pins its own registry's. `seed`, `index` and
   `uploads` take a registry's name, and each upload records the registry,
@@ -326,7 +324,7 @@ put the process's environment, folder and globals back between calls, gave
 the answers of fresh processes in every test of `cache-keys.spec.ts` and
 `declared-files.spec.ts` and took about a fifth less time there, but a test
 file's peak memory rose by 130 to 220 MB with it, and it depended on how Nx 24
-loads itself, so it was left out (`EVD-NX-24-PROCESS-STATE`).
+loads itself, so it was left out.
 
 **`useNx(version)`** links the copy's `node_modules/nx` to a copy of this
 repository's Nx whose `package.json` gives `version`, written by
@@ -356,7 +354,7 @@ sees a terminal and runs the dynamic output styles, the terminal UI and its own
 pseudo-terminal for a single task as for a user; coreutils' `timeout` stops it
 after `seconds`. It runs on Linux only, where CI runs, and throws elsewhere,
 since macOS's `script` takes other arguments
-(`RISK-TERMINAL-ENVIRONMENT-MACOS`). The copy's `nx.json` must set `analytics`,
+(`RISK-MACOS-UNVERIFIED`). The copy's `nx.json` must set `analytics`,
 or Nx asks in the terminal whether to share usage data and waits; it throws
 there too. The command gets `TERM=xterm-256color` unless `env` sets `TERM`:
 with `TERM` unset or `dumb`, as in some agents' shells, Nx's terminal UI never

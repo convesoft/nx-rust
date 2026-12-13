@@ -9,17 +9,16 @@ import {
   runNx,
 } from "./harness";
 
-// Checks the paragraph of VER-BUILD-INPUT-CHECK on files that a cargo call
+// Checks files that a cargo call
 // writes: the check of a build lists the repository's files, and matches the
 // task's inputs, as they are after the cargo call it judges, also where an
-// earlier group of the same batch process has listed them already
-// (DES-BUILD-INPUT-CHECK, point 5).
+// earlier group of the same batch process has listed them already.
 //
 // In batch-groups, base and indep are crates of one workspace. Here each
 // gives its `build` target a feature set of its own, so that
 // `nx run-many -t build -p base indep` hands one batch process two groups of
 // one crate, each selecting its crate with `-p` in a cargo call of its own,
-// one after the other (DES-BATCH, "Groups of one crate"). A crate's build
+// one after the other. A crate's build
 // script runs only in its own group's call, so whichever group runs second
 // writes its file after the first group's check has listed the repository.
 

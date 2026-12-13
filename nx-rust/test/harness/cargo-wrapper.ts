@@ -132,7 +132,7 @@ export class CargoWrapper {
    * @param root If given, folders become relative to it (`.` for `root`
    *   itself) and every occurrence of it in an argument becomes
    *   `{workspaceRoot}`; the name of a staged command's stage, which holds
-   *   the process id, becomes `{stage}` (`DES-BATCH`, "Staged builds").
+   *   the process id, becomes `{stage}`.
    */
   calls(root?: string): CargoCall[] {
     return this.callsWithEnv(root).map(({ cwd, args }) => ({ cwd, args }));

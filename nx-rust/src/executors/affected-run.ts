@@ -41,14 +41,14 @@ import { NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
 import { hashedModeProblem, recordSubset, type TestMode, testModeText } from "./test-mode";
 
-/** A task of an affected group, as steps 1 and 2 need it. */
+/** A task included in test selection. */
 export interface AffectedMember {
   prepared: PreparedTask;
   /** The task's executor context, with the project graph and Nx's configuration. */
   context: ExecutorContext;
 }
 
-/** What steps 1 and 2 of `DES-TEST-RUN` decided for a group. */
+/** The selection for a group after widening. */
 export type AffectedOutcome =
   /** The group runs its full suite, for the reason given. */
   | { kind: "full"; reason: string }
@@ -59,9 +59,9 @@ export type AffectedOutcome =
   | { kind: "selection"; filtersets: string[]; crates: Map<string, CrateSelection> };
 
 /**
- * Steps 1 and 2 of `DES-TEST-RUN` for a nextest group in affected mode
+ * Selects tests for a nextest group in affected mode
  * (`REQ-AFFECTED-TESTS`, `REQ-SELECTION-SAFETY`): checks that the task's key
- * holds the test mode that the executor reads (`DES-TEST-MODE`), compares
+ * holds the test mode that the executor reads, compares
  * the baseline's context record with the group's
  * (`ADR-AFFECTED-BASELINE-CONTEXT`), asks cargo-affected for the selection
  * with git's `diff.relative`, checks the changed files against git's, and
@@ -71,8 +71,7 @@ export type AffectedOutcome =
  *
  * @param runArgs The arguments of the group's `cargo nextest run`.
  */
-// @mara implements DES-TEST-RUN
-// @mara implements DES-TEST-MODE
+// @mara implements ADR-TEST-SELECTOR
 // @mara implements REQ-AFFECTED-TESTS
 // @mara implements REQ-SELECTION-SAFETY
 export async function affectedSelection(
@@ -142,8 +141,7 @@ export async function affectedSelection(
   }
   // The record again: a collection of the same commit in another context,
   // which ran whole between the first read and the report, changes neither
-  // the commits nor the report's collections, only the record
-  // (`DES-BASELINE`, "Collection and the test runs").
+  // the commits nor the report's collections, only the record.
   const again = readContextRecord(first.prepared.cwd);
   if (!("context" in again) || !isDeepStrictEqual(again.context, context.record)) {
     return {
@@ -211,7 +209,7 @@ export async function affectedSelection(
     holdsFileBelow(crate, below) {
       const project = projects.get(crate);
       const files = project === undefined ? undefined : placement.inputs.get(project)?.files;
-      // Every crate's test holds every member's manifest (`DES-INPUTS`),
+      // Every crate's test holds every member's manifest,
       // which reaches no program; any other file below the folder counts.
       return [...(files ?? [])].some(
         (file) => file.startsWith(`${below}/`) && file !== `${below}/Cargo.toml`,
@@ -257,7 +255,7 @@ function projectsOfMembers(
   return projects;
 }
 
-// A member as step 2 needs it, with paths relative to the repository root.
+// A member used to widen the selection, with paths relative to the repository root.
 function wideningMember(pkg: CargoPackage, root: string): WideningMember {
   const folder = relative(root, dirname(pkg.manifest_path)).split(sep).join("/");
   const names = new Set<string>();
@@ -390,7 +388,7 @@ export function contextTriple(workspaceRoot: string, env: NodeJS.ProcessEnv): st
 }
 
 /**
- * Runs `cargo affected status` for the group (`DES-TEST-RUN`, step 1) in the
+ * Runs `cargo affected status` for the group in the
  * workspace root, with the group's environment and git's `diff.relative`, and
  * reads its report from a folder of its own under the system's temporary
  * folder, which is removed afterwards.
@@ -454,7 +452,7 @@ async function runStatus(
 /**
  * The changed files inside the workspace folder that cargo-affected's report
  * does not list, by their paths relative to the workspace root, apart from
- * `.profraw` files, which cargo-affected leaves out (`DES-TEST-RUN`, step 1):
+ * `.profraw` files, which cargo-affected leaves out:
  * a mismatch of paths fails safe.
  */
 export function unreportedFiles(

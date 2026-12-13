@@ -16,7 +16,7 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// The run cases of VER-TARGETS and VER-UNKNOWN-OPTIONS: what the binary of a
+// Run arguments: what the binary of a
 // `run` task gets from the `args` option and from the arguments after `--`.
 // Real Nx runs in the crate-shapes fixture, whose binaries here print the
 // arguments they get, and whose cargo calls the wrapper of the harness logs.
@@ -45,7 +45,7 @@ function received(output: string, binary: string): string[] | undefined {
 
 /**
  * The cargo call of `run` for `crate` of crate-shapes' workspace in the copy,
- * which selects the crate by its package ID specification (`DES-INVOCATION`).
+ * which selects the crate by its package ID specification.
  */
 const run = (workspace: FixtureWorkspace, crate: string, ...rest: string[]): CargoCall => ({
   cwd: "rust",

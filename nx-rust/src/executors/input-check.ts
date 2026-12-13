@@ -33,8 +33,7 @@ export interface BuildInputCheck {
   /**
    * Where the records lie in the layout of an artifact directory, where
    * that is not the artifact directory: the stage of a `napi-build` or
-   * `wasm-build` compile, which moves nothing out of it (`DES-BATCH`,
-   * "Staged builds"). The stage lies in the artifact directory, which the
+   * `wasm-build` compile, which moves nothing out of it. The stage lies in the artifact directory, which the
    * check leaves out as every one of Cargo's directories.
    */
   recordsFolder?: string;
@@ -58,7 +57,7 @@ interface ReadFile {
 
 /**
  * Checks a `build` task after a cargo call that built its crate without
- * error, fresh or not (`DES-BUILD-INPUT-CHECK`): reads the records that the
+ * error, fresh or not: reads the records that the
  * call exported for the crate's library and binaries, as {@link nameRecords}
  * names them, resolves every path they hold to the file it names, leaves out
  * those outside the repository and in Cargo's build or artifact directory,
@@ -71,7 +70,6 @@ interface ReadFile {
  *   the crate, each such file and the `fileInputs` line that would cover
  *   them; `undefined` where every file is covered.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
 // @mara implements REQ-BUILD-INPUT-CHECK
 export async function checkBuildInputs(
   check: BuildInputCheck,
@@ -143,7 +141,7 @@ export async function checkBuildInputs(
 
 /**
  * The paths that a record holds, each with the folder that a relative one
- * is relative to (`DES-BUILD-INPUT-CHECK`, points 3 and 4). Cargo writes a
+ * is relative to. Cargo writes a
  * path relative to `build.dep-info-basedir` where that folder holds it, and
  * absolute otherwise, the artifact of the rule included. The artifact lies
  * beside the record, so where the record spells it relatively, the folder
@@ -256,7 +254,7 @@ function resolveListed(
 }
 
 // The message of a failed check (point 7).
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 function failureMessage(
   check: BuildInputCheck,
   uncovered: readonly ReadFile[],
@@ -340,7 +338,7 @@ function realPathOf(path: string): string | undefined {
 
 /**
  * The path with each name in the case that the folder holding it lists, for
- * a file system that ignores case (`DES-BUILD-INPUT-CHECK`, point 4). A name
+ * a file system that ignores case. A name
  * that the folder lists as it is stays.
  */
 function caseOnDisk(path: string): string {

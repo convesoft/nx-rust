@@ -18,7 +18,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks the parts of VER-CACHE-KEYS, VER-CARGO-UNCHANGED and VER-SETUP that
+// Check the cache and setup behavior that
 // the graph shows: which targets are cached, their inputs and outputs, and
 // the warnings of graph creation. cache-keys.spec.ts checks the keys
 // themselves with Nx's hasher.
@@ -77,8 +77,7 @@ function everyTarget(graph: FixtureGraph): [string, TargetConfiguration][] {
  * Checks, for each target of the graph with the artifact input, that the
  * input, run in the fixture copy as Nx runs it, prints the artifact
  * directory that the target's outputs and metadata name: what cargo reports
- * when the task is hashed agrees with what graph creation named
- * (`DES-INPUTS`, `DES-OUTPUTS`). The input needs the compiled plugin.
+ * when the task is hashed agrees with what graph creation named. The input needs the compiled plugin.
  */
 function expectArtifactInputAgrees(
   workspace: FixtureWorkspace,
@@ -142,7 +141,7 @@ describe("caching", () => {
   );
 
   it(
-    "declares the inputs of DES-INPUTS on a member crate",
+    "declares cache inputs on a member crate",
     async () => {
       const graph = await loadFixtureGraph("subfolder-workspace");
       const { api } = graph.projects;
@@ -183,7 +182,7 @@ describe("caching", () => {
 
       // Every member's digest from the workspace's lockfile task, on which
       // the target depends, under the workspace-build strategy, and no
-      // Cargo.lock as a file (DES-LOCKFILE-HASHING). The metadata names the
+      // Cargo.lock as a file. The metadata names the
       // crate's own member and says that the post-check compares every
       // member's, which the lockfile task's metadata names once.
       for (const name of ["build", "check", "lint", "test"]) {
@@ -256,7 +255,7 @@ describe("caching", () => {
     "keeps what the toolchain command prints where no setting names a compiler or a rustdoc, before the end line of its variables",
     () => {
       // The command before RUSTC, CARGO_BUILD_RUSTC and build.rustc counted.
-      // Nx keys a runtime input on what it prints (EVD-CARGO-COMPILER-SELECTION).
+      // Nx keys a runtime input on what it prints.
       const before =
         "{ cd './rust' && RUSTUP_AUTO_INSTALL=0 rustc -Vv 2>/dev/null || od -An -N16 -tx1 /dev/urandom; }; env | grep -E '^CARGO_(PROFILE|TARGET)_' | grep -v '^CARGO_TARGET_DIR=' | LC_ALL=C sort; true";
       const workspace = FixtureWorkspace.create("subfolder-workspace");
@@ -686,7 +685,7 @@ describe("caching", () => {
     );
 
     it(
-      "is printed by init (VER-SETUP)",
+      "is printed by init",
       async () => {
         const workspace = FixtureWorkspace.create("vendored-crate", ignored, { "nx.json": "{}\n" });
         try {
@@ -704,6 +703,8 @@ describe("caching", () => {
     );
   });
 
+  // @mara verifies REQ-CACHE-OUTPUTS
+  // @mara verifies ADR-RESULTS-ONLY-CACHE
   describe("outputs", () => {
     it(
       "name the final artifacts of build for the task's triple and profile, and the doc folder",

@@ -22,12 +22,12 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks the parts of VER-CACHE-KEYS for declared files that the matrix in
+// Tests for declared files that the matrix in
 // cache-keys.spec.ts does not: what `nx affected` selects after a commit or
 // with --files, declared files that Git or Nx ignores and declared links,
 // each hashed twice in one workspace as consecutive runs hash them, patterns
 // that name files of other projects, and the graph-creation errors of
-// REQ-FILE-INPUTS-HASHABLE and DES-INPUTS.
+// REQ-FILE-INPUTS-HASHABLE.
 //
 // In declared-files, the workspace table declares proto/**/*.proto for every
 // member, and api's own table declares docs/banner.txt. app depends on api;
@@ -434,7 +434,7 @@ describe("declared files", () => {
 
   describe("through a symbolic link", () => {
     // Nx keeps the hash of a link's destination until the link itself
-    // changes or `nx reset` clears it (EVD-NX-24-FILE-INPUTS), so the
+    // changes or `nx reset` clears it, so the
     // workspace is hashed twice without a reset in between, and the link is
     // older than the moment within which Nx reads it again.
     const compiling = ["api:build", "api:check", "api:lint", "api:test", "rust:doc"];
@@ -685,7 +685,7 @@ describe("declared files", () => {
 
         // Under the workspace-build strategy the cached targets of other,
         // which reads digests, hold the file too, as a file that a crate
-        // outside the workspace declares (DES-INPUTS).
+        // outside the workspace declares.
         const selected = [
           ...apiAndDependents,
           ...["build", "check", "lint", "test"].map((target) => `other:${target}`),
@@ -827,6 +827,7 @@ describe("declared files", () => {
     );
   });
 
+  // @mara verifies REQ-FILE-INPUTS-HASHABLE
   describe("that Nx cannot hash", () => {
     /** The message of the graph-creation error for each manifest and pattern, in order. */
     async function graphErrors(workspace: FixtureWorkspace): Promise<string[]> {
@@ -961,7 +962,7 @@ describe("declared files", () => {
   describe("that name files of other projects", () => {
     // A pattern of api that starts in rust/crates starts inside the folder of
     // the workspace project rust, so that Nx matches it against rust's own
-    // files only (EVD-NX-24-FILESET-SCOPE). The filesets for the folders of
+    // files only. The filesets for the folders of
     // the crates below are what reach their files.
 
     /** The tasks of api that compile, and its workspace's doc. */

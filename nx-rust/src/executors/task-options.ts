@@ -62,7 +62,7 @@ export class OptionError extends Error {
 
 /**
  * Sorts a task's options into those its target takes and those it ignores,
- * and gives `run` its binary's arguments (`DES-UNKNOWN-OPTIONS`).
+ * and gives `run` its binary's arguments.
  *
  * An option that the executor's schema does not declare, or that it declares
  * but the target does not take ({@link targetTakes}), stays out of the
@@ -76,7 +76,6 @@ export class OptionError extends Error {
  *
  * @throws {OptionError} When `args` does not split into words.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
 // @mara implements REQ-UNKNOWN-OPTIONS
 export function taskOptions(subject: OptionSubject): TaskOptions {
   const { executor, target } = subject;
@@ -126,7 +125,6 @@ export type IgnoredBecause = "unknown" | "not-taken";
  * Positional words, which Nx hands a task as the option `_`, are named as
  * such.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
 export function ignoredOptionLine(
   subject: OptionSubject,
   name: string,
@@ -157,7 +155,7 @@ export function ignoredOptionLine(
 
 /**
  * What the line for a flag or words typed on the command line tells the user
- * to do (`DES-UNKNOWN-OPTIONS`, paragraph "Source"): to remove an option that
+ * to do: to remove an option that
  * the executor does not know or check its spelling, to remove one that the
  * target does not take, and to remove positional words. Only `run` passes
  * arguments on, to its binary, so on `run` the line for an unknown option or
@@ -181,8 +179,7 @@ function commandLineRemedy(target: InferredTargetName, what: IgnoredBecause | "w
 
 /**
  * Whether the option `name` with `value` was passed on the command line of
- * the `nx` command, which holds only when three records agree
- * (`DES-UNKNOWN-OPTIONS`, paragraph "Command line"):
+ * the `nx` command, which holds only when three records agree:
  *
  * 1. The graph task holds the option among its overrides with the same value.
  * 2. That task's own `__overrides_unparsed__` lists it as `--<name>`,
@@ -195,7 +192,6 @@ function commandLineRemedy(target: InferredTargetName, what: IgnoredBecause | "w
  * recorded arguments. Where Nx gave a declared option its camel-case name,
  * the overrides and the flag may still have the spelling with dashes.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
 export function passedOnCommandLine(subject: OptionSubject, name: string, value: unknown): boolean {
   const { graphTask, record } = subject;
   const overrides: Record<string, unknown> | undefined = graphTask?.overrides;
@@ -228,15 +224,13 @@ export function passedOnCommandLine(subject: OptionSubject, name: string, value:
  * The arguments after `--` on the command line that a `run` task passes to
  * its binary, and the names under which the invocation's options hold what
  * Nx parsed from them, or `undefined` when the task passes none. They are
- * passed only when three conditions hold (`DES-UNKNOWN-OPTIONS`, paragraph
- * "run"): the record has `--`; the graph task's own
+ * passed only when three conditions hold: the record has `--`; the graph task's own
  * `__overrides_unparsed__` equals the recorded arguments after it; and the
  * invocation's options hold every option that Nx parses from those
  * arguments, apart from the executor's own, with the same value. A missing
  * record counts as a command without `--`.
  */
-// @mara implements DES-UNKNOWN-OPTIONS
-// @mara implements DES-TARGET-COMMANDS
+// @mara implements REQ-INFERRED-TARGETS
 export function forwardedArguments(
   subject: OptionSubject,
 ): { words: string[]; optionNames: string[] } | undefined {

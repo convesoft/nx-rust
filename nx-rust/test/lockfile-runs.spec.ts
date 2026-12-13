@@ -35,9 +35,7 @@ import {
   workspaceTestSteps,
 } from "./harness";
 
-// Runs of the lockfile task with a real cargo and real Nx runs: the
-// end-to-end paragraph of VER-CACHE-KEYS, the lockfile checks of VER-TARGETS
-// and VER-SETUP, and the post-check of DES-LOCKFILE-HASHING. The external
+// Lockfile task and digest checks with Cargo and Nx. The external
 // crates come from a local registry (lockfile-keys.spec.ts).
 
 let registry: LocalRegistry;
@@ -357,6 +355,8 @@ describe("the lockfile task", () => {
   );
 });
 
+// @mara verifies REQ-EXTERNAL-DEPS
+// @mara verifies ADR-LOCKFILE-TASK
 describe("nx affected after a change to Cargo.lock", () => {
   it.each<[string, Env]>([
     ["without the daemon", pluginWorkers],
@@ -395,8 +395,7 @@ describe("nx affected after a change to Cargo.lock", () => {
         for (const task of ["tools:test", "scaffold:test", "tools:lockfile"]) {
           expect(run.output).not.toContain(`nx run ${task}`);
         }
-        // util does not reach zzlib, but its key holds app's digest
-        // (DES-INPUTS, "Whole-workspace builds").
+        // util does not reach zzlib, but its key holds app's digest.
         expect(ran(workspace)).toEqual(
           workspaceTestSteps()
             .map((step) => `.: ${step}`)
@@ -790,8 +789,7 @@ describe("the check after cargo's call", () => {
   ])(
     "fails a task whose own digest stays the same while another member's changes during the run, under the workspace-build strategy, and the next run builds it under a new key%s",
     async (_case, flags, cacheFailures, crates) => {
-      // The workspace of EVD-HAKARI-UNIFICATION, "A sibling's lockfile
-      // change": a depends on the member c, and b on g, a crate in a git
+      // In this workspace, a depends on the member c, and b on g, a crate in a git
       // repository whose first commit asks c for fx and whose second for fy;
       // the workspace's [patch] gives g's c the member's path. Moving g to
       // the second commit changes only g's source in Cargo.lock, which b

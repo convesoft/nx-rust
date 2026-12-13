@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { buildSettings } from "./build-settings";
 
-/** The first Cargo that honours `build.warnings` (`EVD-CARGO-TARGET-COMMANDS`). */
+/** The first Cargo that honours `build.warnings`. */
 const honouredFrom = { major: 1, minor: 97 };
 
 /** Where Cargo's `build.warnings` setting denies warnings for a cargo command. */
@@ -23,7 +23,7 @@ export interface DeniedWarnings {
  * on a file that cannot be read. The plugin passes cargo no `--config` that
  * sets it, so nothing else does.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 function configuredWarnings(
   folder: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -47,10 +47,9 @@ function configuredWarnings(
  * What sets `build.warnings` to `deny` for a cargo command started in
  * `folder` with the environment `env`, as {@link deniedWarnings} names it,
  * without asking for cargo's version: for a command whose own output says
- * that warnings are denied (`DES-TEST-RUN`, "Denied warnings in a test
- * step"). `undefined` where nothing that the plugin reads sets it to `deny`.
+ * that warnings are denied. `undefined` where nothing that the plugin reads sets it to `deny`.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-TEST-RUNNER
 export function denyingSetting(folder: string, env: NodeJS.ProcessEnv): string | undefined {
   const setting = configuredWarnings(folder, env);
   return setting?.value === "deny" ? setting.source : undefined;
@@ -58,7 +57,7 @@ export function denyingSetting(folder: string, env: NodeJS.ProcessEnv): string |
 
 /**
  * Whether Cargo denies warnings for a cargo command started in `folder`
- * with the environment `env` (`DES-BATCH`, "Denied warnings"): where
+ * with the environment `env`: where
  * {@link configuredWarnings} gives `deny` and the cargo of that folder and
  * environment honours the setting, which Cargo does from 1.97 on, as
  * `cargo --version` tells. A version that cannot be read counts as one that
@@ -66,7 +65,6 @@ export function denyingSetting(folder: string, env: NodeJS.ProcessEnv): string |
  *
  * @returns What denies them, or `undefined` where they are not denied.
  */
-// @mara implements DES-BATCH
 export function deniedWarnings(folder: string, env: NodeJS.ProcessEnv): DeniedWarnings | undefined {
   const setting = configuredWarnings(folder, env);
   if (setting?.value !== "deny") {

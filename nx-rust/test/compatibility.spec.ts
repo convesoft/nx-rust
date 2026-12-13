@@ -25,7 +25,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks the parts of VER-SETUP about the versions of Nx and Cargo, with the
+// Tests for the versions of Nx and Cargo, with the
 // real Nx and cargo. An Nx or Cargo release that the machine does not have
 // is faked where the plugin reads its version: a copy of Nx whose
 // package.json gives another version (FixtureWorkspace.useNx), and the cargo
@@ -90,6 +90,7 @@ function occurrences(output: string, text: string): number {
   return output.split(text).length - 1;
 }
 
+// @mara verifies REQ-COMPATIBILITY
 describe("the supported Nx majors", () => {
   it("are the majors of the peer dependency range on nx, which names the Nx these tests run on", () => {
     const packageJson = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8"));
@@ -523,8 +524,8 @@ describe("graph creation with an unsupported Cargo", () => {
     HARNESS_TIMEOUT,
   );
 
-  // The wrapper's fake rests on what a real Cargo before 1.91 reports
-  // (EVD-CARGO-DIRECTORIES). Where rustup has Rust 1.89, as on some
+  // The wrapper's fake rests on what a real Cargo before 1.91 reports. Where rustup has
+  // Rust 1.89, as on some
   // developers' machines but not in CI, this checks it with that Cargo.
   const realOldCargo =
     spawnSync("rustup", ["toolchain", "list"], { env: testEnvironment(), encoding: "utf8" })

@@ -5,7 +5,7 @@ import type { InferredTargetName } from "./targets";
 /**
  * Where a workspace's artifact directory lies, as far as caching cares: the
  * folder that the system reaches through the path that cargo reports, with
- * every symbolic link followed (`DES-OUTPUTS`).
+ * every symbolic link followed.
  */
 export type ArtifactDirectory =
   /** Inside the repository, at `path` relative to its real path; `shared` when it is another workspace's too, or lies inside another's or holds it. */
@@ -15,8 +15,8 @@ export type ArtifactDirectory =
 
 /**
  * The folders of a build's final artifacts below the artifact directory up
- * to the triple, as Nx interpolates them from the task's options
- * (`DES-OUTPUTS`, "Paths"): the folder of the triple that the task names,
+ * to the triple, as Nx interpolates them from the task's options: the folder of the
+ * triple that the task names,
  * else of each triple that Cargo's configuration and the graph's
  * environment pick, else the artifact directory itself. Where they pick an
  * empty list, cargo builds nothing, and where they pick a triple that the
@@ -47,7 +47,7 @@ function tripleFolders(triples: PickedTriples): string[] {
 const profileFolder = "{options.profile ?? debug}";
 
 /**
- * Why `DES-TARGETS` and `DES-WORKSPACE-TARGETS` leave a target uncached in
+ * Why we leave a target uncached in
  * every project, for the message of a task whose configuration caches it
  * anyway.
  */
@@ -83,8 +83,8 @@ export interface CachePlace {
 }
 
 /**
- * Why the plugin leaves a target that `DES-TARGETS` caches uncached in one
- * project, or `undefined` where it caches it (`DES-OUTPUTS`): `build` and
+ * Why the plugin leaves a target that the plugin normally caches uncached in one
+ * project, or `undefined` where it caches it: `build` and
  * `doc` where the artifact directory lies outside the repository, or where
  * Cargo's configuration or the graph's environment picks a triple whose
  * folder the plugin cannot name and the target's options name none, and
@@ -94,7 +94,7 @@ export interface CachePlace {
  *
  * @param namesTriple Whether the target's options or configurations name a triple.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 export function uncachedReason(
   target: InferredTargetName,
   place: CachePlace,
@@ -117,7 +117,7 @@ export function uncachedReason(
 
 /**
  * The outputs of a cached target, which name final artifacts only and never
- * a path inside Cargo's build directory (`DES-OUTPUTS`, `DES-BUILD-DIRS`):
+ * a path inside Cargo's build directory:
  *
  * - `build`: the executable of each binary target, and the `cdylib` and
  *   `staticlib` files of the library, in the artifact directory's folder
@@ -132,9 +132,7 @@ export function uncachedReason(
  * because Nx gives a `build` target without `outputs` folders such as
  * `{projectRoot}/build` of its own accord.
  */
-// @mara implements DES-OUTPUTS
-// @mara implements DES-BUILD-DIRS
-// @mara implements REQ-CACHE-OUTPUTS
+// @mara implements ADR-RESULTS-ONLY-CACHE
 export function targetOutputs(
   target: InferredTargetName,
   pkg: CargoPackage | undefined,
@@ -160,11 +158,10 @@ export function targetOutputs(
 
 /**
  * The names of a crate's final artifacts in a profile folder, which the
- * outputs of its `build` name ({@link targetOutputs}, `DES-OUTPUTS`): the
+ * outputs of its `build` name ({@link targetOutputs}): the
  * executable of each binary target, and the `cdylib` and `staticlib` files
  * of the library, a `cdylib` named for both Linux and macOS.
  */
-// @mara implements DES-OUTPUTS
 export function finalFileNames(pkg: CargoPackage): string[] {
   const files: string[] = [];
   for (const cargoTarget of pkg.targets) {

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { CargoMetadata, requestMetadata } from "../src/cargo/metadata";
 import { ComputationReports, possibleRoots } from "../src/graph/computation-reports";
 
-// Checks the reuse of reports in one graph computation (DES-METADATA-REPORT):
+// Checks the reuse of reports in one graph computation:
 // the manifests of one workspace that arrive together are reported once, by
 // a real cargo, while requests that cannot report one workspace run at the
 // same time.

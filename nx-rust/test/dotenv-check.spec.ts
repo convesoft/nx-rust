@@ -10,8 +10,8 @@ import {
   withoutUnloadedRootValues,
 } from "../src/executors/task-env";
 
-// The check of VER-BATCHING that a task's dotenv files give cargo the same
-// values in every way of running the task (DES-BATCH, "Dotenv files"), on
+// Check that a task's dotenv files give cargo the same
+// values in every way of running the task, on
 // files in a temporary folder and with the dotenv and dotenv-expand of this
 // repository's Nx. batch-runs.spec.ts runs it through Nx, for a task on its
 // own and in a batch.
@@ -61,6 +61,7 @@ function freshCheck(
   return check(files, env);
 }
 
+// @mara verifies REQ-BATCHING
 describe("the check of a task's dotenv files", () => {
   it("passes a task without dotenv files, and one where Nx loads none", () => {
     expect(check({})).toBeUndefined();
@@ -483,8 +484,8 @@ describe("the check of a task's dotenv files", () => {
 });
 
 // A tripwire on the matching, splitting, escaping and replacing behaviour of
-// `dotenv-expand` (`lib/main.js`) that `dotenv-check.ts` follows (DES-BATCH,
-// "Dotenv files"; RISK-UPSTREAM-CHANGES). Users are not blocked at run time
+// `dotenv-expand` (`lib/main.js`) that `dotenv-check.ts` follows (RISK-UPSTREAM-CHANGES).
+// Users are not blocked at run time
 // when Nx ships a newer `dotenv-expand`; this test trips in this repository
 // before that Nx version counts as supported (REQ-COMPATIBILITY).
 const recordedDotenvExpandSource = `'use strict'
@@ -594,7 +595,7 @@ describe("tripwire on Nx's installed dotenv-expand", () => {
     const source = readFileSync(file, "utf8");
     if (source !== recordedDotenvExpandSource) {
       throw new Error(
-        `Nx's dotenv-expand at ${file} differs from the source text that nx-rust/src/executors/dotenv-check.ts follows. Re-read dotenv-expand's matching, splitting, escaping and replacing in that file, bring dotenv-check.ts and DES-BATCH ("Dotenv files") in line with any change, and then record the new source text here.`,
+        `Nx's dotenv-expand at ${file} differs from the source text that nx-rust/src/executors/dotenv-check.ts follows. Re-read dotenv-expand's matching, splitting, escaping and replacing in that file, bring dotenv-check.ts in line with any change, and then record the new source text here.`,
       );
     }
     expect(source).toBe(recordedDotenvExpandSource);

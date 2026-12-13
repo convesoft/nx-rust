@@ -36,8 +36,7 @@ import {
   wasmTargetInstalled,
 } from "./harness";
 
-// The wasm parts of VER-ARTIFACTS, VER-TARGETS, VER-CONFIGURATION and
-// VER-SETUP, with a real cargo, real Nx and, where the machine has them, the
+// Wasm builds with a real cargo, real Nx and, where the machine has them, the
 // real wasm-bindgen CLI of the version that the fixture locks and the
 // wasm32-unknown-unknown target. In wasm-packages, the rust/ workspace has
 // codec, a cdylib that depends on wasm-bindgen and shared and has a feature
@@ -79,7 +78,7 @@ function wasmCompiles(workspace: FixtureWorkspace): string[][] {
 
 /** The compile of one crate's group of one crate: JSON messages for the library it post-processes. */
 function aloneArgs(spec: string, tail: readonly string[] = []): string[] {
-  // Every compile of wasm-build builds in a stage (DES-BATCH, "Staged builds").
+  // Every compile of wasm-build builds in a stage.
   return stagedArgs([
     "build",
     "--lib",
@@ -263,7 +262,7 @@ describe("a copy of wasm-packages", () => {
           // state the copy still had would count as compiled already.
           backdateSources(rust);
           // As the plugin runs it: in a stage, with the copy's target folder
-          // as the build directory (DES-BATCH, "Staged builds").
+          // as the build directory.
           const stage = join(rust, "target", ".nx-rust-stage", "guard");
           const build = buildFreshness(rust, workspace.root, [
             ...args,
@@ -298,6 +297,8 @@ describe("a copy of wasm-packages", () => {
   );
 });
 
+// @mara verifies REQ-ARTIFACT-TARGETS
+// @mara verifies REQ-ARTIFACT-CACHE
 describe("wasm-build", () => {
   it(
     "exists on the crates that produce a wasm package only, unless artifacts says otherwise, with the package folder as outputs and no inputs, and can be renamed",
@@ -494,7 +495,7 @@ if (cli === undefined || !target) {
           ]
         : []),
       ...(target ? [] : [`the default toolchain has no ${triple} target`]),
-    ].join(", and ")}, so the cases of VER-ARTIFACTS that build a wasm package skip.`,
+    ].join(", and ")}, so the tests that build a wasm package skip.`,
   );
 }
 

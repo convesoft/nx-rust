@@ -8,7 +8,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks VER-MIXED-PROJECTS, and the part of VER-CACHE-KEYS about a lockfile
+// Checks mixed projects and cache keys for a lockfile
 // task that a file in the workspace's folder replaces, with a real cargo and
 // Nx 24's own graph, task graph and hasher. In mixed-folders, the crate
 // napi-addon in libs/rust/crates/addon has a package.json that names it
@@ -74,6 +74,7 @@ function withWorkspace(
   };
 }
 
+// @mara verifies REQ-MIXED-PROJECTS
 describe("a crate that is also a JS package", () => {
   it(
     "give a JS consumer an edge to it, and its ^build only the crate's cargo build",

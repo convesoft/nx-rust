@@ -11,8 +11,7 @@ import {
   thirdPartyRepository,
 } from "./harness";
 
-// The graph-time part of VER-BATCHING's hakari cases (DES-UNIFICATION, "When
-// the hack crate is enough", "Fallback", "Drift", "What the keys hold"):
+// Graph checks for hakari:
 // which strategy graph creation chooses for a workspace with a cargo-hakari
 // configuration, the warning of the fallback, the hakari-check target and
 // the inputs. No cargo-hakari runs here; the hack crate is written as
@@ -96,6 +95,7 @@ const dependency = (line: string, table = "[dependencies]") => ({
   ),
 });
 
+// @mara verifies REQ-STABLE-FEATURES
 describe("the hakari strategy at graph creation", () => {
   it(
     "uses hakari where every check passes, with hakari-check, the hack crate's manifest and the configuration in the keys, and no other member's manifest",
@@ -417,7 +417,7 @@ describe("the hakari strategy at graph creation", () => {
   );
 
   it(
-    "gives the hack crate no nx-release-publish whatever the strategy, also without publish = false, and a crate that no configuration names keeps it (VER-RELEASE, group 8)",
+    "gives the hack crate no nx-release-publish whatever the strategy, also without publish = false, and a crate that no configuration names keeps it",
     async () => {
       const published = (projects: Record<string, ProjectConfiguration>, name: string) =>
         projects[name]?.targets?.["nx-release-publish"] !== undefined;

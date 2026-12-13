@@ -32,8 +32,8 @@ import {
   ToolFolders,
 } from "./harness";
 
-// The run-time part of VER-BATCHING's hakari and cargo cases, and the post-check
-// of DES-LOCKFILE-HASHING under hakari, with a real cargo and real Nx runs in
+// Runtime checks for hakari and cargo, including lockfile checks under hakari, with a
+// real cargo and real Nx runs in
 // a workspace whose third-party crate x comes from a git repository on disk
 // (`hakariWorkspace` in the harness). The crates' tasks depend on
 // hakari-check, which runs a stub cargo-hakari that succeeds wherever the
@@ -461,7 +461,7 @@ const hakari = cargoHakariFolder();
 if (hakari === undefined) {
   // eslint-disable-next-line no-console
   console.warn(
-    "hakari-runs.spec.ts: cargo-hakari is neither on PATH nor in the Cargo home's bin, and NX_RUST_TEST_CARGO_HAKARI names no folder with it, so the drift cases of VER-BATCHING skip.",
+    "hakari-runs.spec.ts: cargo-hakari is neither on PATH nor in the Cargo home's bin, and NX_RUST_TEST_CARGO_HAKARI names no folder with it, so the drift tests skip.",
   );
 }
 

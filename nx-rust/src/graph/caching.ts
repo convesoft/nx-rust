@@ -73,7 +73,7 @@ export interface CacheContext extends InputContext {
   /**
    * The record names that targets of several crates with one artifact
    * directory give, by the workspace's root folder (`sharedRecordNames` in
-   * `build-records.ts`), which the check of `DES-BUILD-INPUT-CHECK` does not read.
+   * `build-records.ts`), which the build input check does not read.
    */
   sharedRecordNames?: ReadonlyMap<string, readonly string[]>;
   /**
@@ -97,7 +97,7 @@ export interface CacheContext extends InputContext {
  * reach, the redirected crates whose edges are left out with the crates
  * that cargo builds with them, the path crates outside each workspace that
  * a build of the whole workspace compiles, and where each
- * workspace's artifact directory lies; and the warnings of `DES-DIAGNOSTICS`
+ * workspace's artifact directory lies; and the warnings
  * that these give, together with those about Cargo directories that Nx reads
  * ({@link unignoredDirectoryWarnings}), which it also prints, each once. A
  * path dependency whose report cargo refused adds its warning to the crates
@@ -113,7 +113,7 @@ export interface CacheContext extends InputContext {
  *
  * Artifact directories are compared with those of the workspaces that the
  * other entries of the plugin receive as well ({@link otherEntriesWorkspaces}),
- * so that every entry reaches the same verdict (`DES-OUTPUTS`).
+ * so that every entry reaches the same verdict.
  *
  * @param everyProject Warnings that concern every project and have been
  *   printed already, such as the one for an Nx major newer than the
@@ -281,9 +281,9 @@ function uniqueInputs(inputs: readonly Input[]): Input[] {
   });
 }
 
-// The warning of `DES-LOCKFILE-HASHING` for a workspace without a lockfile
+// The warning for a workspace without a lockfile
 // task, whose crates' targets that would read a digest run uncached.
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 function noLockfileTaskWarning(workspace: CargoWorkspace): string {
   return [
     `nx-rust: Nx hands the root manifest ${workspace.rootManifest} of ${describeWorkspace(workspace)} to no entry of @convesoft/nx-rust, so the workspace has no project and no lockfile task, which keys its crates' cached targets on their locked dependencies.`,
@@ -294,11 +294,11 @@ function noLockfileTaskWarning(workspace: CargoWorkspace): string {
 
 /**
  * Why the plugin leaves a target uncached because its workspace has no
- * lockfile task (`DES-LOCKFILE-HASHING`): the targets that would read a
+ * lockfile task: the targets that would read a
  * digest, the cached ones but `fmt-check`, where Nx hands the workspace's
  * root manifest to no entry of the plugin. `undefined` otherwise.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 function noLockfileTaskReason(
   name: InferredTargetName,
   subject: CacheSubject,
@@ -313,10 +313,9 @@ function noLockfileTaskReason(
 
 /**
  * Why the plugin leaves a crate's `build` or `test` uncached because
- * another crate puts a file of the same name into its artifact directory
- * (`DES-OUTPUTS`, "Files of one name"), or `undefined`.
+ * another crate puts a file of the same name into its artifact directory, or `undefined`.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 function sharedArtifactNameReason(
   name: InferredTargetName,
   subject: CacheSubject,
@@ -351,14 +350,14 @@ export interface CacheOptions {
   lockfileTarget?: string;
   /**
    * The name that `targetNames` gives `hakari-check`, on which cached targets
-   * depend under `hakari` (`DES-UNIFICATION`, "Drift").
+   * depend under `hakari`.
    */
   hakariCheckTarget?: string;
 }
 
 /**
  * Gives each of a project's inferred targets its caching: whether it is
- * cached, its inputs and its outputs (`DES-INPUTS`, `DES-OUTPUTS`), and the
+ * cached, its inputs and its outputs, and the
  * plugin's version as the option `pluginVersion` where no npm node carries
  * it. A target arrives cached where `cachedTargets` names it, and stays so
  * unless {@link uncachedReason} gives a reason for this project, its
@@ -366,9 +365,8 @@ export interface CacheOptions {
  * name into its artifact directory ({@link sharedArtifactNameReason}). Every
  * inferred target gets `cache` and `outputs`, and an uncached one the
  * reason in `metadata.cargo.uncached`, from which the executor fails a task
- * that the configuration caches anyway. The targets that `DES-INPUTS`
- * covers get their inputs, the lockfile task those of
- * `DES-WORKSPACE-TARGETS` and its digest folder as its output, and `audit`,
+ * that the configuration caches anyway. The lockfile task gets its inputs and its digest
+ * folder as its output. The targets `audit`,
  * `deny` and `update` keep the inputs that `inferTargets` gave them, with
  * the plugin's input added, which every inferred target has.
  *
@@ -376,21 +374,17 @@ export interface CacheOptions {
  * lockfile task of its workspace, the project at the workspace's root
  * folder, and under `hakari` on its `hakari-check` as well, which depends
  * on the lockfile task and has the lockfile task's inputs with cargo-hakari's
- * configuration file (`DES-UNIFICATION`, "Drift"), and hashes the digests it
+ * configuration file, and hashes the digests it
  * writes; where the workspace has no
  * lockfile task, such a target is left uncached instead. Its metadata names
  * the crate's own member and, with `everyDigest`, says that its key holds
  * every member's digest, as `holdsEveryDigest` decides, for the executor's
  * check after cargo's call, which compares each of them, the other members
- * as the lockfile task's metadata names them (`DES-LOCKFILE-HASHING`,
- * "Post-check"). It is the one dependency of a
+ * as the lockfile task's metadata names them. It is the one dependency of a
  * crate's target on a task of another project (`REQ-NO-RUST-TASK-DEPS`);
  * the one on a task of the crate itself, of `test` on `build`, comes from
  * `inferTargets` in `targets.ts`.
  */
-// @mara implements DES-INPUTS
-// @mara implements DES-OUTPUTS
-// @mara implements DES-LOCKFILE-HASHING
 // @mara implements REQ-NO-RUST-TASK-DEPS
 export function configureCaching(
   targets: Map<InferredTargetName, TargetConfiguration>,
@@ -406,9 +400,9 @@ export function configureCaching(
   const place = { artifacts, tripleProblem };
   const workspaceRoot = workspaceFolder(subject, context);
   const members = workspaceMembers(subject);
-  // The addon's file, which the outputs of `napi-build` name (`DES-NAPI`).
+  // The addon's file, which the outputs of `napi-build` name.
   const napi = targets.has("napi-build") ? napiAddon(subject, context) : undefined;
-  // The header file of the addon's type definitions (`DES-NAPI`).
+  // The header file of the addon's type definitions.
   const header =
     targets.has("napi-build") && subject.pkg !== undefined
       ? napiHeaderFile(dirname(subject.pkg.manifest_path), context.repositoryRoot)
@@ -429,8 +423,7 @@ export function configureCaching(
         : (uncachedByDesign[name] ?? "the plugin does not cache this target");
     target.cache = reason === undefined;
     // Keep declared inputs and outputs authoritative under Nx Cloud and skip
-    // IO-tracing PID registration on cargo/rustc process trees (`DES-INPUTS`,
-    // `EVD-NX-24-ULTRACACHE`). Users can still opt in via manifest target
+    // IO-tracing PID registration on cargo/rustc process trees. Users can still opt in via manifest target
     // tables, `project.json` or `targetDefaults`.
     target.ultracache = { mode: "off" };
     const metadata = target.metadata?.[targetCargoMetadataKey] as TargetCargoMetadata | undefined;
@@ -538,7 +531,7 @@ export function configureCaching(
           : [];
     } else if (name === "wasm-build") {
       // The package folder in the crate's folder, wherever the artifact
-      // directory lies (`DES-WASM`).
+      // directory lies.
       target.outputs = target.cache ? [`{projectRoot}/${wasmPackageFolder}`] : [];
     } else {
       target.outputs = targetOutputs(name, subject.pkg, artifacts, target.cache, triples);
@@ -652,11 +645,10 @@ function projectRoots(discovery: CargoDiscovery): string[] {
   ];
 }
 
-// The warning of `DES-OUTPUTS` for a workspace whose Cargo configuration or
+// The warning for a workspace whose Cargo configuration or
 // graph environment picks a triple whose folder the plugin cannot name,
 // which leaves `build` and `doc` uncached unless their options name a
 // triple.
-// @mara implements DES-DIAGNOSTICS
 function tripleWarning(workspace: CargoWorkspace, repositoryRoot: string): string | undefined {
   const triples = workspace.triples ?? { kind: "none" };
   if (triples.kind !== "unnamed") {
@@ -674,7 +666,7 @@ function tripleWarning(workspace: CargoWorkspace, repositoryRoot: string): strin
 // options, merged key by key, name one, and no configuration, merged by name
 // and key, sets the option to anything else. Nx's `cache` belongs to the
 // target and not to a configuration, so a triple in a configuration that a
-// run need not select does not count (`DES-OUTPUTS`).
+// run need not select does not count.
 function alwaysNamesTriple(layers: readonly TargetConfiguration[]): boolean {
   const isTriple = (value: unknown) => typeof value === "string" && value !== "";
   let triple: unknown;
@@ -697,8 +689,7 @@ function alwaysNamesTriple(layers: readonly TargetConfiguration[]): boolean {
 // Cargo reports the directory as the configuration or `CARGO_TARGET_DIR`
 // spells it, `..`, symbolic links and a trailing separator included, and
 // writes to the folder that the system reaches; where a link comes before a
-// `..`, that is not the folder that the path names as text (`DES-OUTPUTS`).
-// @mara implements DES-OUTPUTS
+// `..`, that is not the folder that the path names as text.
 function reachedArtifactDirectories(
   workspaces: readonly ReportedWorkspace[],
 ): Map<ReportedWorkspace, string> {
@@ -716,7 +707,7 @@ type DirectoryRelation = "same" | "inside" | "around";
 // and either spelling counts, as do names that differ only in case or
 // Unicode normalisation ({@link foldedFileName}): two folders taken for
 // one only cost caching, while one folder taken for two lets a cache entry
-// hold another workspace's files (`DES-OUTPUTS`).
+// hold another workspace's files.
 function directoryRelation(
   workspace: ReportedWorkspace,
   other: ReportedWorkspace,
@@ -750,8 +741,7 @@ function directoryRelation(
 // one or two folder names, of a triple and a profile, below the artifact
 // directory, so those of two different directories can coincide only
 // where one lies inside the other, and a `doc` folder restored into one
-// can hold or replace the other (`DES-OUTPUTS`).
-// @mara implements DES-OUTPUTS
+// can hold or replace the other.
 function artifactDirectorySharers(
   workspaces: readonly ReportedWorkspace[],
   reached: ReadonlyMap<ReportedWorkspace, string>,
@@ -792,11 +782,10 @@ function locateArtifactDirectories(
 
 // What the warning about artifact directories that lie one inside the other
 // adds, inside the repository or outside it: two cargo commands that create
-// such directories at once can fail in cargo itself (`DES-OUTPUTS`, "Nested
-// artifact directories").
+// such directories at once can fail in cargo itself.
 const nestedFirstBuild = `A first build, while these directories do not exist yet, can fail in cargo with "No such file or directory"; run the command again.`;
 
-// The warning of `DES-OUTPUTS` for a workspace whose artifact directory lies
+// The warning for a workspace whose artifact directory lies
 // outside the repository or is shared with another workspace: the same
 // folder, or one inside the other. Where it lies one inside another
 // workspace's, wherever both lie, the warning names that directory and adds
@@ -804,7 +793,6 @@ const nestedFirstBuild = `A first build, while these directories do not exist ye
 // shared folder cannot make it fail. A directory inside the repository can
 // lie inside one outside it only where that one holds the repository, and
 // never the other way round.
-// @mara implements DES-DIAGNOSTICS
 function artifactDirectoryWarning(
   workspace: CargoWorkspace,
   located: ReadonlyMap<string, ArtifactDirectory>,

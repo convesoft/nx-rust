@@ -14,7 +14,7 @@ import {
   pinnedToolchainAvailable,
 } from "./harness";
 
-// Checks the parts of VER-GRAPH about projects, names and edges, with a real
+// Tests for projects, names and edges, with a real
 // cargo and Nx's own graph creation, together with the cargo calls that
 // creating each fixture's graph takes. How discovery reads workspaces in other
 // situations, and how it fails, is checked in discovery.spec.ts.
@@ -578,6 +578,12 @@ function metadataFolders(calls: CargoCall[]): string[] {
   return calls.map((call) => call.cwd);
 }
 
+// @mara verifies REQ-INFERRED-PROJECTS
+// @mara verifies REQ-MULTI-WORKSPACE
+// @mara verifies REQ-CROSS-WORKSPACE-DEPS
+// @mara verifies REQ-DEPENDENCY-EDGES
+// @mara verifies ADR-METADATA-NO-DEPS
+// @mara verifies ADR-ALL-DEP-KINDS
 describe("projects and edges of each fixture", () => {
   it.each(fixtures)(
     "%s has a project per crate and per workspace, with an edge per path dependency, and reads each workspace with one cargo call",
@@ -810,6 +816,7 @@ describe("a path dependency through a symbolic link", () => {
   );
 });
 
+// @mara verifies REQ-WORKSPACE-PROJECT
 describe("the workspace project at the root of the Nx workspace", () => {
   const rootPackage = (extra: object = {}) =>
     `${JSON.stringify({ name: "root-pkg", private: true, ...extra })}\n`;
@@ -865,6 +872,7 @@ describe("the workspace project at the root of the Nx workspace", () => {
   );
 });
 
+// @mara verifies REQ-PROJECT-NAMES
 describe("name collisions", () => {
   it(
     "fail graph creation for two crates with one name, naming both manifests and the remedies",
@@ -947,7 +955,7 @@ describe("name collisions", () => {
   it(
     "fail graph creation with Nx's error for a workspace at the root and one in cargo-workspace/",
     async () => {
-      // DES-PROJECT-GRAPH promises the plugin's message here only as best
+      // REQ-PROJECT-NAMES promises the plugin's message here only as best
       // effort, because one project is at the root.
       const loading = loadFixtureGraph("two-workspaces", {
         files: secondWorkspace("cargo-workspace/Cargo.toml"),
@@ -1054,7 +1062,7 @@ describe.each([
 
   /**
    * The folders that Nx's duplicate-name error names. In these cases
-   * DES-PROJECT-GRAPH promises only that graph creation fails with Nx's
+   * REQ-PROJECT-NAMES promises only that graph creation fails with Nx's
    * error, so whether the plugin's message follows is left open.
    */
   function duplicateNameFolders(result: string[] | string): string[] {

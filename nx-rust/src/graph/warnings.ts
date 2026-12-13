@@ -3,10 +3,9 @@ import type { Input } from "./inputs";
 import { realPath } from "./real-path";
 
 /**
- * The name of the named input that holds a digest of a project's warnings
- * (`DES-DIAGNOSTICS`, "Warnings where they are seen"). No target names it:
+ * The name of the named input that holds a digest of a project's warnings. No target names it:
  * Nx hashes a project's named inputs into the key of each of its tasks and
- * of the tasks that depend on it all the same (`EVD-NX-24-WARNING-CHANNELS`).
+ * of the tasks that depend on it all the same.
  */
 export const warningsInputName = "nx-rust-warnings";
 
@@ -14,8 +13,7 @@ export const warningsInputName = "nx-rust-warnings";
  * The named input that holds the digest of a project's warnings, which the
  * executor prints at the start of each of the project's tasks, so that the
  * tasks' keys change with them and a cache hit replays the warnings of the
- * graph that the command uses (`DES-DIAGNOSTICS`, "Warnings where they are
- * seen"). A project without warnings and without such causes gets none, so
+ * graph that the command uses. A project without warnings and without such causes gets none, so
  * that its keys are the keys it has without the plugin's warnings.
  *
  * The digest is the value of the input's only entry, a command that prints
@@ -27,7 +25,7 @@ export const warningsInputName = "nx-rust-warnings";
  *   the `dependsOn` entries that `targetDefaults` adds to the project's
  *   targets (`targetDefaultCauses` in `target-defaults.ts`).
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function warningsInput(
   warnings: readonly string[],
   repositoryRoot: string,

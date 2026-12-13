@@ -83,7 +83,7 @@ let runRepository: ReleaseRepository | undefined;
 
 /**
  * The version actions that `nx release version` runs for each crate's
- * project (`DES-RELEASE`): Nx works out the bumps, walks the dependents,
+ * project: Nx works out the bumps, walks the dependents,
  * writes the changelogs and makes the commit and tag, and these actions
  * read and write the crates' `Cargo.toml`.
  *
@@ -102,13 +102,14 @@ let runRepository: ReleaseRepository | undefined;
  *   strings change (`replaceStrings`).
  * - Every check runs before Nx writes any file: Nx keeps the changes in its
  *   tree until every release group is processed, and writes nothing when an
- *   action throws (`EVD-NX-24-VERSION-ACTIONS`).
+ *   action throws.
  * - Where Nx bumps a fixed group through an edge of the project graph, the
  *   output names the edge; where a crate of the release would get a new
  *   requirement on a bumped crate without a bump of its own, the run stops
  *   (nxr-5a9w1y).
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
+// @mara implements ADR-RELEASE-DEPENDENTS
 export default class CargoVersionActions extends VersionActions {
   validManifestFilenames = ["Cargo.toml"];
   /**
@@ -209,7 +210,7 @@ export default class CargoVersionActions extends VersionActions {
    * build dependency with a version requirement, matched by the real path
    * of their folders, in any of the repository's workspaces. A requirement
    * of `*` in the report is looked up in the manifest, because cargo gives
-   * it also where the entry has no version (`EVD-CARGO-PUBLISH`).
+   * it also where the entry has no version.
    */
   async readDependencies(
     tree: Tree,
@@ -326,7 +327,7 @@ export default class CargoVersionActions extends VersionActions {
       const rootManifest = crate.workspace.rootManifest;
       const sharing = inheritingCrates(tree, repository, crate);
       checkVersionedTogether(run.projects, crate, sharing);
-      // Nx may bump a crate twice in a run (EVD-NX-24-VERSION-ACTIONS); the
+      // Nx may bump a crate twice in a run; the
       // last version stays, as for a version of the crate's own.
       if (workspaceVersion(readDocument(tree, repository, rootManifest)) === newVersion) {
         lines.push(`✍️  New version ${newVersion} is in [workspace.package] in ${rootManifest}`);
@@ -572,9 +573,8 @@ function groupOf(project: string | undefined): string | undefined {
 
 /**
  * Brings the `Cargo.lock` of each Cargo workspace that the run changed up to
- * date (`DES-RELEASE`, "Lockfile"). Nx calls it once, after it has written
- * the files of the run and before it stages and commits them
- * (`EVD-NX-24-VERSION-ACTIONS`); in a dry run it does nothing, because Nx has
+ * date. Nx calls it once, after it has written
+ * the files of the run and before it stages and commits them; in a dry run it does nothing, because Nx has
  * written nothing.
  *
  * For each lockfile that `updateProjectVersion` recorded, in the order of
@@ -591,7 +591,6 @@ function groupOf(project: string | undefined): string | undefined {
  *   cannot be read, naming the workspace, with cargo's message and the
  *   commands that go back or on.
  */
-// @mara implements DES-RELEASE
 export async function afterAllProjectsVersioned(
   cwd: string,
   options: { dryRun?: boolean },

@@ -5,7 +5,7 @@ import type { ReportedWorkspace } from "./discovery";
 /**
  * What the executor of `build` needs to name the dependency files that
  * `cargo build -p <crate>` exports beside the crate's library and binaries,
- * without asking cargo (`DES-BUILD-INPUT-CHECK`, points 1 and 2). Graph
+ * without asking cargo. Graph
  * creation takes it from the `cargo metadata` report and puts it into the
  * metadata of the crate's `build` target, which Nx keeps out of task hashes.
  * Cargo's directories are not part of it: the executor asks cargo for them
@@ -56,7 +56,7 @@ export function libraryRecordName(name: string): string {
  * The name of the record that cargo exports for a library's `cdylib` built
  * for a triple whose dynamic libraries have no `lib` prefix, such as
  * `wasm32-unknown-unknown`, where the library is `<name>.wasm`:
- * `<name>.d`, with `-` as `_` (`EVD-WASM-POSTPROCESS`).
+ * `<name>.d`, with `-` as `_`.
  */
 export function unprefixedLibraryRecordName(name: string): string {
   return `${name.replace(/-/g, "_")}.d`;
@@ -69,14 +69,13 @@ export function binaryRecordName(name: string): string {
 
 /**
  * The record names that targets of more than one crate with the same
- * artifact directory give, for each workspace by its root folder
- * (`DES-BUILD-INPUT-CHECK`, point 2, "A shared name"). Workspaces count as
+ * artifact directory give, for each workspace by its root folder. Workspaces count as
  * having the same artifact directory where `sharers` links them, also
  * through a third, as for the files of `build` (`directoryGroups` in
  * `artifact-names.ts`). Every member of every workspace counts, those
  * without a project too.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
+// @mara implements REQ-BUILD-INPUT-CHECK
 export function sharedRecordNames(
   workspaces: readonly ReportedWorkspace[],
   sharers: ReadonlyMap<ReportedWorkspace, readonly ReportedWorkspace[]>,
@@ -108,7 +107,6 @@ export function sharedRecordNames(
  * @param shared The record names that targets of several crates with the
  *   crate's artifact directory give ({@link sharedRecordNames}).
  */
-// @mara implements DES-BUILD-INPUT-CHECK
 export function buildRecordSource(pkg: CargoPackage, shared: readonly string[]): BuildRecordSource {
   const library = pkg.targets.find(isLibrary);
   const own = new Set(recordNames(pkg));

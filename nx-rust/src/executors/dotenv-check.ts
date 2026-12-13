@@ -112,10 +112,8 @@ export function dotenvDefinitions(task: DotenvTask, graph: ProjectGraph, root: s
 
 /**
  * Why a task's dotenv files cannot be shown to give cargo the same values in
- * every way of running the task, or `undefined` where they can (`DES-BATCH`,
- * "Dotenv files"). The same check runs for a task run on its own and for a
- * task of a batch, before any cargo command, and reads the files that Nx loads
- * for the task and nothing else; without any, it reads nothing.
+ * every way of running the task, or `undefined` where they can. Before Cargo runs, check
+ * the files Nx loads for the task, both alone and in a batch.
  *
  * A vault that dotenv would read because `DOTENV_KEY` is set fails the task
  * first, whether or not a plain file exists beside it and whether or not Nx
@@ -150,7 +148,7 @@ export function dotenvDefinitions(task: DotenvTask, graph: ProjectGraph, root: s
  * @throws {TaskEnvironmentError} When the installed Nx lacks what the check
  *   reads.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function dotenvProblem(
   task: DotenvTask,
   graph: ProjectGraph,
@@ -271,8 +269,7 @@ function candidateValues(
  * raw definitions in `raw` and the ambient values in `env` of every reached
  * variable (and both branches of `:-`, `-`, `:+` and `+`), with a visited set
  * keyed by `(name, followedByIdent, followedByRefStart)` so cycles terminate
- * without rejecting self-references such as `RUSTFLAGS=${RUSTFLAGS} ...`
- * (`DES-BATCH`, "Dotenv files").
+ * without rejecting self-references such as `RUSTFLAGS=${RUSTFLAGS} ...`.
  */
 function findUnsafeReference(
   initial: string,

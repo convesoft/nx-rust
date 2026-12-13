@@ -35,9 +35,9 @@ export function warnedPackages(output: string): Set<string> {
 /**
  * Fails every task that passed a step of `build`, `check`, `lint`,
  * `napi-build` or `wasm-build` with JSON messages where the messages report
- * a warning and Cargo denies warnings for the command (`DES-BATCH`, "Denied
- * warnings"). Under `--message-format=json` cargo neither fails on them nor
- * says which crates a warning would fail (`EVD-CARGO-TARGET-COMMANDS`); had
+ * a warning and Cargo denies warnings for the command. Under `--message-format=json`
+ * cargo neither fails on them nor
+ * says which crates a warning would fail; had
  * it applied the setting, the step's command would have failed as a whole.
  *
  * @param tasks The step's tasks, as `<project>:<target>`, in the order of
@@ -47,7 +47,7 @@ export function warnedPackages(output: string): Set<string> {
  * @returns The outcomes, with each task that passed failed where warnings
  *   are denied.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function withDeniedWarnings(
   outcomes: readonly CrateOutcome[],
   output: string,
@@ -90,10 +90,9 @@ export interface StepWarnings {
 /**
  * Reads a `cargo test` that selects its crates with `-p` ({@link readTestStep}),
  * naming, where cargo failed and says that it denies warnings, the packages
- * with warnings and what denies them (`DES-TEST-RUN`, "Denied warnings in a
- * test step").
+ * with warnings and what denies them.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements REQ-TEST-RUNNER
 export function readTestStepWithWarnings(
   output: string,
   end: CommandEnd,
@@ -119,7 +118,7 @@ export function readTestStepWithWarnings(
 
 /**
  * Where a test step stopped because Cargo denies warnings, as cargo's own
- * output says (`DES-TEST-RUN`, "Denied warnings in a test step").
+ * output says.
  */
 export interface StoppedByWarnings {
   /** The packages whose warnings cargo reports as denied, each once, in order. */
@@ -139,8 +138,7 @@ export interface StoppedByWarnings {
 const progressBar = /^\s*Building \[[ =>]*\] \d+\/\d+(?:: .*)?$/;
 
 /**
- * A line of cargo's output as the reading of denied warnings matches it
- * (`DES-TEST-RUN`, "Denied warnings in a test step"): {@link plainLine},
+ * A line of cargo's output as the reading of denied warnings matches it: {@link plainLine},
  * and without cargo's progress bars before its last carriage return, where
  * everything before that carriage return is such a bar; any other line is
  * read as {@link plainLine} reads it. Only the denial line, cargo's
@@ -177,7 +175,6 @@ const notCompiledLine = /^error: (?:could not compile `|failed to run custom bui
  *
  * @returns `undefined` where cargo does not say that warnings are denied.
  */
-// @mara implements DES-TEST-RUN
 export function stoppedByWarnings(
   lines: readonly string[],
   setting: () => string | undefined,

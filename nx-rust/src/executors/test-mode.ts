@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { commandIdVariable, workspaceSegment } from "../graph/lockfile-task";
 
-/** The environment variable that chooses the test mode of a run (`DES-TEST-MODE`). */
+/** The environment variable that chooses the test mode of a run. */
 export const testModeVariable = "NX_RUST_TEST_MODE";
 
 /**
  * cargo-affected's database in a workspace root, whatever the target
- * directory is (`EVD-CARGO-AFFECTED-REPORT`).
+ * directory is.
  */
 export const baselineDatabase = join("target", "affected", "coverage.db");
 
@@ -20,7 +20,6 @@ export const baselineDatabase = join("target", "affected", "coverage.db");
  * where loading Nx would cost more than the rest of the command; a test
  * compares the copy with the installed Nx's function.
  */
-// @mara implements DES-TEST-MODE
 export function nxDetectsCI(env: NodeJS.ProcessEnv): boolean {
   if (env.CI === "false") {
     return false;
@@ -47,7 +46,7 @@ export function nxDetectsCI(env: NodeJS.ProcessEnv): boolean {
   );
 }
 
-/** The mode that a run asks for, before the baseline counts (steps 1 and 2 of `DES-TEST-MODE`). */
+/** The mode that a run asks for, before the baseline counts. */
 export type AskedTestMode =
   | { kind: "full"; reason: string }
   | { kind: "affected"; reason: string }
@@ -59,7 +58,6 @@ export type AskedTestMode =
  * elsewhere. Any other value, the empty one included, is invalid and fails
  * the task.
  */
-// @mara implements DES-TEST-MODE
 export function askedTestMode(env: NodeJS.ProcessEnv): AskedTestMode {
   const value = env[testModeVariable];
   if (value === undefined) {
@@ -87,15 +85,15 @@ export interface BaselineReadSteps {
 
 /**
  * The commits that cargo-affected's database in `workspaceRoot` holds
- * coverage for, of every fingerprint, sorted and without repeats
- * (`DES-TEST-MODE`, step 3). It reads `target/affected/coverage.db` with
+ * coverage for, of every fingerprint, sorted and without repeats. It reads
+ * `target/affected/coverage.db` with
  * Node's SQLite and starts no cargo-affected, whose `status` builds the
- * tests (`EVD-CARGO-AFFECTED-COST`).
+ * tests.
  *
  * It never opens the database in a way that can write: only as immutable
  * and read-only, which creates no file, since an ordinary read-only
  * connection to a database in WAL mode creates `-wal` and `-shm` files and
- * leaves them behind (`EVD-TEST-MODE-READING`). An immutable read ignores
+ * leaves them behind. An immutable read ignores
  * a `-wal` file and takes no lock, so it counts only where the database is
  * whole and settled: a `-wal` file beside it before the read or after it,
  * as while a collection runs or after one was interrupted, or a database
@@ -109,7 +107,6 @@ export interface BaselineReadSteps {
  *   the current folder.
  * @param steps For tests: a step between the first look and the open.
  */
-// @mara implements DES-TEST-MODE
 export function baselineCommits(
   workspaceRoot: string,
   steps: BaselineReadSteps = {},
@@ -179,7 +176,7 @@ function fileState(path: string): string | undefined {
   }
 }
 
-/** The test mode of a run (`TERM-TEST-MODE`), with why it is that mode. */
+/** The test mode of a run, with why it is that mode. */
 export type TestMode =
   | { kind: "full"; reason: string }
   | { kind: "affected"; commits: string[]; reason: string }
@@ -187,12 +184,13 @@ export type TestMode =
 
 /**
  * The test mode of a run in the workspace at `workspaceRoot`, by the rule
- * that the mode command and the test executor share (`DES-TEST-MODE`): the
+ * that the mode command and the test executor share: the
  * mode that `env` asks for, where `affected` stays `affected` only with a
  * baseline whose commits can be read, and becomes `full` otherwise, with
  * the reason.
  */
-// @mara implements DES-TEST-MODE
+// @mara implements REQ-TEST-MODE-KEY
+// @mara implements REQ-AFFECTED-TESTS
 export function testMode(env: NodeJS.ProcessEnv, workspaceRoot: string): TestMode {
   return testModeAt(env, workspaceRoot);
 }
@@ -219,7 +217,6 @@ function testModeAt(
  * names the value, so that a failure that Nx stores with
  * `NX_CACHE_FAILURES=true` is never restored for a valid mode.
  */
-// @mara implements DES-TEST-MODE
 export function testModeText(mode: TestMode): string {
   switch (mode.kind) {
     case "full":
@@ -241,14 +238,13 @@ export function invalidTestModeMessage(task: string, value: string): string {
 
 /**
  * The line at the top of a `test` task's output in a workspace that uses
- * selection, which says which suite the task runs and why (`DES-TEST-MODE`,
- * `REQ-AFFECTED-TESTS`).
+ * selection, which says which suite the task runs and why (`REQ-AFFECTED-TESTS`).
  *
  * @param optedOut Whether the task's `affectedTests` option is `false`, as a
  *   crate's table or `--affectedTests=false` sets it.
  * @param testTarget The test target that the task's `test` option names,
  *   which it runs in either mode as in mode `full`, also where its
- *   `affectedTests` is `false` (`DES-TEST-RUN`, "One test target").
+ *   `affectedTests` is `false`.
  */
 export function testModeNote(
   task: string,
@@ -274,8 +270,7 @@ export function testModeNote(
 
 /**
  * The folder under the repository root in which the mode command and the
- * test executor keep their record of one `nx` command (`DES-TEST-MODE`,
- * "Between hashing and the run"), one folder per command and workspace.
+ * test executor keep their record of one `nx` command, one folder per command and workspace.
  * Nx leaves `.nx/workspace-data` out of its file map, and the plugin's
  * `postTasksExecution` hook removes a command's folders when it ends.
  */
@@ -334,8 +329,7 @@ export function neverRestored(): string {
 
 /**
  * What the mode command prints for a task with the environment `env` in
- * the workspace at `workspaceRoot` (`DES-TEST-MODE`, "Between hashing and the
- * run"): the text of its test mode ({@link testModeText}), with two
+ * the workspace at `workspaceRoot`: the text of its test mode ({@link testModeText}), with two
  * exceptions that keep a subset's result from being stored under a key that
  * it does not satisfy. Where a task of the same `nx` command has run, or is
  * about to run, a subset in another mode than this text, it prints a value
@@ -350,7 +344,6 @@ export function neverRestored(): string {
  *
  * @param workspaceRoot The workspace's root folder, relative to `repositoryRoot`.
  */
-// @mara implements DES-TEST-MODE
 export function printedTestMode(
   env: NodeJS.ProcessEnv,
   repositoryRoot: string,
@@ -378,7 +371,7 @@ export function printedTestMode(
 /**
  * Why a task in affected mode must not run a subset, because the test mode
  * that Nx hashed for it may differ from the one its executor reads
- * (`DES-TEST-MODE`, "Between hashing and the run"; `RISK-SUBSET-AS-FULL`), or
+ * (`REQ-TEST-MODE-KEY`), or
  * `undefined` where it may. Nx hands an executor neither the task's hash
  * details nor the output of its runtime inputs, so the executor reads what
  * the mode command recorded for the command: every value that it printed in
@@ -391,7 +384,6 @@ export function printedTestMode(
  * @param workspaceRoot The workspace's root folder, relative to `repositoryRoot`.
  * @param text The test mode as the executor reads it, `affected:<commits>`.
  */
-// @mara implements DES-TEST-MODE
 export function hashedModeProblem(
   env: NodeJS.ProcessEnv,
   repositoryRoot: string,
@@ -410,7 +402,7 @@ export function hashedModeProblem(
   }
   // Every evaluation counts, whatever mode its task asked for: Nx runs the
   // command with an environment that names no task, so the record cannot
-  // tell this task's evaluation from another's (`EVD-TEST-MODE-GUARD`).
+  // tell this task's evaluation from another's.
   const hashed = [...new Set(lines.map((line) => line.split("\t")[1] ?? ""))];
   if (hashed.length === 0) {
     return `the mode command recorded no test mode for this nx command, so the plugin cannot see which one Nx put into the task's cache key`;
@@ -436,7 +428,6 @@ function describeHashed(values: readonly string[]): string {
  *
  * @returns Whether the record holds it; where not, the task must run its full suite.
  */
-// @mara implements DES-TEST-MODE
 export function recordSubset(
   env: NodeJS.ProcessEnv,
   repositoryRoot: string,

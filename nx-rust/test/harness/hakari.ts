@@ -179,7 +179,7 @@ export function thirdPartyRepository(name = "x"): ThirdPartyRepository {
 
 /**
  * The files of a Cargo workspace in `root` that uses `hakari` and passes
- * every check of `DES-UNIFICATION`: the binary `a` asks `x` for `f1`, `b`
+ * every check of feature unification: the binary `a` asks `x` for `f1`, `b`
  * asks it for `f2` and and
  * each depends on the hack crate `workspace-hack`, whose hakari section asks
  * `x` for both, with `platforms` naming `host`. `a`'s binary prints the

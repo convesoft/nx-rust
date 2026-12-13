@@ -30,34 +30,31 @@ export interface ProjectCargoMetadata {
   nameOverride?: true;
   /**
    * The warnings that graph creation found for the project, which the
-   * executor prints again at the start of each of its tasks
-   * (`DES-DIAGNOSTICS`, "Warnings where they are seen"); absent without any.
+   * executor prints again at the start of each of its tasks; absent without any.
    */
   warnings?: string[];
   /**
    * The warnings about Cargo configuration files of the project's workspace
    * that Nx does not hash, which the executor prints at the start of each of
-   * the project's tasks and which, unlike {@link warnings}, no key holds
-   * (`DES-DIAGNOSTICS`); absent without any.
+   * the project's tasks and which, unlike {@link warnings}, no key holds; absent without any.
    */
   configurationWarnings?: string[];
   /**
    * The warning about a rustfmt configuration file outside the repository
    * that rustfmt takes for the crate, which the executor prints at the
-   * start of its `fmt-check` and `fmt` tasks and which no key holds
-   * (`DES-DIAGNOSTICS`); absent without one.
+   * start of its `fmt-check` and `fmt` tasks and which no key holds; absent without one.
    */
   formattingWarnings?: string[];
   /**
    * The warnings that `createDependencies` found for targets of the project,
    * which `createMetadata` adds, so that the executor prints each at the
-   * start of a task of its target (`DES-TARGET-DEFAULT-GUARD`); absent
+   * start of a task of its target; absent
    * without any.
    */
   targetWarnings?: TargetWarning[];
   /**
-   * The feature-unification strategy that the project's workspace uses
-   * (`DES-UNIFICATION`), which decides how the executor selects the crates
+   * The feature-unification strategy that the project's workspace uses, which decides how
+   * the executor selects the crates
    * of a group; absent for `workspace-build` without a check, which the
    * executor takes for an absent value, as for a graph from before the
    * strategies.
@@ -66,14 +63,13 @@ export interface ProjectCargoMetadata {
   /**
    * Under `hakari`, the triples of `platforms` in cargo-hakari's
    * configuration: a task that builds for a triple, or on a host, that it
-   * does not list forms a group of one crate (`DES-UNIFICATION`, "Triples
-   * that `platforms` does not list").
+   * does not list forms a group of one crate.
    */
   hakariPlatforms?: string[];
   /**
    * Under `hakari`, the package name of the hack crate, which `napi-build`
    * never counts among the crates that write type information, since it
-   * only unifies features (`DES-NAPI`).
+   * only unifies features.
    */
   hakariPackage?: string;
 }
@@ -130,7 +126,7 @@ export function cargoMetadata(project: CargoProject): ProjectCargoMetadata {
  *
  * @throws {Error} Naming each name with every manifest and its remedy.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-PROJECT-NAMES
 export function failOnNameCollisions(
   graph: CargoGraph,
   context: Pick<CreateDependenciesContext, "projects" | "fileMap">,
@@ -253,8 +249,8 @@ function describeProject(project: ProjectCargoMetadata): string {
     : `the crate ${project.packageName} in ${project.manifest}`;
 }
 
-// The settings that rename the project, offered only where they apply to it
-// (DES-PLUGIN-OPTIONS): `namePrefix` does not change a crate with a `name`
+// The settings that rename the project, offered only where they apply to it: `namePrefix`
+// does not change a crate with a `name`
 // of its own, nor a workspace project.
 function remedy(project: ProjectCargoMetadata): string {
   if (project.packageName === undefined) {

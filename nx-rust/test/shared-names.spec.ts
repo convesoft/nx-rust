@@ -18,9 +18,8 @@ import {
   workspaceTestSteps,
 } from "./harness";
 
-// Checks the part of VER-CARGO-UNCHANGED about a member whose package name
-// another package of the resolve shares (DES-INVOCATION,
-// EVD-CARGO-PACKAGE-SPECS): in shared-names, `good` depends on
+// Tests for a member whose package name
+// another package of the resolve shares: in shared-names, `good` depends on
 // third_party/good, a path package named `good` with another version, and
 // `kit`, in the folder crates/toolkit, gets a dependency on a registry
 // package `kit` of its own version where a test needs one. Plain cargo

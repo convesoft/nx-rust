@@ -36,8 +36,7 @@ export class WasmTaskError extends Error {
 }
 
 /**
- * The checks of a `wasm-build` task before cargo runs (`DES-WASM`, "What
- * the step needs"; `DES-DIAGNOSTICS`), in this order:
+ * The checks of a `wasm-build` task before cargo runs, in this order:
  *
  * - the crate's library has the file name of another crate's file, which
  *   graph creation records ({@link TargetCargoMetadata.sharedLibrary}), so
@@ -58,8 +57,8 @@ export class WasmTaskError extends Error {
  * @param version The crate's version where graph creation recorded it.
  * @throws {WasmTaskError} With the message of the first check that fails.
  */
-// @mara implements DES-WASM
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-ARTIFACT-TARGETS
+// @mara implements REQ-DIAGNOSTICS
 export function prepareWasmTask(
   task: string,
   crate: string,
@@ -168,7 +167,7 @@ function lockedVersions(
 }
 
 /**
- * Runs a group of `wasm-build` tasks (`DES-WASM`): the group's compile for
+ * Runs a group of `wasm-build` tasks: the group's compile for
  * the wasm triple, as a group of `build` runs it, with the checks after
  * cargo of `build` ({@link runGroup}); then, for each task whose crate
  * passed, the `wasm-bindgen` CLI on the `.wasm` file that cargo reported for
@@ -178,8 +177,6 @@ function lockedVersions(
  *
  * @returns One result per member, in order.
  */
-// @mara implements DES-WASM
-// @mara implements DES-ARTIFACT-STEPS
 export async function runWasmGroup(
   members: readonly GroupMember[],
   verbose = false,
@@ -205,13 +202,12 @@ export async function runWasmGroup(
 }
 
 /**
- * Writes a task's package (`DES-WASM`, "Post-processing"): removes the
+ * Writes a task's package: removes the
  * package folder of an earlier run, then runs the `wasm-bindgen` CLI with
  * the task's wasm target on the file that cargo reported in this compile,
  * with the environment that cargo had, so that it writes the package
  * folder anew.
  */
-// @mara implements DES-WASM
 function postProcess(
   member: GroupMember,
   reported: readonly string[],
@@ -251,7 +247,7 @@ function postProcess(
   } catch {
     files = [];
   }
-  // The CLI names the module after the file it reads (`EVD-WASM-POSTPROCESS`).
+  // The CLI names the module after the file it reads.
   const module = `${basename(reported[0], ".wasm")}_bg.wasm`;
   if (!files.includes(module)) {
     rmSync(folder, { recursive: true, force: true });

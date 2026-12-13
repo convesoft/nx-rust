@@ -43,8 +43,8 @@ import {
 const failedOutput =
   /^\n@convesoft\/nx-rust: this runtime input failed\n(( [0-9a-f]{2}){16}|[0-9a-f]{32})\n$/;
 
-// The parts of VER-TESTING and VER-CACHE-KEYS that the test mode decides
-// (DES-TEST-MODE, REQ-TEST-MODE-KEY): the rule that the mode command and the
+// The test mode and its cache key
+// (REQ-TEST-MODE-KEY): the rule that the mode command and the
 // executor share, the reading of cargo-affected's database, the command as
 // Nx runs it, and the executor's check of NX_RUST_TEST_MODE. cache-keys.spec.ts
 // holds the matrix rows for the mode and the baseline. Nothing here needs
@@ -95,6 +95,7 @@ function restoredWithWal(workspaceRoot: string, scratch: string, commit: string,
   }
 }
 
+// @mara verifies REQ-AFFECTED-TESTS
 describe("the test mode rule", () => {
   it("detects CI as the installed Nx does", () => {
     const nx = require(

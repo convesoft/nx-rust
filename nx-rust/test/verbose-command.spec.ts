@@ -10,9 +10,8 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// Checks the part of VER-CARGO-UNCHANGED about the command that a task
-// prints when Nx runs verbosely (REQ-VERBOSE-COMMAND, DES-INVOCATION,
-// "Printing the command"). The fixture is shared-names, where `good` depends
+// Tests for the command that a task
+// prints when Nx runs verbosely (REQ-VERBOSE-COMMAND). The fixture is shared-names, where `good` depends
 // on another package named `good`, so that the rerun hints that cargo prints,
 // such as `-p good --lib`, cannot be pasted: the printed lines can.
 
@@ -41,7 +40,7 @@ function printedLines(output: string, task: string): { cd: string; command: stri
 /**
  * The shell lines of each cargo command that `task`, or the group of tasks
  * that `task` names joined with ", ", printed in `output`, in order: one per
- * step of its target (DES-BATCH). The command line may start with the
+ * step of its target. The command line may start with the
  * variables that the plugin sets for it.
  */
 function printedSteps(output: string, task: string): { cd: string; command: string }[] {
@@ -71,6 +70,8 @@ function runByHand(workspace: FixtureWorkspace, lines: { cd: string; command: st
   return { status: run.status, calls: workspace.cargo.calls(), output: run.stdout + run.stderr };
 }
 
+// @mara verifies ADR-VERBOSE-COMMAND
+// @mara verifies REQ-VERBOSE-COMMAND
 describe("the cargo command of a task", () => {
   it(
     "is printed by no task without Nx's verbose mode",
@@ -102,7 +103,7 @@ describe("the cargo command of a task", () => {
         async (workspace) => {
           // A failing test: cargo's hint names the crate by a name that is
           // ambiguous here.
-          // On its own, the task's output holds the lines (ADR-VERBOSE-COMMAND).
+          // On its own, the task's output holds the lines.
           const test = await runNx(workspace, ["run", "good:test", "--verbose", "--batch=false"]);
           expect({ status: test.status, output: test.output }).toEqual({
             status: 1,
@@ -206,7 +207,7 @@ describe("the cargo command of a task", () => {
         const calls = taskCalls(workspace);
 
         // Nx stores a task's terminal output and replays it on a hit, the
-        // lines of the verbose run included (ADR-VERBOSE-COMMAND).
+        // lines of the verbose run included.
         const second = await runNx(workspace, ["run", "good:test", "--batch=false"]);
         expect({ status: second.status, output: second.output }).toEqual({
           status: 0,
@@ -284,10 +285,9 @@ describe("the cargo command of a task", () => {
   );
 });
 
-// The batch executor of DES-BATCH: the plugin's tasks run in batches, whose
+// The plugin's tasks run in batches, whose
 // process prints each cargo command's lines itself, once per command, with
-// the tasks of its group, so that they belong to no task (DES-INVOCATION,
-// "Printing the command").
+// the tasks of its group, so that they belong to no task.
 describe("the cargo command of a batch", () => {
   // kit is the crate in crates/toolkit.
   const command = ["run-many", "-t", "check", "build", "-p", "good", "kit"];
@@ -327,7 +327,7 @@ describe("the cargo command of a batch", () => {
 
         // The lines belong to no task: a run that restores every task from
         // the cache replays none of them, unlike the lines of a task run on
-        // its own (ADR-VERBOSE-COMMAND).
+        // its own.
         const restored = await runNx(workspace, [...command]);
         expect({ status: restored.status, output: restored.output }).toEqual({
           status: 0,

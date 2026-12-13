@@ -51,7 +51,7 @@ export interface DependencyGraph {
 
 /**
  * The parts of the installed Nx that the check runs, so that it rebuilds a
- * target as Nx does (`DES-TARGET-DEFAULT-GUARD`). None is public API.
+ * target as Nx does. None is public API.
  */
 export interface TargetDefaultsInternals {
   /**
@@ -402,7 +402,7 @@ export function pluginEntryName(plugin: unknown): string | undefined {
  * @param plugin The name under which Nx knows this plugin entry.
  * @param internals Nx's internal parts ({@link loadTargetDefaultsInternals}).
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-TARGET-DEFAULT-GUARD
 export async function optionOrigins(
   places: readonly OptionPlace[],
   context: TargetDefaultsContext,

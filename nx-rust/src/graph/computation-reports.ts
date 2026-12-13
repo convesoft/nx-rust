@@ -23,7 +23,7 @@ import { realPath } from "./real-path";
  * gets there first. Requests that cannot report one workspace run at the
  * same time.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements ADR-NO-METADATA-CACHE
 export class ComputationReports {
   private readonly settled: { report: CargoMetadata; cwd: string }[] = [];
   private readonly inFlight = new Map<Promise<CargoMetadata>, PossibleRoots>();
@@ -165,7 +165,7 @@ function covers(report: CargoMetadata, manifest: string): boolean {
  *
  * @param given The absolute path of a `Cargo.toml`.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements REQ-INFERRED-PROJECTS
 export function possibleRoots(given: string): PossibleRoots {
   // Cargo normalises the path it is given as text, before following links.
   const manifest = resolve(given);

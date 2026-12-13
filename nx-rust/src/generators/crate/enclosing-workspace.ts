@@ -18,7 +18,7 @@ export interface EnclosingWorkspace {
  *
  * @param folder The absolute path of the crate's folder.
  */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-CRATE-GENERATORS
 export function enclosingWorkspace(folder: string): EnclosingWorkspace | undefined {
   for (let above = dirname(folder); ; above = dirname(above)) {
     const manifest = join(above, "Cargo.toml");

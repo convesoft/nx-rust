@@ -3,7 +3,7 @@ import { shellQuote } from "./artifact-kinds";
 /**
  * The line that the command of a runtime input running one of the plugin's
  * Node scripts prints, before its random value, where the script cannot run
- * or fails (`DES-INPUTS`, "Failing runtime inputs"). The executor looks for
+ * or fails. The executor looks for
  * it when it runs such a command again (`failedInputWarnings`).
  */
 export const failedInputLine = "@convesoft/nx-rust: this runtime input failed";
@@ -20,7 +20,7 @@ export const inputErrorsVariable = "NX_RUST_INPUT_ERRORS";
 /**
  * Shell text that prints a value that no other evaluation prints, for a
  * runtime input whose query failed, so that Nx never restores a result
- * stored under that key (`DES-INPUTS`, "Failing runtime inputs"). It asks
+ * stored under that key. It asks
  * `od` for 16 bytes of `/dev/urandom`, and where `od` is missing or fails,
  * as on a `PATH` that leaves it out with the tool whose failure the value
  * covers, it reads them from `/dev/urandom` with the shell's own `read` and
@@ -43,8 +43,8 @@ export const unrepeatableValue = [
 
 /**
  * The command of a runtime input that runs one of the plugin's Node scripts
- * in the repository root with `argument`, a folder relative to it
- * (`DES-INPUTS`): the Node that creates the graph, the script and the folder,
+ * in the repository root with `argument`, a folder relative to it: the Node that creates
+ * the graph, the script and the folder,
  * by paths that reach no key, since Nx keys a task on what a runtime input
  * prints and not on its command. Where the script cannot run, as for a
  * plugin that Nx loads from its TypeScript source or a Node that is gone, or
@@ -52,10 +52,10 @@ export const unrepeatableValue = [
  * also after output without a final line break, and then
  * {@link unrepeatableValue}, so that no result stored under the key is ever
  * restored. It always ends with status 0, as Nx keys a task on what a
- * runtime input prints whatever its status (`EVD-RUSTUP-MISSING-TOOLCHAIN`).
+ * runtime input prints whatever its status.
  * The script's standard error goes where {@link inputErrorsVariable} says.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export function scriptInputCommand(script: string, argument: string): string {
   return [
     `{ ${shellQuote(process.execPath)} ${shellQuote(script)} ${shellQuote(argument)} 2>&"\${${inputErrorsVariable}:-3}" || { echo; echo ${shellQuote(failedInputLine)}; ${unrepeatableValue}; }; } 3>/dev/null`,

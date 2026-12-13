@@ -82,8 +82,8 @@ export function parseLockfile(text: string): Lockfile {
 }
 
 /**
- * The digest of a member's external dependencies (`DES-LOCKFILE-HASHING`,
- * "Digest"): a SHA-256, in hexadecimal, over the entries that the member's
+ * The digest of a member's external dependencies: a SHA-256, in hexadecimal, over the
+ * entries that the member's
  * entry reaches in the lockfile's graph.
  *
  * The walk starts at the entry without a source that has the member's name
@@ -98,7 +98,7 @@ export function parseLockfile(text: string): Lockfile {
  * @throws {LockfileError} When the lockfile has no entry for the member, or
  *   a dependency string or `replace` value names no entry or several.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function memberDigest(lockfile: Lockfile, member: PackageVersion): string {
   const reached = reachedEntries(lockfile, member);
   const lines = [...reached].map((entry) =>

@@ -26,18 +26,19 @@ import {
   hakariSetup,
 } from "./harness";
 
-// Checks the parts of VER-CONFIGURATION about the metadata tables and the
+// Tests for the metadata tables and the
 // plugin options, other than targetNames (targets.spec.ts), with a real
 // cargo and Nx's own graph creation. Settings that take effect only in the
 // cargo commands or the cache keys are checked where the plugin places them
 // for the issues that build those effects.
 
 const cargoExecutor = "@convesoft/nx-rust:cargo";
-/** The option that carries the plugin's version where no npm node does (`DES-PLUGIN-OPTIONS`). */
+/** The option that carries the plugin's version where no npm node does. */
 const pluginVersion = {
   pluginVersion: (require("../package.json") as { version: string }).version,
 };
 
+// @mara verifies REQ-METADATA-OVERRIDES
 describe("per crate and per workspace", () => {
   // The virtual workspace in rust/ with the members api, codegen, model and
   // testkit; web is a JS project that crates can depend on.
@@ -375,7 +376,7 @@ describe("names and prefixes", () => {
 });
 
 // The settings of REQ-METADATA-OVERRIDES in a folder that also is a JS
-// project, as EVD-NX-PROJECT-MERGE observed Nx merge them: in mixed-folders,
+// project, as Nx merges them. In mixed-folders,
 // the crate napi-addon has a project.json and a package.json beside its
 // manifest, and the workspace in libs/rust, whose root manifest defines no
 // crate, a project.json.
@@ -892,9 +893,10 @@ describe("graph-creation errors", () => {
   );
 });
 
-// Checks the part of VER-UNKNOWN-OPTIONS about Cargo metadata
+// Tests for Cargo metadata
 // (REQ-UNKNOWN-METADATA-OPTIONS): each key under a target table's `options`
 // or configurations that the target does not take fails graph creation.
+// @mara verifies REQ-UNKNOWN-METADATA-OPTIONS
 describe("options in the target tables", () => {
   const testOptions =
     'The options that "test" takes are "features", "allFeatures", "noDefaultFeatures", "profile", "test" and "affectedTests".';
@@ -1524,7 +1526,7 @@ describe("several entries of the plugin", () => {
   );
 
   // Nx globs an include without "**", "!", "(" or ")" natively before it
-  // matches the patterns in JavaScript (EVD-NX-24-ENTRY-CONTEXT), and the
+  // matches the patterns in JavaScript, and the
   // native glob does not know a POSIX class such as [[:upper:]].
   describe.each<[string, Record<string, string>]>([
     ["with plugin isolation", { NX_ISOLATE_PLUGINS: "true" }],

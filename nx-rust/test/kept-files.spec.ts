@@ -29,7 +29,7 @@ import {
 } from "../src/executors/kept-files";
 import { createStage, stageFolderName } from "../src/executors/stage";
 
-// VER-BATCHING, "Files that a test batch puts back" of DES-BATCH: which
+// Restoring executables after a test batch: which
 // files a test or bench group keeps, in a stage of the artifact directory,
 // and how it puts them back. The runs through the real Nx batch runner are in
 // batch-runs.spec.ts and test-after-build.spec.ts.

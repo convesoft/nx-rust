@@ -52,7 +52,7 @@ function isLockfileCall(call: CargoCall): boolean {
 /**
  * The package ID specification with which the plugin's cargo commands, all
  * but `cargo fmt`, select the member `pkg` of the Cargo workspace in the
- * folder `folder` of the repository at `root` (`DES-INVOCATION`), as the
+ * folder `folder` of the repository at `root`, as the
  * cargo wrapper's `calls(root)` shows it: in the form that `cargo pkgid`
  * prints, `path+file://<the member's folder>#<version>`, with `<pkg>@` before
  * the version where the folder's name is not the package name, and with
@@ -161,8 +161,7 @@ export function taskOutput(output: string, task: string): string {
 export const runnerConfig = "target.HOST.runner=[RUNNER]";
 
 /**
- * `text` with the `--config` value that passes cargo the selecting runner
- * (`DES-TEST-RUN`) written as {@link runnerConfig}: the host's triple and the
+ * `text` with the `--config` value that passes cargo the selecting runner written as {@link runnerConfig}: the host's triple and the
  * absolute paths of Node and the runner differ between machines.
  */
 export function withoutRunner(text: string): string {
@@ -173,7 +172,7 @@ export function withoutRunner(text: string): string {
  * The commands of a `test` group under `workspace-build`, as {@link withoutRunner}
  * writes them: the build, the test binaries through the selecting runner and,
  * where a crate of the group has a library, the doctests, each with `tail`,
- * the feature, profile and `--locked` flags (`DES-TEST-RUN`).
+ * the feature, profile and `--locked` flags.
  */
 export function workspaceTestSteps(tail: readonly string[] = [], doctests = true): string[] {
   return [
@@ -194,10 +193,9 @@ export function workspaceTestSteps(tail: readonly string[] = [], doctests = true
 
 /**
  * The arguments of a `build`, `check` or `clippy` group under
- * `workspace-build`, which selects the whole workspace (`DES-UNIFICATION`),
+ * `workspace-build`, which selects the whole workspace,
  * with `tail`, the feature, profile, triple and `--locked` flags. A `build`
- * of the whole workspace builds in a stage of its own ({@link stagedArgs};
- * `DES-BATCH`, "Staged builds"), in the artifact directory `artifact` and
+ * of the whole workspace builds in a stage of its own ({@link stagedArgs}), in the artifact directory `artifact` and
  * with the build directory `build`, each with `{workspaceRoot}` for the root.
  */
 export function workspaceArgs(
@@ -222,7 +220,7 @@ export function workspaceArgs(
  * `args` of a staged command, as the cargo wrapper's `calls` gives them with
  * the workspace root: with `--target-dir` naming the stage in the artifact
  * directory and `build.build-dir` the build directory, which is the
- * artifact directory where nothing sets it (`DES-BATCH`, "Staged builds").
+ * artifact directory where nothing sets it.
  *
  * @param artifact The artifact directory, with `{workspaceRoot}` for the root.
  */

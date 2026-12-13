@@ -24,9 +24,9 @@ import { HARNESS_TIMEOUT, loadsCompiledPlugin, pluginPackage, testEnvironment } 
 const failedOutput =
   /^\n@convesoft\/nx-rust: this runtime input failed\n(( [0-9a-f]{2}){16}|[0-9a-f]{32})\n$/;
 
-// Checks the rule of DES-OUTPUTS ("Paths") by which the plugin names the
+// Checks how the plugin names the
 // triples that cargo builds for without --target, from build.target in
-// Cargo's configuration files and CARGO_BUILD_TARGET (EVD-CARGO-TRIPLE-FOLDERS),
+// Cargo's configuration files and CARGO_BUILD_TARGET,
 // and, with the real cargo, that the folders it names are those that cargo
 // writes to.
 
@@ -211,7 +211,7 @@ describe("the triples that cargo picks without --target", () => {
     expect(pick()).toMatchObject({ kind: "triples", triples: ["a"] });
 
     // Later versions take the later include, cargo 1.91 the folder above, not
-    // the Cargo home, which agrees with later versions (EVD-CARGO-COMPILER-SELECTION).
+    // the Cargo home, which agrees with later versions.
     write("ws/.cargo/config.toml", 'include = ["../../.cargo/config.toml", "extra.toml"]\n');
     write("ws/.cargo/extra.toml", target('"b"'));
     write("home/config.toml", target('"b"'));

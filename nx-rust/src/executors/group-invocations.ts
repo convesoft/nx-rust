@@ -33,9 +33,9 @@ export interface GroupInvocation extends CargoInvocation {
    */
   steps: CargoStep[];
   /**
-   * Of a staged command, `args` without the stage's two flags (`DES-BATCH`,
-   * "Staged builds"): what names the command's configuration, as for the
-   * type folder and `cargo tree` of `napi-build` (`DES-NAPI`).
+   * Of a staged command, `args` without the stage's two flags: what names the command's
+   * configuration, as for the
+   * type folder and `cargo tree` of `napi-build`.
    */
   unstagedArgs?: string[];
   /**
@@ -46,8 +46,7 @@ export interface GroupInvocation extends CargoInvocation {
   workspaceMembers?: CargoPackage[];
   /**
    * Every member of the workspace, as the group's report of the members
-   * gives them, where a task of the `test` group selects affected tests
-   * (`DES-TEST-RUN`, step 2).
+   * gives them, where a task of the `test` group selects affected tests.
    */
   affectedMembers?: CargoPackage[];
   /** The selecting runner's command, for a `test` group that selects the whole workspace. */
@@ -60,35 +59,34 @@ export interface GroupInvocation extends CargoInvocation {
    */
   package?: CargoPackage;
   /**
-   * What the task does with the lockfile's digests after the command
-   * (`DES-LOCKFILE-HASHING`, "Post-check"), as its preparation decided:
+   * What the task does with the lockfile's digests after the command, as its preparation decided:
    * every check after cargo comes from here, for a task run on its own and
    * in a batch alike.
    */
   digests?: DigestStep;
-  /** On a crate's `build`: the check of the files that cargo recorded (`DES-BUILD-INPUT-CHECK`). */
+  /** On a crate's `build`: the check of the files that cargo recorded. */
   inputCheck?: BuildInputCheck;
   /**
    * On `napi-build`: Cargo's directories, where its compile keeps the type
-   * information and writes the library (`DES-NAPI`).
+   * information and writes the library.
    */
   directories?: CargoDirectories;
 }
 
 /**
  * Completes the cargo command of a group of prepared tasks, all of one
- * workspace, kind, environment and command options (`TERM-GROUP`): asks
+ * workspace, kind, environment and command options: asks
  * cargo once for the package ID specifications of the group's crates,
- * where its command selects them so (`DES-INVOCATION`), and once for
+ * where its command selects them so, and once for
  * Cargo's directories, where a task of the group is a cached `build` or
- * `doc` or checks a build's inputs (`DES-OUTPUTS`, `DES-BUILD-INPUT-CHECK`),
+ * `doc` or checks a build's inputs,
  * both in the workspace root with the group's environment, and checks each
  * cached `build` and `doc` against the artifact directory its outputs name.
  *
  * The commands select the crates as `selection` says (`planGroups`):
  * each with `-p`, or the whole workspace with `--workspace`, for which the
  * group keeps every member that the report gives, and for `test` with the
- * three steps and the selecting runner of `DES-TEST-RUN` ({@link cargoSteps}).
+ * three steps and the selecting runner of test execution ({@link cargoSteps}).
  *
  * @returns For each task, in order, the commands of the whole group with
  *   what the task does after it, or the message with which the task fails
@@ -97,10 +95,10 @@ export interface GroupInvocation extends CargoInvocation {
  *   or cargo reports another artifact directory than the outputs name.
  *   Every task of a group gets the same `args` where none fails.
  */
-// @mara implements DES-INVOCATION
-// @mara implements DES-OUTPUTS
-// @mara implements DES-BATCH
-// @mara implements DES-UNIFICATION
+// @mara implements REQ-INFERRED-TARGETS
+// @mara implements REQ-CACHE-OUTPUTS
+// @mara implements REQ-BATCHING
+// @mara implements REQ-STABLE-FEATURES
 export function groupInvocations(
   tasks: readonly PreparedTask[],
   root: string,
@@ -168,7 +166,7 @@ export function groupInvocations(
     typeof entry === "string" || entry.crate === undefined ? [] : [entry.crate],
   );
   const workspace = selection.kind === "workspace";
-  // nextest runs no runner of the plugin's (`DES-TEST-RUN`).
+  // nextest runs no runner of the plugin's.
   const runner: SelectingRunner | undefined =
     workspace && target === "test" && first.testRunner !== "nextest"
       ? { host: selection.host ?? "", command: runnerCommand() }
@@ -178,7 +176,7 @@ export function groupInvocations(
   }
   const workspaceMembers = workspace && specs instanceof Map ? [...specs.values()] : undefined;
   // A group that selects affected tests places changed files among every
-  // member (`DES-TEST-RUN`, step 2).
+  // member.
   const affectedMembers =
     tasks.some((task) => task.testMode?.selects === true) && specs instanceof Map
       ? [...specs.values()]
@@ -212,11 +210,11 @@ export function groupInvocations(
             crate: task.crate,
             manifest: task.manifest,
             // The compile of `wasm-build` builds the library alone, with
-            // `--lib`, and exports no record of a binary (`DES-WASM`).
+            // `--lib`, and exports no record of a binary.
             records:
               task.target === "wasm-build" ? { ...task.records, binaries: [] } : task.records,
             directories: entry.directories,
-            // `wasm-build` passes the wasm triple with `--target` (`DES-WASM`).
+            // `wasm-build` passes the wasm triple with `--target`.
             selection:
               task.target === "wasm-build"
                 ? { ...task.options, targetTriple: wasmTriple }
@@ -250,7 +248,7 @@ export function groupInvocations(
 type SpecReport = Map<string, CargoPackage> | PackageSpecReportError;
 
 // The members in the workspace root with the group's environment, as the
-// group's command starts (`DES-INVOCATION`), from one report for the group.
+// group's command starts, from one report for the group.
 function specReport(cwd: string, env: NodeJS.ProcessEnv): SpecReport {
   try {
     return memberPackages(cwd, env);
@@ -282,11 +280,10 @@ function directoryReport(
 // The package ID specification with which the task's command selects its
 // crate: the one that cargo reports for the member of that name when it
 // starts in the workspace root with the task's environment, as the command
-// does (`DES-INVOCATION`). It holds the absolute path of the crate's folder
+// does. It holds the absolute path of the crate's folder
 // and goes into the command only, into no input, output or option. A group
 // asks cargo once for all its crates ({@link specReport}).
-// @mara implements DES-INVOCATION
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 function packageSpec(
   task: string,
   packageName: string,
@@ -320,8 +317,8 @@ function packageSpec(
 // Cargo's directories for a task, which cargo reports with the task's
 // environment in the folder where it will run, as physical paths: the
 // artifact directory that it writes to, and the build directory, whose
-// files the check of `DES-BUILD-INPUT-CHECK` leaves out.
-// @mara implements DES-BUILD-INPUT-CHECK
+// files the build input check leaves out.
+// @mara implements REQ-BUILD-INPUT-CHECK
 function taskDirectories(task: string, cwd: string, env: NodeJS.ProcessEnv): CargoDirectories {
   const report = directoryReport(cwd, env);
   return report instanceof DirectoryReportError ? directoryFailure(task, report) : report;
@@ -343,15 +340,13 @@ function directoryFailure(task: string, error: DirectoryReportError): never {
 // environment, another artifact directory than the one whose folders its
 // outputs name, which graph creation recorded: cargo would write elsewhere,
 // and Nx would store what lies at the declared paths, an older artifact or
-// nothing, under the task's key (`DES-OUTPUTS`). Where the variables that
+// nothing, under the task's key. Where the variables that
 // move the directory, `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR` and
 // `CARGO_HOME`, have the values that graph creation saw, or those values
 // give another directory as well, Cargo's configuration has changed since
 // graph creation, as a file that Nx does not watch can under the Nx daemon;
 // otherwise the task's environment moves it, as a dotenv file of the task
 // does. A group asks cargo once for its directories ({@link directoryReport}).
-// @mara implements DES-OUTPUTS
-// @mara implements DES-DIAGNOSTICS
 function checkArtifactDirectory(
   task: string,
   metadata: TargetCargoMetadata,

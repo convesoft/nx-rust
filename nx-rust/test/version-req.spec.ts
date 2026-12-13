@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { satisfies } from "../src/cargo/version-req";
 import { HARNESS_TIMEOUT, testEnvironment } from "./harness";
 
-// Checks the version requirements that DES-PROJECT-GRAPH evaluates for a
+// Checks the version requirements that the plugin evaluates for a
 // direct redirection against real cargo: with an empty Cargo home and
 // offline, a dependency patched to a local crate resolves exactly when the
 // crate's version satisfies the requirement, because no registry can offer

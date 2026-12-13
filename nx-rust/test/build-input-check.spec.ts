@@ -30,7 +30,7 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// Checks VER-BUILD-INPUT-CHECK, its batch paragraph included, with real Nx
+// Checks build inputs with real Nx
 // runs of the plugin's executor and a real cargo, and that the check fails
 // the build of no fixture whose crates read only files their inputs cover.
 //
@@ -137,6 +137,7 @@ function read(workspace: FixtureWorkspace, path: string): string {
   return readFileSync(join(workspace.root, path), "utf8");
 }
 
+// @mara verifies REQ-BUILD-INPUT-CHECK
 describe("the check of a build's dependency files", () => {
   // Every fixture but the one made to fail, and different-toolchains only
   // where its pinned toolchain is installed.
@@ -796,14 +797,13 @@ describe("the check of a build's dependency files", () => {
   );
 
   // The graph names the workspace's usual build directory; the task's cargo
-  // uses the one that the dotenv file names (EVD-NX-24-MOVED-ARTIFACT-DIRS).
+  // uses the one that the dotenv file names.
   //
   // The build script also names the file that it generates with
   // rerun-if-changed, so that the record names it in the build directory
   // with every Cargo: Cargo 1.91 writes the path of the file that the library
   // includes from OUT_DIR below the artifact directory instead, where nothing
-  // is, and Cargo 1.92 and later write it in the build directory
-  // (EVD-CARGO-DEP-INFO).
+  // is, and Cargo 1.92 and later write it in the build directory.
   it(
     "leaves out a file generated in OUT_DIR in the build directory that a dotenv file of the task names",
     async () => {
@@ -1004,9 +1004,9 @@ function newCrate(
   };
 }
 
-// The batch paragraph of VER-BUILD-INPUT-CHECK: `nx run-many -t build`,
+// In a batch, `nx run-many -t build`,
 // without `--batch`, hands the batch executor the `build` tasks, which form
-// one group that runs a single `cargo build --workspace` (DES-BATCH), and
+// one group that runs a single `cargo build --workspace`, and
 // the check then runs for each task of the group with its own inputs.
 describe("the check of a build's dependency files in a group of several crates", () => {
   const buildAll = workspaceArgs("build").join(" ");

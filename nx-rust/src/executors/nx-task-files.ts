@@ -69,7 +69,7 @@ export interface NxTaskFileParts {
  *
  * @throws {NxTaskFilesError} When the installed Nx lacks one of them, naming it.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
+// @mara implements REQ-BUILD-INPUT-CHECK
 export function nxTaskFileParts(workspaceRoot: string): NxTaskFileParts {
   try {
     const { HashPlanInspector: Inspector } = loadHashPlanInspector(workspaceRoot);
@@ -93,14 +93,13 @@ export function nxTaskFileParts(workspaceRoot: string): NxTaskFileParts {
  * on first use and keeps it for the life of the process, so that in a batch
  * process a later group's check would read the files as they were when an
  * earlier group's check first listed them. Cleared after a cargo call, the
- * next read lists the files as the call left them (`DES-BUILD-INPUT-CHECK`,
- * point 5). Called once after the cargo calls of a group and before any of
+ * next read lists the files as the call left them. Called once after the cargo calls of a
+ * group and before any of
  * its checks, which run at the same time, never between two of them.
  *
  * Where the installed Nx lacks a part of the check, nothing is cleared: each
  * check then fails to load the parts and warns that it did not run.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
 export function resetNxWorkspaceContext(workspaceRoot: string): void {
   let parts: NxTaskFileParts;
   try {
@@ -122,7 +121,6 @@ export function resetNxWorkspaceContext(workspaceRoot: string): void {
  * @throws {NxTaskFilesError} When a part gives a result of another shape, or
  *   Nx gave the executor no project graph.
  */
-// @mara implements DES-BUILD-INPUT-CHECK
 export async function nxTaskFiles(
   { Inspector, glob }: NxTaskFileParts,
   context: ExecutorContext,
@@ -163,7 +161,7 @@ export async function nxTaskFiles(
   // kept for the instance's lifetime. The check makes an instance after the
   // task's cargo call and after the workspace context was cleared
   // (resetNxWorkspaceContext), and drops it when that task's comparison
-  // ends, with no write of files in between (`DES-BUILD-INPUT-CHECK`), so
+  // ends, with no write of files in between, so
   // neither this list nor the inspector's files can be older than the build
   // it judges.
   let repositoryFiles: string[] | undefined;
@@ -188,11 +186,10 @@ export async function nxTaskFiles(
 
 /**
  * The one warning line of a task whose check did not run because the
- * installed Nx lacks, or has changed, a part that it needs
- * (`DES-DIAGNOSTICS`). Only an Nx that the plugin does not support can,
+ * installed Nx lacks, or has changed, a part that it needs. Only an Nx that the plugin does not support can,
  * which `NX_RUST_ALLOW_UNSUPPORTED_NX` lets the plugin run with.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function skippedCheckWarning(task: string, error: NxTaskFilesError): string {
   return `nx-rust: ${task}: the build input check did not run, because ${error.message}, so Nx caches the result without it. Use an Nx version that @convesoft/nx-rust supports, or a version of @convesoft/nx-rust that supports the installed one.`;
 }

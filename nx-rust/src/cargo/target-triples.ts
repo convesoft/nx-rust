@@ -3,7 +3,7 @@ import { buildSettings } from "./build-settings";
 
 /**
  * The target triples that cargo builds for when a command started in a
- * workspace root names none with `--target` (`DES-OUTPUTS`, "Paths"), from
+ * workspace root names none with `--target`, from
  * `build.target` in Cargo's configuration and `CARGO_BUILD_TARGET`.
  */
 export type PickedTriples =
@@ -44,7 +44,7 @@ type Configured =
 /**
  * The triples that cargo builds for in `workspaceRoot` without `--target`,
  * as `build.target` in the configuration files that cargo reads there and
- * `CARGO_BUILD_TARGET` in `env` pick them (`DES-OUTPUTS`, `EVD-CARGO-TRIPLE-FOLDERS`):
+ * `CARGO_BUILD_TARGET` in `env` pick them:
  *
  * - The files are those of `workspaceRoot`, of each folder above it and of
  *   the Cargo home, with the files they include. A string in a deeper
@@ -66,7 +66,7 @@ type Configured =
  * @param host The host's triple, where the caller knows it: `host-tuple`
  *   then stands for it, as cargo replaces it, and is named.
  */
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 export function pickedTriples(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv,
@@ -108,7 +108,7 @@ export function configuredTriples(workspaceRoot: string, env: NodeJS.ProcessEnv)
  * A pick as text that names its folders and nothing else, so that two
  * checkouts in different folders give the same text: `none`, `triples` with
  * the sorted triples, or `unnamed` with the value and the reason. The
- * runtime input of `build` and `doc` prints it (`DES-INPUTS`), and target
+ * runtime input of `build` and `doc` prints it, and target
  * metadata records the configuration's pick in it.
  */
 export function pickText(picked: PickedTriples): string {
@@ -282,7 +282,7 @@ function pick(
 
 /**
  * Why cargo writes to another folder for a `targetTriple` option than the
- * one that the outputs name with the option's value (`DES-OUTPUTS`):
+ * one that the outputs name with the option's value:
  * `host-tuple`, which cargo replaces with the host's triple, and the path
  * of a target specification file, which cargo takes for any value that
  * ends in `.json`; `undefined` for any other value. Cargo fails on the other

@@ -27,12 +27,12 @@ import {
   writeBaseline,
 } from "./harness";
 
-// The parts of VER-TESTING about the `test` option, which runs one test
-// target of a crate as cargo's `--test` does (DES-TEST-RUN, "One test
-// target"): the commands of both runners, the groups of one crate that such
-// tasks form under every strategy (DES-BATCH, "Groups of one crate"), runs
+// Tests for the `test` option, which runs one test
+// target of a crate as cargo's `--test` does: the commands of both runners, the groups of
+// one crate that such
+// tasks form under every strategy, runs
 // with the real cargo through Nx, the cache keys with Nx's own hasher, and
-// the test mode, in which such a task never selects (DES-TEST-MODE).
+// the test mode, in which such a task never selects.
 
 const spec = "path+file:///w/rust/crates/a#0.1.0";
 
@@ -258,6 +258,7 @@ function failedTasks(output: string): string[] {
     .sort();
 }
 
+// @mara verifies REQ-TEST-RUNNER
 describe("test tasks with the test option through Nx", () => {
   it(
     "runs only the named test target of the crate with cargo test, also with the release profile, and fails on its tests or an unknown name",

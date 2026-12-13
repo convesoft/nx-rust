@@ -16,7 +16,7 @@ export class PackageSpecReportError extends Error {
 /**
  * The package ID specification of each member of the Cargo workspace whose
  * root folder is `workspaceRoot`, by package name, as cargo gives it to a
- * command that starts there with `env` (`DES-INVOCATION`): the `id` of the
+ * command that starts there with `env`: the `id` of the
  * member in the `cargo metadata --format-version 1 --no-deps` report, which
  * is what `cargo pkgid` prints for the member's manifest, such as
  * `path+file:///repo/rust/crates/core#core-lib@0.1.0`.
@@ -26,7 +26,7 @@ export class PackageSpecReportError extends Error {
  * without `--manifest-path`, as the task's own command does: the
  * specification holds the path through which cargo reached the workspace,
  * and a specification asked through another path, such as a symbolic link,
- * matches no package there (`EVD-CARGO-PACKAGE-SPECS`). With `--no-deps`
+ * matches no package there. With `--no-deps`
  * cargo needs no network and neither needs nor writes `Cargo.lock`, which
  * `cargo pkgid` needs.
  *
@@ -35,7 +35,7 @@ export class PackageSpecReportError extends Error {
  * @throws {PackageSpecReportError} When cargo cannot be started, fails or
  *   prints no report.
  */
-// @mara implements DES-INVOCATION
+// @mara implements REQ-INFERRED-TARGETS
 export function memberSpecs(workspaceRoot: string, env: NodeJS.ProcessEnv): Map<string, string> {
   const specs = new Map<string, string>();
   for (const pkg of workspaceReport(workspaceRoot, env).packages) {
@@ -51,12 +51,11 @@ export function memberSpecs(workspaceRoot: string, env: NodeJS.ProcessEnv): Map<
  * by package name, from the same report as {@link memberSpecs}: each with
  * its `id`, the package ID specification, and the targets, features and
  * dependencies that the report lists. A group of several crates reads from
- * it which of each crate's targets its cargo command builds (`DES-BATCH`).
+ * it which of each crate's targets its cargo command builds.
  *
  * @throws {PackageSpecReportError} When cargo cannot be started, fails or
  *   prints no report.
  */
-// @mara implements DES-INVOCATION
 export function memberPackages(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv,
@@ -73,8 +72,8 @@ export function memberPackages(
 /**
  * The `cargo metadata --format-version 1 --no-deps` report of the Cargo
  * workspace whose root folder is `workspaceRoot`, from a cargo started in
- * that folder with `env`, as a task's own command starts there
- * (`DES-INVOCATION`). With `--no-deps` cargo needs no network and neither
+ * that folder with `env`, as a task's own command starts there. With `--no-deps` cargo
+ * needs no network and neither
  * needs nor writes `Cargo.lock`.
  *
  * @throws {PackageSpecReportError} When cargo cannot be started, fails or

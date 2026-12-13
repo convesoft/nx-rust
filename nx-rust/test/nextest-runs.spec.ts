@@ -22,8 +22,7 @@ import {
   testEnvironment,
 } from "./harness";
 
-// The parts of VER-TESTING and VER-BATCHING ("Tests under workspace-build")
-// that run the nextest runner, with the real cargo-nextest in copies of the
+// Run cargo-nextest in copies of the
 // workspace-tests fixture whose workspace sets testRunner = "nextest": groups
 // formed, planned and run as the batch runs them, and runs through Nx.
 // cargo-nextest is the user's to install (ADR-V1-SCOPE), and the plugin
@@ -146,6 +145,8 @@ const failingMustRun: FileChanges = {
 };
 
 describeWithNextest("test with the nextest runner under workspace-build", () => {
+  // @mara verifies REQ-TEST-RUNNER
+  // @mara verifies REQ-DOCTESTS
   it(
     "runs one cargo nextest run with the filterset of the group's packages and one doctest step for the whole workspace, and runs no test of another crate",
     async () => {

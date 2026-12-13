@@ -22,7 +22,7 @@ import {
   removeSharedRegistry,
 } from "./harness";
 
-// Checks group 9 of VER-RELEASE: which registry the plugin's publish
+// Release checks: which registry the plugin's publish
 // executor publishes each crate to, and when it refuses to, with the real Nx
 // and cargo, in copies of the fixture publish-crates. The harness serves
 // three registries on one server, its own and `alpha` and `beta`
@@ -91,6 +91,7 @@ describe("the registries of nx release publish", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies ADR-PUBLISH-REPLACED-CRATES-IO
   it(
     "without a default, asks cargo once per workspace and publish list, publishes the crates of each registry with a call of their own, and fails a crate for crates.io that the configuration replaces",
     async () => {
@@ -597,6 +598,7 @@ describe("the registries of nx release publish", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-PUBLISH-REGISTRY-OPTION
   it(
     "fails each crate's task that receives nx release publish --registry before cargo runs, also in a dry run",
     async () => {

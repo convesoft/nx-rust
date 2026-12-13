@@ -26,7 +26,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks group 4 of VER-RELEASE: the `cargo update --workspace` that the
+// Release checks: the `cargo update --workspace` that the
 // version actions' `afterAllProjectsVersioned` runs after `nx release
 // version`, with the real Nx and cargo, in copies of release-crates that each
 // test gives registry dependencies, locked against an empty harness registry
@@ -216,7 +216,7 @@ const bumpedByBase: Record<string, [string, string]> = {
 
 afterAll(removeSharedRegistry);
 
-describe("the lockfile step of nx release version (VER-RELEASE, group 4)", () => {
+describe("the lockfile step of nx release version", () => {
   it(
     "moves only the bumped members and the references to them, keeps an older registry version, and commits the lockfiles",
     () =>

@@ -18,7 +18,7 @@ import type { GroupInvocation } from "./task";
 
 /**
  * The folder in the artifact directory that holds the stages of staged
- * commands (`DES-BATCH`, "Staged builds"): on the file system of the files
+ * commands: on the file system of the files
  * that a stage's files replace, among Cargo's directories, and removed by
  * `cargo clean`.
  */
@@ -33,8 +33,7 @@ const stageNamePattern = /^(\d+)-(\d+)$/;
 /**
  * Where a staged command links its final artifacts, and the directories it
  * moves them to; or where a `test` or `bench` group keeps the files of the
- * command's builds while its commands run (`DES-BATCH`, "Files that a test
- * batch puts back").
+ * command's builds while its commands run.
  */
 export interface Stage {
   /** The stage, `<artifact directory>/.nx-rust-stage/<process id>-<counter>`. */
@@ -59,12 +58,12 @@ export class StageError extends Error {
 }
 
 /**
- * The flags that make a cargo command build into `stage` (`DES-INVOCATION`):
+ * The flags that make a cargo command build into `stage`:
  * `--target-dir` with the stage, and `build.build-dir` with the build
  * directory that cargo would use anyway, so that it builds and reuses
- * exactly what it would without the stage (`EVD-STAGED-BUILDS`).
+ * exactly what it would without the stage.
  */
-// @mara implements DES-INVOCATION
+// @mara implements REQ-CARGO-UNCHANGED
 export function stageFlags(stage: Stage): string[] {
   return [
     "--target-dir",
@@ -94,15 +93,14 @@ let counter = 0;
 
 /**
  * Makes a new, empty stage in the artifact directory of `directories` for
- * this process (`DES-BATCH`, "Staged builds", and "Files that a test batch
- * puts back" for a test group's kept files), after removing the stages
+ * this process, after removing the stages
  * that processes which no longer run left there ({@link removeStaleStages}).
  * A folder of this process's id that this process did not make is the
  * leftover of an earlier process with the same id, and is removed too.
  *
  * @throws {StageError} Where the folder cannot be made or marked.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function createStage(
   directories: CargoDirectories,
   owner: StageOwner = currentOwner(),
@@ -207,18 +205,17 @@ export interface StagedFile {
 
 /**
  * The final artifacts of the packages `packageIds` that a staged `build`
- * command linked into `stage` (`DES-BATCH`, "Staged builds"; `DES-OUTPUTS`):
+ * command linked into `stage`:
  * from cargo's `compiler-artifact` messages in `output`, the files of each
  * `bin`, `cdylib` and `staticlib` target that lie in the stage, the
  * split-debuginfo files among them, and never an `rlib`, `rmeta` or the
  * file of a `dylib` or proc macro; and the dependency record that cargo
  * wrote beside a file of any target of the packages, where there is one,
  * which the build input check reads, also a library's that is only an
- * `rlib` (`DES-BUILD-INPUT-CHECK`). A file that a message names outside the
+ * `rlib`. A file that a message names outside the
  * stage, such as a library's `rmeta` in the build directory, is not the
  * command's to move.
  */
-// @mara implements DES-BATCH
 export function stagedFinalFiles(
   output: string,
   stage: Stage,
@@ -274,7 +271,7 @@ export function stagedFinalFiles(
 
 /**
  * Moves each staged file to its place in the artifact directory, a staged
- * build's file or a test group's kept one (`DES-BATCH`), by rename,
+ * build's file or a test group's kept one, by rename,
  * which replaces a file there in one step, or, where the two lie on
  * different file systems, by a copy beside the place that is then renamed
  * onto it. Nothing outside the stage is taken and nothing outside the
@@ -283,7 +280,7 @@ export function stagedFinalFiles(
  * @returns A problem for each file that could not be moved, by the package
  *   whose target it is.
  */
-// @mara implements DES-BATCH
+// @mara implements ADR-STAGED-BUILDS
 export function moveStagedFiles(stage: Stage, files: readonly StagedFile[]): Map<string, string[]> {
   const problems = new Map<string, string[]>();
   const fail = (file: StagedFile, problem: string): void => {
@@ -393,7 +390,7 @@ export function isStagePath(path: string, artifactDirectory: string): boolean {
 }
 
 // Whether `file` of a target of `kinds` is a final artifact that `build`
-// declares (`DES-OUTPUTS`): an executable, or the file of a `cdylib` or
+// declares: an executable, or the file of a `cdylib` or
 // `staticlib`, with its split-debuginfo file; not an `rlib` or `rmeta`, nor
 // the library of a `dylib` or proc macro that shares a name with a `cdylib`'s.
 function finalArtifact(kinds: readonly unknown[], file: string): boolean {
@@ -477,15 +474,14 @@ function messageOf(error: unknown): string {
 }
 
 /**
- * Whether a group's cargo command builds in a stage (`DES-BATCH`, "Staged
- * builds"): a `build` that selects the whole workspace, which would link
+ * Whether a group's cargo command builds in a stage: a `build` that selects the whole
+ * workspace, which would link
  * every member's final artifacts, and every compile of `napi-build` and
  * `wasm-build`, which moves none. A `build` that selects its crates with
  * `-p` writes only theirs, and `test`, `bench`, `check`, `lint` and `doc`
  * are never staged: `cargo test` would fix the stage's path into
- * `CARGO_BIN_EXE_<name>` (`EVD-STAGED-BUILDS`).
+ * `CARGO_BIN_EXE_<name>`.
  */
-// @mara implements DES-BATCH
 export function stagesCommand(target: string | undefined, selection: GroupSelection): boolean {
   return (
     (target === "build" && selection.kind === "workspace") ||
@@ -526,19 +522,18 @@ export function withStage(
 /**
  * The `build` tasks of `ids` that share a folder of the artifact directory
  * with another `build` task of the same project in the command, each with
- * its message (`DES-BATCH`, "Files that a batch stores"). The folder is
+ * its message. The folder is
  * judged by what Nx itself resolved: the outputs of the tasks in the
  * command's task graph, for the task and its peers alike, which name the
- * artifact directory, the triple folder and the profile folder
- * (`DES-OUTPUTS`). Two tasks collide where an output of one is an output of
+ * artifact directory, the triple folder and the profile folder. Two tasks collide where
+ * an output of one is an output of
  * the other or lies inside it, so that each would store what the other's
  * cargo command wrote, which no stage keeps apart. A task whose outputs name
  * nothing, such as an uncached `build`, is not judged: Nx stores nothing for
  * it. The maintainer decided on 20 November 2026 that such tasks fail with
  * guidance instead of sharing a command.
  */
-// @mara implements DES-BATCH
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function sharedBuildFolders(
   ids: readonly string[],
   context: ExecutorContext,

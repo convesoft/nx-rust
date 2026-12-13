@@ -38,7 +38,6 @@ export type NamedProject =
  * This is the one place for the name rule. Commands never use this name.
  */
 // @mara implements REQ-PROJECT-NAMES
-// @mara implements DES-PROJECT-GRAPH
 export function projectName(project: NamedProject): string {
   if (project.name !== undefined) {
     return project.name;

@@ -22,10 +22,10 @@ import { runWasmGroup } from "./wasm-build";
 /**
  * Runs a group of tasks with the runner of its target, in a batch or as a
  * task run on its own: `runNapiGroup` for `napi-build`, `runWasmGroup` for
- * `wasm-build` and `runGroup` for every other target (`DES-NAPI`,
- * `DES-WASM`). A whole-workspace `build` and every compile of `napi-build`
- * and `wasm-build` build in a stage of their own (`DES-BATCH`, "Staged
- * builds"): a `build` moves its own crates' final artifacts and records out
+ * `wasm-build` and `runGroup` for every other target. A whole-workspace `build` and every
+ * compile of `napi-build`
+ * and `wasm-build` build in a stage of their own: a `build` moves its own crates' final
+ * artifacts and records out
  * of it right after cargo, before the checks that read them, and a
  * `napi-build` or `wasm-build` post-processes and checks from the stage. The
  * stage is removed once the group is done, whatever happened. Where the
@@ -34,7 +34,7 @@ import { runWasmGroup } from "./wasm-build";
  *
  * @returns One result per member, in order.
  */
-// @mara implements DES-BATCH
+// @mara implements ADR-STAGED-BUILDS
 export async function runTargetGroup(
   members: readonly GroupMember[],
   selection: GroupSelection,
@@ -125,10 +125,9 @@ function runner(
 
 /**
  * The message of a task whose staged group could not make its stage, get
- * Cargo's directories for it, or move a file of the task's crate out of it
- * (`DES-BATCH`, "Staged builds"; `DES-DIAGNOSTICS`).
+ * Cargo's directories for it, or move a file of the task's crate out of it.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function stageMessage(task: string, problems: readonly string[]): string {
   return `${task}: @convesoft/nx-rust builds this task's cargo command in a stage of its own, in the artifact directory, and moves only the task's own files out of it, so that it replaces no file of another crate's build; ${problems.join("; ")}. The task fails, so that Nx stores no result for it. Check that the artifact directory can be written to and has space, and run the command again.`;
 }

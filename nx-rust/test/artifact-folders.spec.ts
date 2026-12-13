@@ -20,12 +20,11 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// Checks with real Nx runs of the plugin's executor the parts of
-// VER-CARGO-UNCHANGED about a cached build or doc whose folders move after
+// Run Nx with a cached build or doc whose folders move after
 // Nx has declared its outputs: an artifact directory that a Cargo
 // configuration file outside the repository moves under the Nx daemon
 // (nxr-3tf0pz), one that a dotenv file that Nx loads only for the task moves
-// (nxr-phcg8v, EVD-NX-24-MOVED-ARTIFACT-DIRS), and a targetTriple option whose
+// (nxr-phcg8v), and a targetTriple option whose
 // folder cargo names otherwise (nxr-qdedbc). caching-runs.spec.ts checks the
 // same for the triples that Cargo's configuration picks.
 
@@ -116,6 +115,7 @@ async function expectRestored(
 /** The end of the messages that stop a task before cargo builds. */
 const notRun = "The task does not run, so that Nx stores no result for it.";
 
+// @mara verifies REQ-CACHE-OUTPUTS
 describe("a cached build or doc whose artifact directory moves after graph creation", () => {
   // The Nx daemon keeps its graph until a file that it watches changes, so a
   // change to a Cargo configuration file outside the repository leaves
@@ -198,7 +198,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
     HARNESS_TIMEOUT * 2,
   );
 
-  // The four steps of EVD-NX-24-MOVED-ARTIFACT-DIRS, where Nx stored the older
+  // Reproduce a stale hit where Nx stored the older
   // binary at the declared path under the new source's key and restored it.
   it(
     "fails a cached build before cargo builds while a dotenv file of the task moves the artifact directory, so that Nx never restores a binary that another source built",

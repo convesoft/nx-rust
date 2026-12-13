@@ -15,8 +15,7 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// VER-BATCHING, "Files that a batch stores" and "Staged builds" of
-// DES-BATCH: groups of the build batch whose commands differ, such as
+// Staged batch builds: groups of the build batch whose commands differ, such as
 // through a crate's .env, run in one batch process, and no group writes
 // another task's files, because a build of the whole workspace builds in a
 // stage of its own and moves only its own crates' files out of it
@@ -131,9 +130,9 @@ describe("builds of one batch whose commands differ", () => {
   );
 
   // The same batch under Nx's terminal UI, in a terminal through util-linux's
-  // script, which macOS lacks (RISK-TERMINAL-ENVIRONMENT-MACOS). The terminal
+  // script, which macOS lacks (RISK-MACOS-UNVERIFIED). The terminal
   // UI shows only its list of tasks until a key opens a pane, so the cargo
-  // lines that the batch writes under it (batchLiveOutput, DES-BATCH) do not
+  // lines that the batch writes under it (batchLiveOutput) do not
   // reach the screen; the unit test of batchLiveOutput in
   // workspace-build.spec.ts checks that choice.
   (process.platform === "linux" ? describe : describe.skip)("under the terminal UI", () => {
@@ -299,9 +298,9 @@ describe("builds of one batch whose commands differ", () => {
     HARNESS_TIMEOUT,
   );
 
-  // Nx tells a batch nothing of --nx-bail (EVD-STAGED-BUILDS), so that a
+  // Nx tells a batch nothing of --nx-bail, so that a
   // group of the same batch process still runs and is stored after another
-  // group failed, as the groups of a batch always did (DES-BATCH).
+  // group failed, as the groups of a batch always did.
   it.each<{ name: string; args: string[]; notRun: string[]; builds: number; pb: string }>([
     {
       name: "run after the group before them failed",
@@ -375,11 +374,12 @@ function packed(workspace: FixtureWorkspace): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "missing";
 }
 
-// VER-BATCHING, "Staged builds" of DES-BATCH: a later build of the whole
+// Staged builds: a later build of the whole
 // workspace never replaces on disk the files of a build that ran or was
 // restored before it, so that a task outside the batch that depends on
 // such a build reads, and stores what it makes of, that build's files
-// (nxr-yfh7zh; the reviewer's reproductions in EVD-STAGED-BUILDS).
+// (nxr-yfh7zh).
+// @mara verifies ADR-STAGED-BUILDS
 describe("the files of the command's builds on disk", () => {
   it.each<{ name: string; before: string[][] }>([
     { name: "a build of an earlier wave", before: [] },
@@ -457,7 +457,7 @@ describe("the files of the command's builds on disk", () => {
   );
 });
 
-// The reviewer's reproductions of nxr-yfh7zh at d0971e5 (EVD-STAGED-BUILDS),
+// The reviewer's reproductions of nxr-yfh7zh at d0971e5,
 // each of which stored or read the other build's file before builds were
 // staged.
 describe("the reviewer's reproductions", () => {
@@ -818,8 +818,7 @@ describe("the reviewer's reproductions", () => {
   it(
     "fail a build that runs beside a build of its crate into its folder that Nx restores, and restore that one",
     async () => {
-      // Where Nx restores every such task, none runs and none fails
-      // (DES-BATCH, "Files that a batch stores"); where one runs, the restored
+      // Where Nx restores every such task, none runs and none fails; where one runs, the restored
       // peer is still in the command's task graph.
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
       try {

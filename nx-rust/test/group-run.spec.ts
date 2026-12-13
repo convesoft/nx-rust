@@ -31,8 +31,8 @@ import {
   testEnvironment,
 } from "./harness";
 
-// The part of VER-BATCHING that runs a group of several crates with one cargo
-// command per step (DES-BATCH), with a real cargo in copies of the
+// Run a group of several crates with one cargo
+// command per step, with a real cargo in copies of the
 // batch-groups fixture: the group runner that the batch executor uses for
 // every group. These tests form their groups as the batch does and select
 // each crate with -p, as a strategy that selects crates does (`hakari` and
@@ -164,6 +164,8 @@ function passed(results: Record<string, { success: boolean }>): string[] {
 
 const all = ["base", "breakable", "dep", "devuser", "indep", "scripted", "user"];
 
+// @mara verifies REQ-BATCHING
+// @mara verifies ADR-BATCH-EXECUTOR
 describe("a group of several crates", () => {
   it("is formed by the batch since workspace-build lets crates share a command (nxr-8f9dz2)", () => {
     expect(groupsShareCommands).toBe(true);
@@ -255,7 +257,7 @@ describe("a group of several crates", () => {
         workspace.cargo.clear();
         const results = await runShared(workspace, tasks);
         expect(passed(results)).toEqual(["base", "dep"]);
-        // For the cached builds' artifact directory (DES-OUTPUTS), one report
+        // For the cached builds' artifact directory, one report
         // of Cargo's directories, and one of the members, for the group.
         expect(calls(workspace)).toEqual([
           "metadata --format-version 1 --no-deps --manifest-path {workspaceRoot}/rust/Cargo.toml",
@@ -450,8 +452,7 @@ describe("the groups of a batch", () => {
         const tests = await prepare(workspace, "test", ["base"], env);
         expect(crates(formGroups([tasks[0], tests[0]], true))).toEqual([["base"], ["base"]]);
         // A feature set that the crate's own options give it shares no group,
-        // also with tasks to which a configuration gives the same flags
-        // ("Groups of one crate" in DES-BATCH); the configuration's tasks do.
+        // also with tasks to which a configuration gives the same flags; the configuration's tasks do.
         const fromConfiguration = await prepare(workspace, "check", ["base", "user"], env, {
           configuration: { allFeatures: true },
         });

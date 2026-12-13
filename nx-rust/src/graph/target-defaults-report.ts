@@ -4,7 +4,7 @@ import { listFields, type OtherLayerLoss } from "./target-defaults-meaning";
 
 /**
  * What a `targetDefaults` entry does to an inferred target that the plugin
- * reports (`DES-TARGET-DEFAULT-GUARD`).
+ * reports.
  */
 export type TargetDefaultChange =
   | "adds-dependencies"
@@ -61,7 +61,7 @@ export interface TargetDefaultReport {
   warnings: string[];
   /**
    * Each warning once for each target it concerns, which the tasks of that
-   * target print again (`DES-DIAGNOSTICS`, "Warnings where they are seen").
+   * target print again.
    */
   placed: PlacedWarning[];
   /** Absent when no entry does what makes an error. */
@@ -133,7 +133,7 @@ export function describeTargetDefaultChanges(
 
 // The error for the losses that another layer made: a line for each field of
 // each target, with up to three of the lost entries, the plugins listed
-// after nx-rust and the fixes (DES-TARGET-DEFAULT-GUARD, "Other layers").
+// after nx-rust and the fixes.
 function otherLayersParagraph(losses: readonly OtherLayerLoss[], laterPlugins: string[]): string {
   const sorted = [...losses].sort(
     (a, b) => compare(a.project, b.project) || compare(a.target, b.target),
@@ -224,7 +224,7 @@ function otherLayersParagraph(losses: readonly OtherLayerLoss[], laterPlugins: s
 }
 
 // Whether a declared inputs or dependsOn entry names a project, which Nx
-// gives the final name of the project that had that name (EVD-NX-24-PLUGIN-NODES):
+// gives the final name of the project that had that name:
 // a `projects` name other than `*`, `self`, `dependencies` and a pattern with
 // a colon, such as `directory:rust`, or a `<project>:<target>` dependency.
 function namesProject(entry: unknown, dependsOn: boolean): boolean {

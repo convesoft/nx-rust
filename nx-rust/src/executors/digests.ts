@@ -36,8 +36,7 @@ export interface DigestCheck {
   /**
    * Under `hakari`, every member of the workspace, the crate's own first:
    * the digests that the task compares where it shared its cargo command
-   * with other crates, although its key holds its own
-   * (`DES-LOCKFILE-HASHING`, "Post-check"); absent under the other
+   * with other crates, although its key holds its own; absent under the other
    * strategies, whose keys hold them already.
    */
   sharedMembers?: PackageVersion[];
@@ -65,8 +64,7 @@ export interface DigestWrite {
  * after cargo's call compares them ({@link checkDigests}): those that the
  * target's metadata names, the crate's own, and where the metadata says
  * that the key holds every member's digest (`everyDigest`), each other
- * member of the workspace as its lockfile task's metadata names them
- * (`DES-LOCKFILE-HASHING`, "Post-check"). So the check names the crate's own
+ * member of the workspace as its lockfile task's metadata names them. So the check names the crate's own
  * digest where that changed, and another member's only where the crate's
  * stayed the same.
  *
@@ -74,7 +72,7 @@ export interface DigestWrite {
  * @returns `undefined` where the key holds every member's digest but the
  *   lockfile task names no member, so that the list cannot be known.
  */
-// @mara implements DES-LOCKFILE-HASHING
+// @mara implements REQ-EXTERNAL-DEPS
 export function heldMembers(
   own: readonly PackageVersion[],
   everyDigest: boolean,
@@ -96,8 +94,8 @@ export const commandCopyLifetime = 24 * 60 * 60 * 1000;
 /**
  * The step of the lockfile task after `cargo update --workspace`: one file
  * per member in the workspace's digest folder, named after its package
- * name and holding its digest of the `Cargo.lock` that cargo left
- * (`DES-LOCKFILE-HASHING`), which is what Nx hashes into the keys of the
+ * name and holding its digest of the `Cargo.lock` that cargo left, which is what Nx
+ * hashes into the keys of the
  * tasks that depend on the task; and the same files in a folder private to
  * the task's `nx` command, which no other command writes, for the check
  * after cargo's call ({@link checkDigests}). Other files in the digest
@@ -111,7 +109,6 @@ export const commandCopyLifetime = 24 * 60 * 60 * 1000;
  * @returns The message to fail the task with, or `undefined` once the
  *   digests are written.
  */
-// @mara implements DES-LOCKFILE-HASHING
 export function writeDigests(
   task: string,
   step: DigestWrite,
@@ -150,7 +147,7 @@ export function writeDigests(
 }
 
 /**
- * The check of `DES-LOCKFILE-HASHING`, "Post-check", after the cargo call of
+ * The lockfile check after the cargo call of
  * a task whose key holds digests. For each member, three values must be
  * equal: the digest that the lockfile task of the task's own `nx` command
  * wrote to its private copy, the shared digest file, which Nx hashed into
@@ -164,8 +161,7 @@ export function writeDigests(
  *
  * @returns The message to fail the task with, or `undefined` when every digest matches.
  */
-// @mara implements DES-LOCKFILE-HASHING
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function checkDigests(check: DigestCheck): string | undefined {
   const where = check.workspace === "." ? "at the repository root" : `in ${check.workspace}`;
   const failure = (reason: string) =>

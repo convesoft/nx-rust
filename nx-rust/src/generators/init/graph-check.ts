@@ -42,7 +42,7 @@ export interface GraphCheck {
   affectedTestsWorkspaces?: string[];
   /**
    * The feature-unification strategy that graph creation chose for each of
-   * them, by the workspace's root folder (`DES-UNIFICATION`).
+   * them, by the workspace's root folder.
    */
   strategies?: ReadonlyMap<string, FeatureUnification>;
 }
@@ -111,8 +111,8 @@ export function isPluginEntry(entry: PluginConfiguration): boolean {
  * @throws {UnsupportedNxError} When the installed Nx lacks those internal
  *   parts, or they return something the check cannot read.
  */
-// @mara implements DES-GENERATORS
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-INIT
+// @mara implements REQ-DIAGNOSTICS
 export async function checkGraphCreation(
   nxJson: NxJsonConfiguration,
   workspaceRoot: string,

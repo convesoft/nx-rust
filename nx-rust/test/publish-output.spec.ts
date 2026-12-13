@@ -14,12 +14,11 @@ import {
   verifiedCrates,
 } from "../src/release/publish-cargo";
 
-// Checks how the publish executor reads what cargo prints (`DES-RELEASE`,
-// "Target registry" and "Lookups"), with the lines that cargo 1.100.0 and
-// 1.91.0 printed in the runs of `EVD-CARGO-PUBLISH-REGISTRIES`, among them
+// Checks how the publish executor reads what cargo prints, with the lines that cargo 1.100.0 and
+// 1.91.0 printed, among them
 // those of configurations that the harness cannot reproduce, such as a
 // second name for one index that cargo showed in place of the name passed.
-// The end-to-end cases of VER-RELEASE run the real cargo against the
+// The release tests run the real cargo against the
 // harness registries.
 
 const alpha = { kind: "named", name: "alpha" } as const;

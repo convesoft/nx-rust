@@ -32,7 +32,7 @@ export class CargoError extends Error {
  *   rustup picks and the configuration files that Cargo reads.
  * @throws {CargoError} When cargo cannot be started or exits unsuccessfully.
  */
-// @mara implements DES-METADATA-REPORT
+// @mara implements ADR-GRAPH-NO-TOOLCHAIN-INSTALL
 export function runCargoForGraph(args: readonly string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false;

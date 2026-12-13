@@ -31,7 +31,7 @@ export function knownPackages(
 
 /**
  * The crates with a project that `crate` reaches by path, by the real paths
- * of their folders (DES-PROJECT-GRAPH, "Edges"): its own path dependencies
+ * of their folders: its own path dependencies
  * on crates with a project, of every kind, and the crates with a project
  * that it reaches only through path dependencies on crates without a
  * project, through any number of them.
@@ -51,7 +51,7 @@ export function knownPackages(
  * @param known The packages that a report describes ({@link knownPackages}).
  * @param realPath Resolves symbolic links, as `known` and `hasProject` do.
  */
-// @mara implements DES-PROJECT-GRAPH
+// @mara implements REQ-DEPENDENCY-EDGES
 export function projectsReachedByPath(
   crate: CargoPackage,
   hasProject: (folder: string) => boolean,
@@ -64,8 +64,7 @@ export function projectsReachedByPath(
 /**
  * The crates with a project behind `crate`, a crate without a project that
  * cargo builds as a dependency, such as one that a `[patch]`, `[replace]`
- * or `paths` entry puts in place of a registry or git dependency
- * (DES-PROJECT-GRAPH, "Redirected crates"): those that it reaches through
+ * or `paths` entry puts in place of a registry or git dependency: those that it reaches through
  * its normal and build path dependencies, through any number of crates
  * without a project, by the real paths of their folders.
  *
@@ -73,7 +72,6 @@ export function projectsReachedByPath(
  * project behind the one it starts from, so it takes no dev-dependency of
  * `crate` either: cargo builds those only where it tests `crate`.
  */
-// @mara implements DES-PROJECT-GRAPH
 export function projectsBehindDependency(
   crate: CargoPackage,
   hasProject: (folder: string) => boolean,

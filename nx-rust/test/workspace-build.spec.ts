@@ -34,8 +34,8 @@ import {
   workspaceTestSteps,
 } from "./harness";
 
-// The parts of VER-BATCHING that run `test`, `check` and `lint` under
-// workspace-build (DES-UNIFICATION, DES-TEST-RUN), with a real cargo in copies
+// Run `test`, `check` and `lint` under
+// workspace-build, with a real cargo in copies
 // of the workspace-tests fixture: groups that select the whole workspace,
 // formed and run as the batch forms and runs them with sharing on
 // (groupsShareCommands, which stays off until the questions of nxr-8f9dz2 are
@@ -154,6 +154,9 @@ afterAll(() => {
 });
 
 describe("test under workspace-build", () => {
+  // @mara verifies REQ-TEST-RUNNER
+  // @mara verifies REQ-DOCTESTS
+  // @mara verifies ADR-TEST-SELECTING-RUNNER
   it(
     "runs the build, the group's test binaries through the selecting runner and every doctest, in three cargo commands, and each task shows only its own crate",
     async () => {
@@ -592,6 +595,8 @@ describe("test under workspace-build through Nx", () => {
   );
 });
 
+// @mara verifies REQ-STABLE-FEATURES
+// @mara verifies ADR-WORKSPACE-FEATURES
 describe("feature sets under workspace-build", () => {
   it(
     "give every compiling target the configuration for all features, which shares one command, while a crate whose own options name crate/feature forms a group of one crate",
@@ -641,7 +646,7 @@ describe("feature sets under workspace-build", () => {
 
         // b's own feature set makes a group of one crate, which selects only
         // b and names the feature of the crate it depends on, after the group
-        // that builds the whole workspace (DES-BATCH, "Groups of one crate").
+        // that builds the whole workspace.
         workspace.cargo.clear();
         const own = await runNx(workspace, ["run-many", "-t", "check", "-p", "a", "b"]);
         expect({ status: own.status, output: own.status === 0 ? "" : own.output }).toEqual({
@@ -899,7 +904,7 @@ describe("cargo's coloured output", () => {
 
 // Finding of the review of nxr-8f9dz2: no cargo command of a batch may write
 // a file that another task of the batch stores, unless that task's own
-// command runs after it (DES-BATCH, "Files that a batch stores").
+// command runs after it.
 describe("the files that a batch stores", () => {
   /** Two binary crates, each printing whether its feature extra and the cfg nx_rust_flag are on. */
   const binaries: FileChanges = Object.fromEntries(

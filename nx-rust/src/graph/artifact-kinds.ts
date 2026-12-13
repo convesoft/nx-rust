@@ -16,14 +16,14 @@ const artifactPackages: Readonly<Record<ArtifactKind, string>> = {
 };
 
 /**
- * Whether a crate produces an artifact of the kind (`DES-ARTIFACT-STEPS`):
+ * Whether a crate produces an artifact of the kind:
  * its library target has the crate type `cdylib` and it depends directly,
  * through a normal dependency, on `napi` for a Node addon or on
  * `wasm-bindgen` for a wasm package, also one declared for one platform
  * only. An `artifacts` list in the crate's `[package.metadata.nx]` replaces
  * the inference.
  */
-// @mara implements DES-ARTIFACT-STEPS
+// @mara implements REQ-ARTIFACT-TARGETS
 export function producesArtifact(subject: ArtifactSubject, kind: ArtifactKind): boolean {
   const { pkg } = subject;
   if (pkg === undefined) {

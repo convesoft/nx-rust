@@ -72,7 +72,7 @@ export {
 
 /**
  * The profiles whose artifacts Cargo puts in another profile's folder, which
- * the outputs of `build` and `doc` cannot name (`DES-OUTPUTS`), with what to
+ * the outputs of `build` and `doc` cannot name, with what to
  * build with instead.
  */
 const renamedProfiles: Readonly<Record<string, string>> = {
@@ -95,7 +95,7 @@ const targetTools: Partial<Record<InferredTargetName, OptionalToolId>> = {
 
 /**
  * Runs one task of an inferred target that Nx runs on its own, as with
- * `--batch=false`: as a group with one task (`TERM-GROUP`), in the root
+ * `--batch=false`: as a group with one task, in the root
  * folder of the crate's workspace, with the environment that Nx gives the
  * task and nothing added.
  *
@@ -107,7 +107,7 @@ const targetTools: Partial<Record<InferredTargetName, OptionalToolId>> = {
  * steps that the same group runs in a batch, so that its crate compiles with
  * the features of the whole workspace whatever else runs
  * (`REQ-STABLE-FEATURES`), and prints its part of their output once they
- * have ended, as its result in a batch holds it (`DES-BATCH`).
+ * have ended, as its result in a batch holds it.
  *
  * A problem found before cargo starts fails the task with a message that
  * names it and runs no cargo. An option that the task ignores gets a warning
@@ -118,14 +118,12 @@ const targetTools: Partial<Record<InferredTargetName, OptionalToolId>> = {
  * `NX_RUST_ALLOW_UNSUPPORTED_NX` lets the plugin run with, which the Nx
  * daemon keeps out of the terminal. The project's keys hold a digest of them,
  * so that a cache hit replays the warnings of the graph that the command
- * uses (`DES-DIAGNOSTICS`, "Warnings where they are seen"), apart from those
+ * uses, apart from those
  * about Cargo configuration that Nx does not hash, which no key holds. When
  * the executor's context says that Nx runs verbosely, the task prints each
- * cargo command right before cargo starts, after every warning
- * (`DES-INVOCATION`, "Printing the command"); otherwise it prints nothing of
+ * cargo command right before cargo starts, after every warning; otherwise it prints nothing of
  * it.
  */
-// @mara implements DES-INVOCATION
 // @mara implements REQ-CARGO-UNCHANGED
 // @mara implements REQ-NO-MANIFEST-WRITES
 // @mara implements REQ-VERBOSE-COMMAND
@@ -140,8 +138,7 @@ export async function runTask(
   }
   // The task's environment without the variables by which Nx tells the task
   // how it runs and records it, which a batch cannot give its tasks: every
-  // check and every cargo command of the task uses it, as in a batch
-  // (`DES-BATCH`).
+  // check and every cargo command of the task uses it, as in a batch.
   let prepared: PreparedTask;
   let planned: PlannedGroup<PreparedTask>;
   let invocation: GroupInvocation;
@@ -162,8 +159,7 @@ export async function runTask(
     }
     prepared = prepareTask(executor, options, context, env);
     // Two builds of one crate into one folder in one command, which no stage
-    // keeps apart, fail before cargo runs, as in a batch (`DES-BATCH`, "Files
-    // that a batch stores").
+    // keeps apart, fail before cargo runs, as in a batch.
     const graphTask = prepared.target === "build" ? graphTaskOf(context) : undefined;
     const refused =
       graphTask === undefined
@@ -198,9 +194,8 @@ export async function runTask(
   const verbose = taskRunsVerbosely(context);
   // `napi-build` runs its compile with variables of its own and its
   // post-processing after it, and `wasm-build` the wasm-bindgen CLI after its
-  // compile, whichever way their groups select (`DES-NAPI`, `DES-WASM`). A
-  // task that selects affected tests runs steps 1 and 2 before its nextest
-  // command (`DES-TEST-RUN`), as in a batch.
+  // compile, whichever way their groups select. As in a batch, select and
+  // widen affected tests before running nextest.
   if (
     planned.selection.kind === "workspace" ||
     prepared.napi !== undefined ||
@@ -208,8 +203,7 @@ export async function runTask(
     prepared.testMode?.selects === true
   ) {
     // A whole-workspace `build` and the compile of `napi-build` and
-    // `wasm-build` build in a stage of their own, as in a batch (`DES-BATCH`,
-    // "Staged builds").
+    // `wasm-build` build in a stage of their own, as in a batch.
     const [result] = await runTargetGroup(
       [{ prepared, invocation, context }],
       planned.selection,
@@ -237,7 +231,7 @@ export async function runTask(
   }
   // As after a group's cargo calls (runGroup): the check lists the files as
   // cargo left them, whatever in this process read Nx's workspace context
-  // before (`DES-BUILD-INPUT-CHECK`, point 5). Nothing does in Nx 24.0.6,
+  // before. Nothing does in Nx 24.0.6,
   // which leaves the reset nothing to clear.
   if (invocation.inputCheck !== undefined) {
     resetNxWorkspaceContext(context.root);
@@ -254,7 +248,7 @@ export async function runTask(
 
 /**
  * A task whose checks before cargo have passed, waiting for the cargo
- * command of its group (`TERM-GROUP`): what its command depends on, and
+ * command of its group: what its command depends on, and
  * what the task does after the command.
  */
 export interface PreparedTask {
@@ -266,9 +260,9 @@ export interface PreparedTask {
   options: CargoTargetOptions;
   /** The binary's arguments, for `run`; empty for every other target. */
   binaryArguments: string[];
-  /** One warning line per option that the task ignores (`DES-UNKNOWN-OPTIONS`). */
+  /** One warning line per option that the task ignores. */
   warnings: string[];
-  /** Whether the command runs in locked mode (`DES-INVOCATION`). */
+  /** Whether the command runs in locked mode. */
   locked: boolean;
   /** The workspace's root folder, relative to the repository root. */
   workspaceRoot: string;
@@ -283,24 +277,23 @@ export interface PreparedTask {
   /**
    * On a cached `build` or `doc` whose outputs name the artifact directory:
    * the target's metadata, against which the group's directories are
-   * checked before cargo builds (`DES-OUTPUTS`).
+   * checked before cargo builds.
    */
   artifactCheck?: TargetCargoMetadata;
   /**
    * On a crate's `build`, `napi-build` and `wasm-build`: what graph creation
-   * reported for the records (`DES-BUILD-INPUT-CHECK`).
+   * reported for the records.
    */
   records?: BuildRecordSource;
-  /** On `napi-build`: what its compile and post-processing need (`DES-NAPI`). */
+  /** On `napi-build`: what its compile and post-processing need. */
   napi?: NapiTask;
-  /** On `wasm-build`: what its post-processing needs (`DES-WASM`). */
+  /** On `wasm-build`: what its post-processing needs. */
   wasm?: WasmTask;
   /**
    * Whether the target's own options, which the crate's table, a
    * `project.json` or a `targetDefaults` entry give it, set a feature set:
    * features, all features or no default features. Such a task forms a
-   * group of one crate whatever else runs ("Groups of one crate" in
-   * `DES-BATCH`); a feature set that a configuration or the command line
+   * group of one crate whatever else runs; a feature set that a configuration or the command line
    * gives every task of a run does not count.
    */
   ownFeatureSet?: boolean;
@@ -311,20 +304,20 @@ export interface PreparedTask {
   testRunner?: TestRunner;
   /**
    * The feature-unification strategy of the task's workspace, as graph
-   * creation recorded it in the project's metadata (`DES-UNIFICATION`);
+   * creation recorded it in the project's metadata;
    * `workspace-build` where it recorded none, and where absent.
    */
   featureUnification?: "hakari" | "cargo" | "workspace-build";
   /**
    * Under `hakari`, the triples of `platforms` that graph creation recorded:
    * a task that builds for another triple, or on another host, forms a
-   * group of one crate ("Triples that `platforms` does not list").
+   * group of one crate.
    */
   hakariPlatforms?: string[];
   /**
    * On `test` in a workspace that uses selection: the test mode, decided
-   * from the task's environment by the rule of the target's mode input
-   * (`DES-TEST-MODE`), and the line that says at the top of the task's
+   * from the task's environment by the rule of the target's mode input, and the line that
+   * says at the top of the task's
    * output which suite it runs and why.
    */
   testMode?: {
@@ -336,7 +329,7 @@ export interface PreparedTask {
     selects: boolean;
     note?: string;
   };
-  /** Under `hakari`, the hack crate's package name (`DES-NAPI`). */
+  /** Under `hakari`, the hack crate's package name. */
   hakariPackage?: string;
   /** The task's environment, with which its checks ran and its cargo runs. */
   env: NodeJS.ProcessEnv;
@@ -356,25 +349,24 @@ export interface PreparedTask {
  *   the task's environment and Cargo's configuration pick a triple whose
  *   folder the plugin cannot name or other triples than its outputs name,
  *   or is cached while its `targetTriple` option is `host-tuple` or a
- *   target specification file (`DES-OUTPUTS`), when `NX_RUST_LOCKED` is
+ *   target specification file, when `NX_RUST_LOCKED` is
  *   neither `true` nor `false`, when `args` does not split into words, when
- *   the run gives `pluginVersion` another value than the target's
- *   (`DES-PLUGIN-OPTIONS`), when a task whose target hashes digests does not
+ *   the run gives `pluginVersion` another value than the target's, when a task whose target hashes digests does not
  *   depend on its workspace's lockfile task in a run that does not exclude
- *   task dependencies (`DES-LOCKFILE-HASHING`), when the run holds the
+ *   task dependencies, when the run holds the
  *   `build` of a crate whose `test` replaces its executables without an
- *   order between the two (`DES-TARGETS`), or when the tool that the target
+ *   order between the two, or when the tool that the target
  *   runs besides cargo is not installed where `env` and the workspace root
- *   say (`DES-DIAGNOSTICS`), or when `NX_RUST_TEST_MODE` has another value
+ *   say, or when `NX_RUST_TEST_MODE` has another value
  *   than `full` or `affected` for a `test` in a workspace that uses
- *   selection (`DES-TEST-MODE`). The checks of what reaches the task's key, the
+ *   selection. The checks of what reaches the task's key, the
  *   cache guard, `pluginVersion` and the lockfile dependency, and the check
  *   of the order of `test` and `build` all run before the check for the tool.
  */
-// @mara implements DES-OUTPUTS
-// @mara implements DES-PLUGIN-OPTIONS
-// @mara implements DES-DIAGNOSTICS
-// @mara implements DES-TEST-MODE
+// @mara implements REQ-CACHE-OUTPUTS
+// @mara implements REQ-METADATA-OVERRIDES
+// @mara implements REQ-DIAGNOSTICS
+// @mara implements REQ-TEST-MODE-KEY
 export function prepareTask(
   executor: PluginExecutor,
   options: CargoTargetOptions,
@@ -391,7 +383,7 @@ export function prepareTask(
     );
   }
   // Dotenv files whose expansion would differ between the ways of running
-  // the task (`DES-BATCH`, "Dotenv files").
+  // the task.
   let dotenv: string | undefined;
   try {
     if (context.projectGraph === undefined) {
@@ -440,8 +432,7 @@ export function prepareTask(
     );
   }
   // A file of this task that another project's target writes too, where
-  // graph creation did not see that project (`DES-OUTPUTS`, "Files of one
-  // name"): only a task that Nx caches can store it.
+  // graph creation did not see that project: only a task that Nx caches can store it.
   const shared =
     context.target?.cache === true &&
     (metadata.target === "build" ||
@@ -470,13 +461,13 @@ export function prepareTask(
       );
     }
     // The outputs take the option's value for the triple's folder, which
-    // cargo names otherwise for some values (`DES-OUTPUTS`).
+    // cargo names otherwise for some values.
     if (context.target?.cache === true && namesTriple(options)) {
       checkOptionTriple(task, metadata.target, options.targetTriple as string, context, env);
     }
     // The outputs name the folder of the triple in the option, and else of
     // what the configuration and the graph's environment picked, unless
-    // the plugin cannot name that (`DES-OUTPUTS`).
+    // the plugin cannot name that.
     if (
       context.target?.cache === true &&
       !namesTriple(options) &&
@@ -569,8 +560,7 @@ export function prepareTask(
       }
       // Under `hakari`, a task that shares its command compares every
       // member's digest, although its key holds its own: its result rests
-      // on the drift check, which judged the whole lockfile
-      // (`DES-LOCKFILE-HASHING`, "Post-check").
+      // on the drift check, which judged the whole lockfile.
       const shared =
         strategy === "hakari"
           ? heldMembers(metadata.digests, true, lockfileTask.members)
@@ -597,12 +587,11 @@ export function prepareTask(
   }
   // The test mode, by the rule of the mode input that the key holds, from
   // the task's own environment; a task run on its own and one in a batch
-  // get the same (`DES-TEST-MODE`).
+  // get the same.
   let testModeDecision: PreparedTask["testMode"];
   if (metadata.target === "test" && metadata.affectedTests !== true) {
     // Graph creation refuses the option set to true in stored configuration,
-    // so a value here comes from the command line or a forwarding task
-    // (`DES-PLUGIN-OPTIONS`).
+    // so a value here comes from the command line or a forwarding task.
     if (examined.options.affectedTests === true) {
       throw new TaskError(
         `${task}: this run sets "affectedTests" to true, as --affectedTests=true on the command line does, but the Cargo workspace in ${cargo.workspaceManifest} does not use the selection of affected tests, so the option can only turn it off. Remove it, or turn selection on with affectedTests = true under [workspace.metadata.nx] in ${cargo.workspaceManifest}. The task does not run, so that Nx stores no result for it.`,
@@ -616,8 +605,7 @@ export function prepareTask(
     }
     const optedOut = examined.options.affectedTests === false;
     // A task that runs one test target never selects: what it runs is all
-    // that its key, which holds the option, promises (`DES-TEST-MODE`,
-    // `DES-TEST-RUN`, "One test target").
+    // that its key, which holds the option, promises.
     const selectedTarget = selectedTestTarget("test", examined.options);
     const selects = mode.kind === "affected" && !optedOut && selectedTarget === undefined;
     const neededBy = `the selection of affected tests of the ${targetName} target of ${cargo.packageName ?? projectName}, whose Cargo workspace in ${describeFolder(workspaceRoot)} turns it on (affectedTests), in test mode ${testModeText(mode)}`;
@@ -635,7 +623,7 @@ export function prepareTask(
       }
       // In affected mode the task cannot select without it; in mode full it
       // runs the full suite, and the missing tool would show only in a run
-      // that selects (`DES-DIAGNOSTICS`).
+      // that selects.
       if (selects) {
         throw new TaskError(`${task}: ${error.message}`);
       }
@@ -649,7 +637,7 @@ export function prepareTask(
       .join("\n");
     testModeDecision = { mode, selects, ...(note === "" ? {} : { note }) };
   }
-  // The checks of `napi-build` before cargo (`DES-NAPI`), after those of
+  // The checks of `napi-build` before cargo, after those of
   // what reaches the task's key.
   let napi: NapiTask | undefined;
   if (metadata.target === "napi-build" && cargo.packageName !== undefined) {
@@ -668,7 +656,7 @@ export function prepareTask(
       throw error instanceof NapiTaskError ? new TaskError(error.message) : error;
     }
   }
-  // The checks of `wasm-build` before cargo (`DES-WASM`), after those of
+  // The checks of `wasm-build` before cargo, after those of
   // what reaches the task's key.
   let wasm: WasmTask | undefined;
   if (metadata.target === "wasm-build" && cargo.packageName !== undefined) {
@@ -747,7 +735,7 @@ export function prepareTask(
 
 /**
  * Whether options set a feature set other than the default features:
- * features, all features or no default features (`DES-FEATURE-SETS`).
+ * features, all features or no default features.
  */
 function setsFeatureSet(options: Record<string, unknown> | undefined): boolean {
   if (options === undefined) {

@@ -17,13 +17,13 @@ export function pluginVersion(): string {
 }
 
 /**
- * How the plugin's version reaches each task's key (`DES-INPUTS`, "Plugin").
+ * How the plugin's version reaches each task's key.
  *
  * Through `externalDependencies` naming the plugin's package wherever the
  * plugin can establish that Nx has an npm node for it: Nx analyses the JS
  * lockfile, and that lockfile lists the package with a version from a
  * registry. Naming a package without a node would fail the hash of every
- * Rust task (`EVD-NX-24-PLUGIN-VERSION`), so in any other case, and also
+ * Rust task, so in any other case, and also
  * when the plugin runs from another folder than the installed package, as
  * when `nx.json` names it by path, the plugin's version goes into the target
  * option `pluginVersion` instead.
@@ -37,7 +37,7 @@ export function pluginVersion(): string {
  * `pnpm-lock.yaml`, `package-lock.json` and `yarn.lock`, not in bun's
  * lockfiles.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export async function pluginInput(
   workspaceRoot: string,
   nxJson: NxJsonConfiguration | undefined,

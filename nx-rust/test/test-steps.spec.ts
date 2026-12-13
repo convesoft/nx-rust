@@ -31,8 +31,7 @@ import {
 import { superviseChild } from "../src/executors/test-runner";
 import { pluginPackage, testEnvironment } from "./harness";
 
-// The parts of VER-BATCHING ("The runner and the check") and VER-TESTING
-// (a runner the user configured) that need no Nx: the selecting runner
+// Runner tests without Nx: the selecting runner
 // started directly, the check of the test binaries' step against cargo's
 // messages and the record, the doctest step's list, the detection of a
 // configured runner and the groups of one crate for a non-host triple.

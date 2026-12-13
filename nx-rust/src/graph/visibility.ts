@@ -6,7 +6,7 @@ import { loadWorkspaceContext } from "../compatibility/nx-bridge";
  * Which of `files`, relative to the repository root, are in the files that
  * Nx sees: those that `.gitignore` and `.nxignore` files and Nx's fixed
  * exclusions leave in its workspace context. Nx hashes no other file, and a
- * fileset that names one has no effect (`EVD-NX-24-FILE-INPUTS`).
+ * fileset that names one has no effect.
  *
  * It asks Nx's workspace context, through the daemon where one serves the
  * command, as Nx's own plugins do. Where the installed Nx lacks that part,

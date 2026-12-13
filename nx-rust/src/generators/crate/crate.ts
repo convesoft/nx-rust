@@ -17,7 +17,7 @@ export interface CrateGeneratorSchema {
 }
 
 /** Creates a library crate with `cargo new --lib`. */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-CRATE-GENERATORS
 export function libraryGenerator(
   tree: Tree,
   options: CrateGeneratorSchema,
@@ -26,7 +26,7 @@ export function libraryGenerator(
 }
 
 /** Creates a binary crate with `cargo new --bin`. */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-CRATE-GENERATORS
 export function binaryGenerator(
   tree: Tree,
   options: CrateGeneratorSchema,

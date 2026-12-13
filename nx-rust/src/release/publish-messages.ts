@@ -18,8 +18,7 @@ const hakariPublishing = "https://docs.rs/cargo-hakari/latest/cargo_hakari/publi
 /**
  * The check _Dependencies published elsewhere_: the registry that the
  * dependency's entry points to has to be established as the dependency's
- * own target registry, which only three cases do (`DES-RELEASE`, "Where a
- * dependency points").
+ * own target registry, which only three cases do.
  *
  * @returns The failure message, or `undefined` where the check passes.
  */
@@ -85,12 +84,12 @@ export function publishedElsewhere(
 }
 
 /**
- * The message of a task whose options hold `registry` (`DES-RELEASE`,
- * "Options"; `ADR-PUBLISH-REGISTRY-OPTION`): where the value came from, as
+ * The message of a task whose options hold `registry` (`ADR-PUBLISH-REGISTRY-OPTION`):
+ * where the value came from, as
  * the overrides of the task graph tell it, Cargo's own ways to choose a
  * registry, and how npm packages alone get one.
  */
-// @mara implements DES-RELEASE
+// @mara implements ADR-PUBLISH-REGISTRY-OPTION
 export function registryOptionMessage(label: string, value: unknown, task: Task): string {
   const source = passedToCommand(task, "registry", value)
     ? `${label}: the option \`registry\` (${valueText(value)}) was passed to \`nx release publish\`, and nx-rust does not map it to a Cargo registry. Nothing was published.`
@@ -105,7 +104,7 @@ export function registryOptionMessage(label: string, value: unknown, task: Task)
   ].join("\n");
 }
 
-/** The line of a task that ignores one of npm's options `tag`, `access` and `otp` (`DES-RELEASE`, "Options"). */
+/** The line of a task that ignores one of npm's options `tag`, `access` and `otp`. */
 export function npmOptionLine(label: string, name: string, value: unknown, task: Task): string {
   const source = passedToCommand(task, name, value)
     ? "passed to `nx release publish`"
@@ -123,8 +122,8 @@ export function notVerifiedMessage(
 
 /**
  * A crate of the run that depends on a crate whose task the executor
- * received and failed before it read that crate, as by the dotenv check
- * (`DES-RELEASE`, "Dotenv files"): the dependency's registry and version cannot be
+ * received and failed before it read that crate, as by the dotenv check: the dependency's
+ * registry and version cannot be
  * told without that task's environment, so the crate is not published.
  */
 export function refusedDependencyMessage(
@@ -149,12 +148,12 @@ export function publishFirstMessage(
 }
 
 /**
- * The check _Unpublished dependencies_ (`DES-RELEASE`): a dependency that is
+ * The check _Unpublished dependencies_: a dependency that is
  * not published to the registry that its entry points to, through
  * `publish = false` or a `publish` list that does not hold that registry by
  * the entry's own name, `crates-io` for crates.io, fails the crate, because
  * cargo packages the dependency for that registry whatever its `publish`
- * says (`EVD-CARGO-PUBLISH`). Where the entry points to a registry whose
+ * says. Where the entry points to a registry whose
  * name the executor did not find, a `publish` list cannot be compared with
  * it, and the crate fails as well. For a hack crate, the message adds
  * cargo-hakari's two ways (**Hack crate**).
@@ -162,7 +161,7 @@ export function publishFirstMessage(
  * @param manifest The dependency's manifest, relative to the repository root.
  * @returns The failure message, or `undefined` where the check passes.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function unpublishedMessage(
   task: { label: string; crate: { name: string } },
   link: DependencyLink,
@@ -216,7 +215,7 @@ export function replacedCratesIoAdvice(crate: string): string {
   return `The Cargo configuration replaces crates.io, such as with a mirror, so @convesoft/nx-rust cannot establish that its checks ask crates.io, where cargo would upload ${crate}. Publish ${crate} to crates.io from a job whose Cargo configuration does not replace crates.io, or publish it to another registry with \`publish = ["<name>"]\`, registry.default or CARGO_REGISTRY_DEFAULT.`;
 }
 
-/** The message of a lookup that did not establish its source or failed (`DES-RELEASE`, "Lookups"). */
+/** The message of a lookup that did not establish its source or failed. */
 export function lookupFailure(
   task: Prepared,
   crate: Crate,

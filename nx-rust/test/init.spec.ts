@@ -32,7 +32,7 @@ import {
   workspaceCall,
 } from "./harness";
 
-// Checks the parts of VER-SETUP about `init`. An Nx or Cargo release that the
+// Tests for `init`. An Nx or Cargo release that the
 // machine does not have is faked where the plugin reads its version, as in
 // compatibility.spec.ts.
 
@@ -98,6 +98,7 @@ function notNeededLine(output: string): string | undefined {
   return output.split("\n").find((line) => line.includes("not needed by your settings"));
 }
 
+// @mara verifies REQ-INIT
 describe("init", () => {
   it("declares no options", () => {
     const schema = JSON.parse(
@@ -1111,7 +1112,7 @@ describe("init's report of tools", () => {
 
 describe("init's list of build directories inside the repository", () => {
   // Cargo writes to the folder that the system reaches through the path that
-  // it reports, which decides and names the directory (DES-DIAGNOSTICS).
+  // it reports, which decides and names the directory.
   let tools: ToolFolders;
   let root: string;
 

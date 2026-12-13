@@ -17,7 +17,7 @@ export interface DeclaredFiles {
    * of the plugin's projects below where it starts.
    */
   filesets: InputDefinition[];
-  /** The problems of `DES-DIAGNOSTICS` that the patterns have; graph creation stops on any. */
+  /** Problems with the patterns; graph creation stops on any. */
   problems: string[];
   /** The patterns that gave filesets, as resolved, for {@link failOnUncoveredProjectFolders}. */
   patterns: DeclaredPattern[];
@@ -86,7 +86,7 @@ const parentAfterGlob = /(^|[/{,])\.\.($|[/},])/;
 
 /**
  * Turns the `fileInputs` patterns of a crate's tables into the filesets of
- * `DES-INPUTS` ("Declared files"): each pattern resolved against the folder
+ * Declared files include each pattern resolved against the folder
  * of the manifest that holds it, as `{workspaceRoot}/<path>` with
  * `includeIgnored`, so that Nx hashes a declared file that Git ignores.
  *
@@ -95,7 +95,7 @@ const parentAfterGlob = /(^|[/{,])\.\.($|[/},])/;
  * first one with a glob character, is resolved here as the system resolves
  * it, the symbolic links in it included. Nx keeps the hash of a link to a
  * file until the link itself changes, and matches changed files by their
- * own paths (`EVD-NX-24-FILE-INPUTS`). The pattern therefore gives a
+ * own paths. The pattern therefore gives a
  * fileset for each link that its fixed part passes, at the path where the
  * link itself lies, so that a change to the link is seen, and one for the
  * real path with the rest of the pattern, so that a change to what the
@@ -105,7 +105,7 @@ const parentAfterGlob = /(^|[/{,])\.\.($|[/},])/;
  * Each alternative of the pattern's braces counts as a pattern of its own
  * from here on, as Nx reads a fileset whose braces hold names, also for the
  * braces that Nx leaves to its glob: each gets its own fixed part, links and
- * filesets (`DES-INPUTS`, "Patterns over project folders"). A pattern that
+ * filesets. A pattern that
  * names folders counts everything below them ({@link namesFolders}): Nx does
  * so for a path without a glob, and for a glob the pattern also gives the
  * fileset with `/**` after it.
@@ -113,8 +113,8 @@ const parentAfterGlob = /(^|[/{,])\.\.($|[/},])/;
  * Nx matches an `includeIgnored` fileset only against the files of the
  * deepest project whose folder holds the folder it is read from, and not
  * against those of a project in a folder below it; one that no project's
- * folder holds, other than the repository root's, against every file
- * (`EVD-NX-24-FILESET-SCOPE`). For each folder of a project of `scope` below
+ * folder holds, other than the repository root's, against every file. For each folder of
+ * a project of `scope` below
  * that folder, the pattern therefore also gives a fileset that starts in
  * that folder and names the files below it that the pattern names, matched
  * as Nx matches them ({@link patternsBelow}), so that Nx counts them for the
@@ -136,10 +136,8 @@ const parentAfterGlob = /(^|[/{,])\.\.($|[/},])/;
  * @param repositoryRoot The absolute path of the repository root.
  * @param scope The crate and the folders of the projects of the plugin's entry.
  */
-// @mara implements DES-INPUTS
 // @mara implements REQ-BUILD-SCRIPT-INPUTS
 // @mara implements REQ-FILE-INPUTS-HASHABLE
-// @mara implements DES-DIAGNOSTICS
 export function declaredFiles(
   fileInputs: readonly FileInput[],
   workspace: Pick<CargoWorkspace, "root" | "report">,
@@ -349,8 +347,7 @@ export function pluginProjectRoots(
  *
  * Nx matches an `includeIgnored` fileset only against the files of the
  * deepest project whose folder holds the folder that the fileset is read
- * from, and leaves out the projects in folders below it
- * (`EVD-NX-24-FILESET-SCOPE`). `declaredFiles` adds a fileset for each folder
+ * from, and leaves out the projects in folders below it. `declaredFiles` adds a fileset for each folder
  * of the entry's own projects there, but projects that other plugins or
  * entries create are known only here. For each project in a folder below
  * the fixed part of a pattern that a project's folder holds, the files that
@@ -369,9 +366,6 @@ export function pluginProjectRoots(
  * @throws {Error} Naming the manifest, the pattern, its crates and the
  *   project for each folder, with the patterns that would cover it.
  */
-// @mara implements DES-INPUTS
-// @mara implements REQ-FILE-INPUTS-HASHABLE
-// @mara implements DES-DIAGNOSTICS
 export function failOnUncoveredProjectFolders(
   patterns: readonly DeclaredPattern[],
   projects: CreateDependenciesContext["projects"],

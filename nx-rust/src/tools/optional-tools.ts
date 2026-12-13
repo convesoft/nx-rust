@@ -20,7 +20,7 @@ export interface ToolWorkspace {
   affectedTests?: true;
   /**
    * The feature-unification strategy that graph creation chose for the
-   * workspace (`DES-UNIFICATION`); `workspace-build` where absent.
+   * workspace; `workspace-build` where absent.
    */
   featureUnification?: "hakari" | "cargo" | "workspace-build";
 }
@@ -80,7 +80,7 @@ export const cargoDenyConfigurationFiles = ["deny.toml", ".deny.toml", ".cargo/d
 export { wasmTriple };
 
 /**
- * The tools of the table in `DES-GENERATORS`, in its order. `init` reports
+ * The optional tools in report order. `init` reports
  * the missing ones, and a task that runs a missing one fails
  * ({@link requireTool}); the rows of the wasm tools are one row there.
  *
@@ -91,7 +91,7 @@ export { wasmTriple };
  * a `napi-build` target, and the `wasm-bindgen` CLI and the wasm target
  * where a crate has a `wasm-build` target.
  */
-// @mara implements DES-GENERATORS
+// @mara implements REQ-INIT
 export const optionalTools: readonly OptionalTool[] = [
   {
     id: "cargo-nextest",
@@ -122,7 +122,7 @@ export const optionalTools: readonly OptionalTool[] = [
   {
     // cargo-affected runs llvm-profdata and llvm-cov to collect coverage; it
     // looks for them in the toolchain's sysroot, then through xcrun on macOS,
-    // then on PATH (`DES-BASELINE`).
+    // then on PATH.
     id: "llvm-tools",
     name: "the llvm-tools component (llvm-cov and llvm-profdata)",
     install:
@@ -227,7 +227,7 @@ export const optionalTools: readonly OptionalTool[] = [
  * one phrase each, such as "the deny target that rust/deny.toml gives the
  * Cargo workspace in rust": it names the tool, what needs it and how to get
  * it. `init` reports it as a warning, a task that starts without the tool
- * fails with it (`DES-DIAGNOSTICS`).
+ * fails with it.
  */
 export function missingToolMessage(tool: OptionalTool, neededBy: readonly string[]): string {
   const needs = neededBy.length === 1 ? "needs" : "need";
@@ -250,7 +250,7 @@ export class MissingToolError extends Error {
  * Fails when the tool `id` is not installed. The executors call it when a
  * task that runs the tool starts, before cargo runs, so that the task fails
  * with a message that names the tool, what needs it and how to get it; the
- * plugin installs nothing (`DES-DIAGNOSTICS`, `ADR-V1-SCOPE`).
+ * plugin installs nothing (`ADR-V1-SCOPE`).
  *
  * @param neededBy What needs the tool, such as "the audit target of the
  *   Cargo workspace in rust".
@@ -258,7 +258,7 @@ export class MissingToolError extends Error {
  *   wasm target, the folder its cargo runs in.
  * @throws {MissingToolError} When the tool is not installed.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 export function requireTool(
   id: OptionalToolId,
   neededBy: string,

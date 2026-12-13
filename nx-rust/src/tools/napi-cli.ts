@@ -32,7 +32,7 @@ export function installedNapiCli(folder: string): InstalledNapiCli | undefined {
   }
 }
 
-/** The CLI's exported functions that `napi-build` calls (`DES-NAPI`, `EVD-NAPI-POSTPROCESS`). */
+/** The CLI's exported functions that `napi-build` calls. */
 export interface NapiCliFunctions {
   readNapiConfig(
     path: string,

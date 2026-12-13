@@ -23,7 +23,7 @@ import {
   withoutColours,
 } from "./harness";
 
-// Checks groups 1, 2, 3 and 5 of VER-RELEASE: `nx release version` with the
+// Release checks: `nx release version` with the
 // plugin's version actions, with the real Nx and cargo, in copies of the
 // release-crates fixture that are made git repositories. Versioning reads no
 // registry, so no test starts one, and the lockfile step that follows a run
@@ -261,7 +261,8 @@ const dependentsOfBase = [
   "xtask",
 ];
 
-describe("nx release version with the plugin's version actions (VER-RELEASE)", () => {
+// @mara verifies REQ-RELEASE
+describe("nx release version with the plugin's version actions", () => {
   describe("bumps", () => {
     it(
       "writes a crate's own version into its [package] and an inherited one once into [workspace.package], read from the manifests",
@@ -463,6 +464,7 @@ describe("nx release version with the plugin's version actions (VER-RELEASE)", (
     );
   });
 
+  // @mara verifies ADR-RELEASE-DEPENDENTS
   describe("dependents", () => {
     it(
       "bumps the crates that depend on a bumped crate through a normal or build dependency with a version requirement, and no others",
@@ -1123,7 +1125,7 @@ describe("nx release version with the plugin's version actions (VER-RELEASE)", (
             },
             async (workspace) => {
               // The graph keeps an edge for the redirection, a possible use
-              // where it cannot tell the source, as DES-PROJECT-GRAPH says.
+              // where it cannot tell the source, as Nx reports it.
               const graph = await workspace.graph();
               expect(
                 graph.dependencies.some(

@@ -1,6 +1,5 @@
 /**
- * The selecting runner of the test binaries' step under `workspace-build`
- * (`DES-TEST-RUN`, "The selecting runner" and "The runner program"). Cargo
+ * The selecting runner of the test binaries' step under `workspace-build`. Cargo
  * starts it, as `target.<host>.runner`, for every test executable of the
  * workspace, with the program and its arguments as its own arguments, in
  * the package's folder and with the package's name in `CARGO_PKG_NAME`. The
@@ -28,7 +27,7 @@
  * by absolute paths, and imports only Node's own modules. It starts nothing
  * through `PATH`.
  */
-// @mara implements DES-TEST-RUN
+// @mara implements ADR-TEST-SELECTING-RUNNER
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";

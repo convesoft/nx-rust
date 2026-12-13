@@ -10,9 +10,8 @@ export const clippyConfigurationEnd = "end of clippy configuration";
  * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the
  * configuration files that cargo reads for a command started in
  * `workspaceRoot`, the files that `include` adds among them, each once and
- * in the order of {@link tableSettings} (`DES-INPUTS`, "Clippy's
- * configuration folder"). Cargo gives clippy-driver such a value as
- * `CLIPPY_CONF_DIR` (`EVD-CLIPPY-RUSTFMT-CONFIG-LOOKUP`): a string, or the
+ * in the order of {@link tableSettings}. Cargo gives clippy-driver such a value as
+ * `CLIPPY_CONF_DIR`: a string, or the
  * `value` of a table, as it is written, which clippy resolves from the
  * workspace root where it is relative, and with `relative = true` resolved
  * against the folder that holds the `.cargo` folder of the file. Which of
@@ -22,7 +21,7 @@ export const clippyConfigurationEnd = "end of clippy configuration";
  *
  * @param env Where `CARGO_HOME` is read from.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-INPUT-FILES
 export function configuredClippyFolders(workspaceRoot: string, env: NodeJS.ProcessEnv): string[] {
   const folders = tableSettings(workspaceRoot, env, "env", "CLIPPY_CONF_DIR").flatMap(
     ({ file, value }) => {
@@ -42,8 +41,7 @@ export function configuredClippyFolders(workspaceRoot: string, env: NodeJS.Proce
 
 /**
  * The command of the runtime input of `lint` that carries the Clippy
- * configuration that `CLIPPY_CONF_DIR` can select into the key
- * (`DES-INPUTS`, "Clippy's configuration folder"). The `env` input of the
+ * configuration that `CLIPPY_CONF_DIR` can select into the key. The `env` input of the
  * variable hashes only its value, the folder's path, Cargo's `[env]` can set
  * it where Nx's environment does not, and Nx hashes no file outside the
  * repository.
@@ -57,7 +55,7 @@ export function configuredClippyFolders(workspaceRoot: string, env: NodeJS.Proce
  * a relative folder starts, and from the folder, with symbolic links
  * followed, up to the file system's root, looks for `.clippy.toml` and
  * `clippy.toml`, as clippy does, and stops at the first folder that holds
- * either (`EVD-CLIPPY-RUSTFMT-CONFIG-LOOKUP`). There it prints each of the
+ * either. There it prints each of the
  * two that exists and is no folder, with its name and size and then its
  * content, so that it need not decide which of them clippy takes, and then
  * {@link clippyConfigurationEnd}. It prints a line that says so in place of
@@ -73,7 +71,6 @@ export function configuredClippyFolders(workspaceRoot: string, env: NodeJS.Proce
  * @param configured The folders that the workspace's Cargo configuration
  *   names ({@link configuredClippyFolders}).
  */
-// @mara implements DES-INPUTS
 export function clippyConfigurationCommand(
   workspaceRoot: string,
   configured: readonly string[] = [],

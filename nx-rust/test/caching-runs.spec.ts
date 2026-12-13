@@ -30,11 +30,8 @@ import {
   workspaceArgs,
 } from "./harness";
 
-// Checks with real Nx runs of the plugin's executor what the caching of
-// nxr-fy4t4k stores and restores: the parts of VER-CARGO-UNCHANGED about
-// cache entries and restores, the missing-toolchain case of VER-CACHE-KEYS
-// and its runs with a compiler that a setting names,
-// and the cases of VER-TARGET-DEFAULT-GUARD where the artifact directory
+// Nx runs check cache restores with a missing toolchain, a configured
+// compiler, and target defaults where the artifact directory
 // lies outside the repository. caching.spec.ts checks the declared inputs
 // and outputs, cache-keys.spec.ts the keys, target-defaults.spec.ts the
 // other cases of the report.
@@ -191,7 +188,7 @@ describe("a run with the plugin's executor", () => {
   );
 
   it(
-    "runs a cached task again while the toolchain it uses is missing, also when Nx caches failures (VER-CACHE-KEYS)",
+    "runs a cached task again while the toolchain it uses is missing, also when Nx caches failures",
     async () => {
       // The toolchain comes from a .env that Git ignores, so that only it changes.
       const workspace = FixtureWorkspace.create("crate-shapes", {
@@ -218,7 +215,7 @@ describe("a run with the plugin's executor", () => {
         expect(second.status).toBe(1);
         expect(second.output).not.toMatch(new RegExp(hit));
         // Each run's first cargo call, which asks for the crate's package ID
-        // specification before its command (DES-INVOCATION), meets the
+        // specification before its command, meets the
         // missing toolchain with the task's environment, as the command would.
         expect(second.output).toContain(
           "cli:check: `cargo metadata` could not list the members of the Cargo workspace for this task",
@@ -265,7 +262,7 @@ describe("a run with the plugin's executor", () => {
       "To cache them, set build.target-dir in a .cargo/config.toml of the workspace to a folder inside the repository, or unset CARGO_TARGET_DIR.",
     ],
   ])(
-    "repeats the warning of graph creation in the output of a task, and init prints it, where %s (VER-SETUP)",
+    "repeats the warning of graph creation in the output of a task, and init prints it, where %s",
     async (_case, task, env, warning, remedy) => {
       const workspace = FixtureWorkspace.create("two-workspaces", {
         ".cargo/config.toml": (text) =>
@@ -295,7 +292,7 @@ describe("a run with the plugin's executor", () => {
   );
 
   it(
-    "fails graph creation for a targetDefaults entry that caches a target where the plugin leaves it uncached in that project (VER-TARGET-DEFAULT-GUARD)",
+    "fails graph creation for a targetDefaults entry that caches a target where the plugin leaves it uncached in that project",
     async () => {
       const workspace = FixtureWorkspace.create("crate-shapes", {
         "nx.json": (text) =>
@@ -831,7 +828,7 @@ function hostTriple(): string {
   return host;
 }
 
-// The two wrong restores of EVD-CARGO-COMPILER-SELECTION, in real runs:
+// Two compiler changes that used to give stale cache hits:
 // the compiler behind the path that RUSTC names replaced, and build.rustc
 // set in the Cargo home. They need 1.91.0 beside a default toolchain of
 // another version, which CI installs; elsewhere they skip where rustup lacks

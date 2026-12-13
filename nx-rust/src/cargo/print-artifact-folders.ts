@@ -6,7 +6,7 @@ import { pickedTriples, pickText } from "./target-triples";
 /**
  * Prints what decides the folders that cargo writes the artifacts of `build`
  * and `doc` to in a workspace root without `--target`, as graph creation
- * reads it for the outputs (`DES-OUTPUTS`), in two lines of text without a
+ * reads it for the outputs, in two lines of text without a
  * path of the checkout:
  *
  * 1. The triples that cargo builds for, from Cargo's configuration and
@@ -22,13 +22,13 @@ import { pickedTriples, pickText } from "./target-triples";
  * repository root, as its argument, so that their key follows the triples
  * and the artifact directory that the task's cargo will use, also where the
  * graph that the Nx daemon keeps is out of date or a dotenv file of the task
- * moves the directory (`DES-INPUTS`). The directory comes from cargo's
+ * moves the directory. The directory comes from cargo's
  * `cargo metadata --no-deps` report, with `RUSTUP_AUTO_INSTALL=0`, as graph
  * creation asks for it. Where cargo fails, the script prints nothing,
  * writes the reason and cargo's standard error to its own and fails, and
  * the command prints a value that is never repeated instead.
  */
-// @mara implements DES-INPUTS
+// @mara implements REQ-CACHE-OUTPUTS
 function printArtifactFolders(): void {
   const repositoryRoot = process.cwd();
   const workspaceRoot = resolve(repositoryRoot, process.argv[2] ?? ".");
@@ -41,8 +41,7 @@ function printArtifactFolders(): void {
     artifacts = repositoryFolder(directories.artifact, repositoryRoot);
   } catch (error) {
     // What cargo wrote to standard error after the reason, so that the
-    // executor's warning about a failing input shows cargo's own message
-    // (`DES-INPUTS`, "Failing runtime inputs").
+    // executor's warning about a failing input shows cargo's own message.
     const stderr = error instanceof DirectoryReportError ? error.stderr.trim() : "";
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n${stderr === "" ? "" : `${stderr}\n`}`,

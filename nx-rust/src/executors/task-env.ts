@@ -33,8 +33,8 @@ export function toTaskEnvironmentError(error: NxBridgeError): TaskEnvironmentErr
  * The variables by which Nx 24 tells a task how it runs and records the
  * task, not what the task is, and whose value in the task's process depends
  * on the way the task runs: alone or in a batch, with which output style, in
- * a pseudo-terminal or the terminal UI, with `--verbose` or with analytics on
- * (`EVD-NX-24-BATCHES`, "Task environment"). The task's key, `NX_TASK_HASH`,
+ * a pseudo-terminal or the terminal UI, with `--verbose` or with analytics on. The task's
+ * key, `NX_TASK_HASH`,
  * which Nx does not hand a batch; where Nx writes the task's terminal output,
  * whether it captures standard error into it, streams it or prefixes it,
  * which follow the output style and the task's key; `FORCE_COLOR`, which Nx
@@ -50,7 +50,7 @@ export function toTaskEnvironmentError(error: NxBridgeError): TaskEnvironmentErr
  * `NX_SET_CLI`, `NX_ORIGINAL_FORCE_COLOR` and the ready signal's socket and
  * task. The plugin leaves them out of every environment it runs cargo with,
  * for a task run on its own as in a batch, so that no cargo command, build
- * script or test sees them and no result can depend on them (`DES-BATCH`).
+ * script or test sees them and no result can depend on them.
  */
 export const nxRunVariables = [
   "NX_TASK_HASH",
@@ -74,7 +74,7 @@ export const nxRunVariables = [
 /**
  * The variables by which Nx names a task's project, which differ between the
  * tasks of any two crates of one target, so that tasks that share a cargo
- * command could not share an environment with them (`DES-BATCH`): Nx's
+ * command could not share an environment with them: Nx's
  * `NX_TASK_TARGET_PROJECT` and `LERNA_PACKAGE_NAME`. The maintainer decided
  * on 15 November 2026 that cargo never gets them, whether a task runs alone
  * or in a batch (`ADR-TASK-NAME-VARIABLES`); a build script or test that
@@ -85,8 +85,7 @@ export const taskNameVariables = ["NX_TASK_TARGET_PROJECT", "LERNA_PACKAGE_NAME"
 
 /**
  * What Nx sets for the process of a task run on its own after the task's
- * dotenv files and its own variables (`EVD-NX-24-BATCHES`, "Task
- * environment"): the fork's `NX_FORKED_TASK_EXECUTOR`
+ * dotenv files and its own variables: the fork's `NX_FORKED_TASK_EXECUTOR`
  * (`forked-process-task-runner.js`) and then `NX_CLI_SET`, which the task's
  * process sets when it starts (`bin/run-executor.js`). A batch process has
  * both from its start, before the batch lays each task's dotenv files over
@@ -125,12 +124,11 @@ interface ReadinessProjectGraph {
  * The continuous tasks from which Nx 24 gives the task `taskId`, run on its
  * own, `NX_READY_URL`: those that an edge with `waitFor: "ready"` leads to
  * and whose `readyWhen` reports ready by `signal`, the only check of Nx 24
- * that reports a URL (`getReadyUrlEnv` in `task-orchestrator.js` and
- * `mayReportReadyUrl` in `readiness/ready-when.js`, `EVD-NX-24-BATCHES`,
- * "Continuous tasks"). Every other continuous dependency, with another check
- * or none, gives the task nothing that a batch lacks (`DES-BATCH`).
+ * that reports a URL (`getReadyUrlEnv` in `task-orchestrator.js` and `mayReportReadyUrl`
+ * in `readiness/ready-when.js`). Every other continuous dependency, with another check
+ * or none, gives the task nothing that a batch lacks.
  */
-// @mara implements DES-BATCH
+// @mara implements REQ-BATCHING
 export function readyUrlProducers(
   taskId: string,
   taskGraph: ReadinessTaskGraph,
@@ -164,13 +162,12 @@ export function readyUrlProducers(
  * Why the value of each variable that Nx 24 sets, changes or removes on the
  * way from the `nx` command to the process of a task or of a batch depends
  * on how the task runs, in the process where Nx expands a task's dotenv
- * files or where the plugin checks them (`EVD-NX-24-BATCHES`, "Task
- * environment"). Nx expands the dotenv files of a task run on its own in the
+ * files or where the plugin checks them. Nx expands the dotenv files of a task run on its own in the
  * `nx` process, before it adds the task's own variables, and a batch expands
  * them in its own process, which Nx gives variables of its own; the plugin
  * checks them in the task's process or in the batch's. A task whose dotenv
  * files make Nx look one of them up fails, alone as in a batch
- * ({@link dotenvProblem}, `DES-BATCH`).
+ * ({@link dotenvProblem}).
  *
  * Each of them is also left out of cargo's environment
  * ({@link nxRunVariables}), set or removed by Nx after the dotenv files for
@@ -226,8 +223,7 @@ export const runDependentVariables: Readonly<Record<string, string>> = {
  * layer gives them in every way of running the task. Nx's pseudo-terminal
  * lays the environment that Nx built for a task run on its own over the
  * `nx` process's own, so that a variable which that layer leaves without a
- * value comes back with the `nx` process's value in a terminal
- * (`EVD-NX-24-BATCHES`, "Task environment"): `NX_SKIP_NX_CACHE` is `true`
+ * value comes back with the `nx` process's value in a terminal: `NX_SKIP_NX_CACHE` is `true`
  * for a run that skips the cache and absent otherwise, and
  * `NX_TASK_TARGET_CONFIGURATION` names the task's configuration or is
  * absent. `NX_READY_URL`, which Nx sets only for a task that waits for a
@@ -235,7 +231,7 @@ export const runDependentVariables: Readonly<Record<string, string>> = {
  * can otherwise only be the value of a task that runs the `nx` command, and
  * is left out.
  */
-// @mara implements DES-BATCH
+// @mara implements ADR-TASK-NAME-VARIABLES
 export function cargoTaskEnvironment(env: NodeJS.ProcessEnv, task: TaskShape): NodeJS.ProcessEnv {
   const copy: NodeJS.ProcessEnv = { ...env };
   for (const name of [...nxRunVariables, ...taskNameVariables]) {
@@ -286,19 +282,17 @@ const taskLayerVariables = [
 /**
  * The root dotenv files that the `nx` process loads when it starts and that
  * Nx's `getTaskSpecificEnv` removes again from every task's environment,
- * each on its own, in this order (`unloadDotEnvFiles` in
- * `tasks-runner/task-env.js`; `EVD-NX-24-BATCHES`, "Dotenv expansion").
+ * each on its own, in this order (`unloadDotEnvFiles` in `tasks-runner/task-env.js`).
  */
 export const rootDotenvFiles = [".env", ".local.env", ".env.local"] as const;
 
 /**
  * `env` as the plugin gives it to cargo where Nx loads no dotenv files for
- * the task, its `NX_LOAD_DOT_ENV_FILES` not being `true` (`DES-BATCH`,
- * "Dotenv files"). Nx's `getTaskSpecificEnv` then still removes each variable
+ * the task, its `NX_LOAD_DOT_ENV_FILES` not being `true`. Nx's `getTaskSpecificEnv` then
+ * still removes each variable
  * whose value the root `.env`, `.local.env` or `.env.local` gives, without
  * loading any file back, while Nx's pseudo-terminal gives a task run on its
- * own in a terminal the `nx` process's values back (`EVD-NX-24-BATCHES`,
- * "Task environment"). So the plugin removes them again, with Nx's own
+ * own in a terminal the `nx` process's values back. So the plugin removes them again, with Nx's own
  * `unloadDotEnvFile`, from every variable apart from those that Nx sets
  * after the dotenv layer: a task run on its own without a terminal and a
  * task of a batch lack them already, and a task in a terminal loses what the
@@ -307,7 +301,6 @@ export const rootDotenvFiles = [".env", ".local.env", ".env.local"] as const;
  *
  * @throws {TaskEnvironmentError} When the installed Nx lacks `unloadDotEnvFile`.
  */
-// @mara implements DES-BATCH
 export function withoutUnloadedRootValues(env: NodeJS.ProcessEnv, root: string): NodeJS.ProcessEnv {
   if (env.NX_LOAD_DOT_ENV_FILES === "true") {
     return env;
@@ -338,7 +331,7 @@ export function withoutUnloadedRootValues(env: NodeJS.ProcessEnv, root: string):
 /**
  * The environment that the plugin gives cargo for a task of a batch, from
  * the task's dotenv layer as Nx's `getTaskSpecificEnv` builds it in the batch
- * process (`DES-BATCH`): Nx's `getEnvVariablesForTask` over it, as Nx calls it
+ * process: Nx's `getEnvVariablesForTask` over it, as Nx calls it
  * for a task whose output it does not write to a file;
  * `NX_INVOCATION_ANCESTOR_PIDS` with the value that Nx gave the batch process,
  * which it gives a task run on its own too, where computed in the batch
@@ -349,7 +342,6 @@ export function withoutUnloadedRootValues(env: NodeJS.ProcessEnv, root: string):
  *
  * @param processEnv The batch process's environment.
  */
-// @mara implements DES-BATCH
 export function batchTaskEnvironment(
   base: NodeJS.ProcessEnv,
   task: Task,
@@ -386,7 +378,7 @@ export type EnvVariablesForTask = NxTaskEnv["getEnvVariablesForTask"];
 
 /**
  * The environment of each task of a batch, as Nx builds it for the task run
- * on its own (`DES-BATCH`; `EVD-NX-24-BATCHES`, "Task environment"), with
+ * on its own, with
  * the functions that Nx uses for that, from `nx/src/tasks-runner/task-env`,
  * which are no public API (`RISK-UPSTREAM-CHANGES`):
  *
@@ -419,7 +411,6 @@ export type EnvVariablesForTask = NxTaskEnv["getEnvVariablesForTask"];
  * @returns A function that gives a task's environment, as a new object.
  * @throws {TaskEnvironmentError} When the installed Nx lacks a function.
  */
-// @mara implements DES-BATCH
 export function taskEnvironments(
   root: string,
   graph: ProjectGraph,
@@ -465,8 +456,8 @@ export type DotenvParts = Pick<
 /**
  * A task's dotenv layer, as Nx 24's `getTaskSpecificEnv` builds it from the
  * process's environment, built instead on a copy of `processEnv`, so that
- * the plugin writes nothing to the batch process's own environment
- * (`DES-BATCH`, "Dotenv files"): Nx's `unloadDotEnvFile` removes from the copy each value that a
+ * the plugin writes nothing to the batch process's own environment.
+ * Nx's `unloadDotEnvFile` removes from the copy each value that a
  * root dotenv file ({@link rootDotenvFiles}) gives, and, where `processEnv`
  * has `NX_LOAD_DOT_ENV_FILES=true`, Nx's `loadAndExpandDotEnvFile` loads and
  * expands into it the files that Nx's `getEnvFilesForTask` names for the
@@ -475,13 +466,13 @@ export type DotenvParts = Pick<
  * own code. The plugin repeats three facts of Nx's wrapper: the root files,
  * the order of the calls, and the load switch. A test compares the result
  * with `getTaskSpecificEnv` itself on the installed Nx, and another fails
- * where the source of the wrapper changes (`VER-BATCHING`).
+ * where the source of the wrapper changes.
  *
  * With `DOTENV_KEY` set and a vault beside the files, dotenv 16.4.7 parses
  * the vault into the live `process.env` before it decrypts it, so Nx's
  * loader sets the vault's `DOTENV_VAULT_<ENVIRONMENT>` there, as it does in
  * the `nx` process for a task run on its own; the dotenv check refuses such
- * a task (`DES-BATCH`, nxr-gcknzm).
+ * a task (nxr-gcknzm).
  *
  * Each name of `shielded` has {@link shieldValue} in the copy before Nx's
  * functions see it.
@@ -491,7 +482,6 @@ export type DotenvParts = Pick<
  * @throws {TaskEnvironmentError} When `getEnvFilesForTask` fails or gives no
  *   list of files.
  */
-// @mara implements DES-BATCH
 export function taskDotenvLayer(
   parts: DotenvParts,
   root: string,
@@ -533,8 +523,8 @@ export function taskDotenvLayer(
 /**
  * The value that the batch gives, in the copy on which it builds a task's
  * dotenv layer ({@link taskDotenvLayer}), to each variable of
- * {@link runDependentVariables} that the task's dotenv files define
- * (`DES-BATCH`, "Dotenv files"). dotenv-expand then takes this value, which
+ * {@link runDependentVariables} that the task's dotenv files define.
+ * dotenv-expand then takes this value, which
  * no file gives, instead of expanding the file's, as it takes the `nx`
  * process's own value where that process has one: so a definition whose
  * expansion would not end, as `NX_ORIGINAL_FORCE_COLOR=${CMD}z` with
@@ -575,7 +565,7 @@ function environment(value: unknown, part: string, task: Task): NodeJS.ProcessEn
  *
  * @throws {TaskEnvironmentError} When the installed Nx lacks the rule.
  */
-// @mara implements DES-RELEASE
+// @mara implements REQ-RELEASE
 export function nxTaskConfiguration(
   root: string,
   graph: ProjectGraph,

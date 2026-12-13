@@ -37,8 +37,7 @@ export interface UnreadableFile {
  * - Each file of the walk counts in its own place, also where a deeper
  *   file includes it too: cargo loads each file of the walk with its own
  *   includes, so later versions read such a file in both places, and Cargo
- *   1.91, which ignores `include`, in its own place only
- *   (`EVD-CARGO-COMPILER-SELECTION`). Within one file of the walk, a file
+ *   1.91, which ignores `include`, in its own place only. Within one file of the walk, a file
  *   that several includes name counts once, and the Cargo home counts once
  *   where it is also one of the folders.
  * - Files that do not exist, or that exist and cannot be read or parsed,

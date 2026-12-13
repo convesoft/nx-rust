@@ -53,7 +53,7 @@ interface ReadyTask extends PreparedTask {
 }
 
 /**
- * The batch implementation of the plugin's cargo executors (`DES-BATCH`):
+ * The batch implementation of the plugin's cargo executors:
  * Nx hands it the tasks of one executor that it runs together, and it
  * reports one result for each of them, each with its own terminal output,
  * as soon as the task's group has run, so that Nx prints it then.
@@ -62,7 +62,7 @@ interface ReadyTask extends PreparedTask {
  * cargo, with its own options, environment and executor context: the
  * warnings of its project and the lines for the options it ignores, the
  * cache guards, the lockfile dependency and the guard of `test` after
- * `build` (`DES-TARGETS`, "Guard"). A task that fails one fails alone,
+ * `build`. A task that fails one fails alone,
  * before any cargo command of the batch runs. The others form groups
  * ({@link formGroups}), which run one after another, a group only once the
  * groups of the tasks it depends on have run; a task whose dependency in
@@ -72,20 +72,20 @@ interface ReadyTask extends PreparedTask {
  * any cargo command runs ({@link sharedBuildFolders}). A whole-workspace
  * `build` and every compile of `napi-build` and `wasm-build` build in a
  * stage of their own, from which a `build` moves only its own crates' final
- * artifacts (`DES-BATCH`, "Staged builds"), so that no group writes another
+ * artifacts, so that no group writes another
  * task's files and every group runs in this batch.
  *
  * The batch reports every task that it receives ({@link unreportedProblems})
- * and throws for none (`EVD-NX-24-BATCHES`: a throw fails every task of the
- * batch, and a task left out runs again in a new batch process). A failure of its own machinery fails the tasks it
+ * and throws for none (a throw fails every task of the batch, and a task left out runs
+ * again in a new batch process). A failure of its own machinery fails the tasks it
  * concerns, with a message that says so: no task is reported successful
  * without cargo's output showing that its crate passed.
  *
  * @param inputs Each task's options, by task id, as Nx combines them for
  *   the task: the target's options, its configuration's and the command line's.
  */
-// @mara implements DES-BATCH
 // @mara implements REQ-BATCHING
+// @mara implements ADR-BATCH-EXECUTOR
 export async function* runBatch(
   executor: PluginExecutor,
   taskGraph: TaskGraph,
@@ -112,8 +112,7 @@ export async function* runBatch(
     const started = Date.now();
     // Decided once for the batch, from the batch process's own environment,
     // which Nx copies from the nx command's: never from a task's rebuilt
-    // environment, where a crate's .env can disagree with the run
-    // (`DES-INVOCATION`, "Printing the command").
+    // environment, where a crate's .env can disagree with the run.
     const verbose = batchRunsVerbosely(process.env);
     // What the batch shows of cargo while it runs, also decided once from
     // the batch process's own environment, which Nx sets from the style.
@@ -195,8 +194,7 @@ export async function* runBatch(
     }
 
     // Two builds of one crate into one folder, which no stage keeps apart,
-    // fail before any cargo command of the batch runs (`DES-BATCH`, "Files
-    // that a batch stores").
+    // fail before any cargo command of the batch runs.
     const refused = sharedBuildFolders(
       [...ready.values()].filter((task) => task.target === "build").map((task) => task.id),
       context,
@@ -263,8 +261,7 @@ export async function* runBatch(
         }
         break;
       }
-      // No group writes another task's files (`DES-BATCH`, "Staged
-      // builds"), so every group runs in this batch; the whole-workspace
+      // No group writes another task's files, so every group runs in this batch; the whole-workspace
       // groups still come first.
       for (const group of wholeWorkspaceFirst(planGroups(formGroups(wave)))) {
         for (const entry of await runReadyGroup(
@@ -345,8 +342,7 @@ async function runReadyGroup(
     });
     // The files that the command's builds store, which the cargo commands
     // of a `test` or `bench` group link again, kept so that they are as the
-    // builds left them afterwards (`DES-BATCH`, "Files that a test batch
-    // puts back").
+    // builds left them afterwards.
     const candidates = filesToKeep(
       members.map(({ member }) => member),
       members.map(({ task }) => task.id),
@@ -376,9 +372,8 @@ async function runReadyGroup(
     }
     // `napi-build` runs its compile with variables of its own and its
     // post-processing after it, and `wasm-build` the wasm-bindgen CLI after
-    // its compile (`DES-NAPI`, `DES-WASM`); a whole-workspace `build` and
-    // every such compile build in a stage of their own (`DES-BATCH`,
-    // "Staged builds").
+    // its compile; a whole-workspace `build` and
+    // every such compile build in a stage of their own.
     let results: Awaited<ReturnType<typeof runTargetGroup>>;
     let restored: ReturnType<typeof putBack>;
     try {
@@ -435,31 +430,27 @@ async function runReadyGroup(
 
 /**
  * The message of a task whose `test` or `bench` group could not keep, or
- * put back, the files that the command's builds store (`DES-BATCH`, "Files
- * that a test batch puts back"; `DES-DIAGNOSTICS`).
+ * put back, the files that the command's builds store.
  */
-// @mara implements DES-DIAGNOSTICS
+// @mara implements REQ-DIAGNOSTICS
 function keptFileMessage(task: string, problems: readonly string[]): string {
   return `${task}: @convesoft/nx-rust ${problems.join("; ")}. The cargo commands of this task's group link again the files that builds of this command store, and the plugin keeps those files in a stage of the artifact directory and puts them back when the group ends, so that tasks that depend on the builds read what Nx stored for them; where it cannot, the tasks of the group fail. Check that the artifact directory can be written to and has space, and run the command again.`;
 }
 
 /**
  * Fails a task of a batch, before cargo runs, where Nx gives the task run on
- * its own an environment that a batch cannot give it (`DES-BATCH`): where an
+ * its own an environment that a batch cannot give it: where an
  * edge that waits for readiness (`waitFor: "ready"`) leads to a continuous
  * task whose `readyWhen` reports ready by `signal`, the one check that
  * reports a URL, which Nx then gives the task run on its own as
- * `NX_READY_URL` and tells a batch nothing of (`EVD-NX-24-BATCHES`,
- * "Continuous tasks"). Its tests could then pass or skip on a missing URL
+ * `NX_READY_URL` and tells a batch nothing of. Its tests could then pass or skip on a missing URL
  * under the key that a run on its own fills in. Every other continuous
  * dependency gives the task run on its own nothing that a batch lacks, and
  * runs in the batch. The maintainer chose this on 15 November 2026.
  *
  * @throws {TaskError} Naming the producers and how to run the task on its
- *   own, for one command and for the repository (`DES-DIAGNOSTICS`).
+ *   own, for one command and for the repository.
  */
-// @mara implements DES-BATCH
-// @mara implements DES-DIAGNOSTICS
 function refuseReadyUrl(task: Task, context: ExecutorContext): void {
   const producers =
     context.taskGraph === undefined || context.projectGraph === undefined
@@ -478,7 +469,7 @@ function refuseReadyUrl(task: Task, context: ExecutorContext): void {
  * The groups of a wave with those that select the whole workspace first,
  * each kind in the order in which they were formed, so that a group of one
  * crate writes its crate's files after the whole-workspace group that
- * writes them too (`DES-BATCH`, "Files that a batch stores").
+ * writes them too.
  */
 function wholeWorkspaceFirst<T extends { selection: GroupSelection }>(groups: readonly T[]): T[] {
   return [
@@ -488,11 +479,9 @@ function wholeWorkspaceFirst<T extends { selection: GroupSelection }>(groups: re
 }
 
 /**
- * The tasks that a batch did not report as it ends, each with the reason
- * (`DES-BATCH`, "Every task in the batch that receives it"). Nx 24 runs
+ * The tasks that a batch did not report as it ends, each with the reason. Nx 24 runs
  * again, in a new batch process, every task that a batch does not report,
- * for as long as the batch leaves it out (`EVD-NX-24-BATCHES`, "Tasks left
- * out"). The batch reports every task that it receives, so only a fault of
+ * for as long as the batch leaves it out. The batch reports every task that it receives, so only a fault of
  * the plugin leaves one; the batch then fails it instead of having Nx start
  * it again, perhaps without end.
  *
@@ -501,8 +490,6 @@ function wholeWorkspaceFirst<T extends { selection: GroupSelection }>(groups: re
  * @returns The reason for each task that has to fail, by task id, in the
  *   order of `ids`; empty where the batch reported every task.
  */
-// @mara implements DES-BATCH
-// @mara implements DES-DIAGNOSTICS
 export function unreportedProblems(
   ids: readonly string[],
   reported: ReadonlySet<string>,

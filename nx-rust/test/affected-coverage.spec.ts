@@ -26,9 +26,8 @@ import {
   writeBaselineContext,
 } from "./harness";
 
-// The parts of VER-TESTING that need real coverage: cargo-affected collects a
-// baseline of the affected-tests fixture, and the plugin selects and widens
-// against it (DES-TEST-RUN, steps 1 to 4; ADR-AFFECTED-TESTS-WIDENING). These
+// The plugin selects tests and widens the selection against a baseline
+// collected by cargo-affected in the affected-tests fixture. These
 // runs need cargo-affected, llvm-cov and llvm-profdata (the llvm-tools
 // component) and cargo-nextest; where one is missing they are skipped. The
 // collections run at -j 4 with four test threads on a fixture of five small
@@ -192,6 +191,8 @@ class CollectedFixture {
 /** Every crate's count of tests in the full suite. */
 const fullSuite = { basics: 2, macros: 1, app: 4, runner: 2, consumer: 1 };
 
+// @mara verifies ADR-TEST-SELECTOR
+// @mara verifies REQ-AFFECTED-TESTS
 describeReal("affected runs against a baseline that cargo-affected collected", () => {
   let fixture: CollectedFixture;
 
@@ -564,8 +565,7 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           "rust:coverage-baseline: re-collects the coverage of the affected and new tests with cargo affected collect --diff",
         );
         // The tests that --diff did not re-collect keep their older
-        // collection, against which the committed change still counts
-        // (EVD-COVERAGE-COLLECT-COST); the run selects with the new record.
+        // collection, against which the committed change still counts; the run selects with the new record.
         const afterDiff = await fixture.run(env());
         expect(afterDiff.counts.macros).toBe(0);
         expect(taskOutput(afterDiff.output, "basics:test")).toContain(

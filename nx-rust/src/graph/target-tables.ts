@@ -40,9 +40,7 @@ export interface TableSubject {
  * @returns Each project's targets, in the order of `projects`.
  * @throws {Error} Naming every manifest, target and field that breaks a rule.
  */
-// @mara implements DES-PLUGIN-OPTIONS
-// @mara implements DES-METADATA-TABLES
-// @mara implements DES-OUTPUTS
+// @mara implements REQ-METADATA-OVERRIDES
 export function applyTargetTables(
   projects: readonly { project: TableSubject; targets: Record<string, TargetConfiguration> }[],
   workspaceRoot: string,
@@ -93,7 +91,7 @@ export function applyTargetTables(
     // A table that turns caching off for an inferred target is a reason why
     // the plugin leaves it uncached in this project, which the executor
     // reads, so that it fails a task that caches the target through another
-    // configuration (`DES-OUTPUTS`, "Per project").
+    // configuration.
     for (const [name, tables] of kept) {
       const before = targets[name];
       const after = result[name];
@@ -149,7 +147,7 @@ export function applyTargetTables(
  * the selection of affected tests. A table under a name that the project
  * has no inferred target for defines an extra target, which may run
  * anything; one that names an executor of the plugin fails when its task
- * starts (`DES-TARGETS`). On a target of one of the plugin's executors, the
+ * starts. On a target of one of the plugin's executors, the
  * keys under `options` and `configurations` are checked as well
  * ({@link optionProblems}).
  *
@@ -239,7 +237,6 @@ function tableProblems(
  *   target's, or the merged extra target's.
  */
 // @mara implements REQ-UNKNOWN-METADATA-OPTIONS
-// @mara implements DES-UNKNOWN-OPTIONS
 function optionProblems(
   table: TargetTable,
   inferred: TargetConfiguration | undefined,
@@ -331,7 +328,7 @@ function list(items: readonly string[]): string {
  * @param projects The merged projects that `createDependencies` receives.
  * @throws {Error} Naming each project and target concerned.
  */
-// @mara implements DES-PLUGIN-OPTIONS
+// @mara implements REQ-AFFECTED-TESTS
 export function failOnAffectedTestsOption(
   graph: CargoGraph,
   projects: CreateDependenciesContext["projects"],
