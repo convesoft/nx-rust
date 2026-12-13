@@ -570,6 +570,36 @@ it("compares cycles, indirection and command overrides against Nx's real loader"
       expectPass: false,
     },
     {
+      name: "a nested substitution introduces an earlier escaped copy of $A",
+      files: { "crates/indep/.env.test": "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "an earlier escaped copy comes from a referenced value",
+      files: { "crates/indep/.env.test": "K=\\$AEXECUTOR\nV=${K} $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a substitution after an escaped dollar supplies the reference name",
+      files: { "crates/indep/.env.test": "V=\\$${B}EXECUTOR $A\nB=A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a substituted escaped dollar joins the following name",
+      files: { "crates/indep/.env.test": "K=\\$\nV=${K}AEXECUTOR $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: false,
+    },
+    {
+      name: "a space after a substituted escaped dollar prevents a join",
+      files: { "crates/indep/.env.test": "K=\\$\nV=${K} $A\nA=x$NX_FORKED_TASK_\n" },
+      command: {},
+      expectPass: true,
+    },
+    {
       name: "terminating mutual cycle",
       files: { "crates/indep/.env.test": "A=${B}\nB=${A}\n" },
       command: {},
