@@ -371,15 +371,32 @@ describe("sharedBuildFolders", () => {
     ).toEqual(new Map());
   });
 
-  it("allows a shared directory when an exclusion removes all its files", () => {
-    const folder = "rust/target/debug";
+  // @mara verifies ADR-STAGED-BUILDS
+  it.each([
+    [["rust/target/debug", "!rust/target/debug/pa"], ["rust/target/debug"]],
+    [
+      ["rust/target/debug", "!rust/target/debug/pa"],
+      ["rust/target/debug", "!rust/target/debug/pa"],
+    ],
+    [["rust/target/debug/*.d"], ["rust/target/debug/*.d"]],
+    [["dist/**/*.node"], ["dist"]],
+    [["dist/[ab].node"], ["dist/[ab].node"]],
+    [["dist/*.d", "!dist/*.d/**"], ["dist/*.d"]],
+  ])("refuses shared outputs beyond the declared binary in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
-    expect(
-      sharedBuildFolders(
-        ids,
-        context([graphTask(ids[0], [folder, `!${folder}/**`]), graphTask(ids[1], [folder])]),
-      ),
-    ).toEqual(new Map());
+    const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
+    expect([...sharedBuildFolders(ids, context(tasks)).keys()]).toEqual(ids);
+  });
+
+  it.each([
+    [["rust/target/debug", "!rust/target/debug/**"], ["rust/target/debug"]],
+    [["dist", "!dist/**/*.node"], ["dist/**/*.node"]],
+    [["dist", "!dist/out/**"], ["dist/out/*.node"]],
+    [["dist/*.d"], ["dist/*.node"]],
+  ])("allows disjoint outputs in %j and %j", (left, right) => {
+    const ids = ["pa:build", "pa:build-alt"];
+    const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
+    expect(sharedBuildFolders(ids, context(tasks))).toEqual(new Map());
   });
 
   // @mara verifies REQ-DIAGNOSTICS

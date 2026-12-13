@@ -589,9 +589,45 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
     return right;
   }
   const shared = paths.find((_, index) => left[index] && right[index]);
-  if (shared === undefined || !files.includes(shared)) {
+  if (shared === undefined) {
+    // A profile may still contain dep-info and other files after a build
+    // excludes its binary. Custom globs can also name files Cargo never lists.
+    for (const build of [a, b]) {
+      for (const output of build.outputs) {
+        if (output.startsWith("!") || paths.includes(output)) {
+          continue;
+        }
+        const directory = build.literals.includes(output);
+        const candidate = directory ? join(output, "**") : output;
+        if (coversOutput(a, candidate) && coversOutput(b, candidate)) {
+          return dirname(candidate);
+        }
+      }
+    }
+    return undefined;
+  }
+  if (!files.includes(shared)) {
     return shared;
   }
   const folder = a.literals.find((path) => b.literals.includes(path) && belowOutput(shared, path));
   return folder ?? dirname(shared);
+}
+
+// Compare declarations only when there is no concrete file to match. An
+// exclusion of one file leaves the rest of a shared directory at risk.
+function coversOutput(build: BuildOutputs, output: string): boolean {
+  for (const pattern of build.outputs) {
+    if (!pattern.startsWith("!")) {
+      continue;
+    }
+    const excluded = pattern.slice(1);
+    if (
+      excluded === "**" ||
+      excluded === output ||
+      belowOutput(output, excluded.replace(/\/\*\*$/, ""))
+    ) {
+      return false;
+    }
+  }
+  return build.outputs.includes(output) || build.literals.some((dir) => belowOutput(output, dir));
 }

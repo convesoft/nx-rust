@@ -9,6 +9,7 @@ import { profileFolder } from "./build-records";
 /** Resolved Nx outputs of one build, relative to the repository. */
 export interface BuildOutputs {
   owner: string;
+  outputs: string[];
   literals: string[];
   matches(paths: string[]): boolean[] | { problem: string };
   artifacts: string[];
@@ -49,7 +50,7 @@ export function buildOutputs(
   if (literals.length === outputs.length) {
     const literalMatch = (path: string) =>
       literals.some((output) => output === path || belowOutput(path, output));
-    return { owner, literals, artifacts, matches: (paths) => paths.map(literalMatch) };
+    return { owner, outputs, literals, artifacts, matches: (paths) => paths.map(literalMatch) };
   }
 
   // A directory matched by a glob also includes its descendants. Nx
@@ -58,6 +59,7 @@ export function buildOutputs(
   const patterns = [...globs, ...globs.map((glob) => `${glob}/**`)];
   return {
     owner,
+    outputs,
     literals,
     artifacts,
     matches(paths) {
