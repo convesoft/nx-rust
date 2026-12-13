@@ -12,6 +12,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorContext } from "@nx/devkit";
 import type { CargoDirectories } from "../cargo/directories";
+import { literalSegment } from "../graph/nx-glob";
 import { belowOutput, buildOutputs, type BuildOutputs } from "./build-outputs";
 import type { GroupSelection } from "./groups";
 import type { GroupInvocation } from "./task";
@@ -501,6 +502,7 @@ export function withStage(
  * Even an uncached writer can replace a peer's restored executable.
  */
 // @mara implements REQ-DIAGNOSTICS
+// @mara implements ADR-STAGED-BUILDS
 export function sharedBuildFolders(
   ids: readonly string[],
   context: ExecutorContext,
@@ -553,8 +555,10 @@ export function sharedBuildFolders(
 // Match concrete files before cargo creates them. A directory can match
 // both output lists even when an exclusion removes every file below it.
 function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: string } | undefined {
-  const files = [...new Set([...a.artifacts, ...b.artifacts])];
-  const paths = [...new Set([...files, ...a.literals, ...b.literals])].filter(
+  const artifacts = [...a.artifacts, ...b.artifacts];
+  const files = [...new Set([...artifacts, ...artifacts.map(recordBeside)])];
+  const literals = [...a.literals, ...b.literals];
+  const paths = [...new Set([...files, ...literals, ...globCandidates(a, b, files)])].filter(
     (path) => !files.some((file) => belowOutput(file, path)),
   );
   const left = a.matches(paths);
@@ -569,27 +573,91 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
   if (shared === undefined) {
     // A profile may still contain dep-info and other files after a build
     // excludes its binary. Custom globs can also name files Cargo never lists.
-    const literals = [...a.literals, ...b.literals];
     for (const output of [...a.outputs, ...b.outputs]) {
-      if (output.startsWith("!") || paths.includes(output)) {
+      const directory = literals.includes(output);
+      if (output.startsWith("!") || (directory && paths.includes(output))) {
         continue;
       }
-      const directory = literals.includes(output);
       const candidate = directory ? join(output, "**") : output;
       if (!coversOutput(a, candidate) || !coversOutput(b, candidate)) {
         continue;
       }
       return directory
         ? output
-        : (literals.find((dir) => belowOutput(output, dir)) ?? dirname(output));
+        : (literals.find((dir) => belowOutput(output, dir)) ?? globFolder(output));
     }
     return undefined;
   }
   if (!files.includes(shared)) {
-    return shared;
+    return literals.includes(shared) ? shared : globFolder(shared);
   }
   const folder = a.literals.find((path) => b.literals.includes(path) && belowOutput(shared, path));
   return folder ?? dirname(shared);
+}
+
+// Combine the fixed parts of two declarations, then let Nx check the
+// resulting path against both complete output lists, including exclusions.
+// A remaining * is a character in the candidate name, not a pattern.
+function* globCandidates(a: BuildOutputs, b: BuildOutputs, files: string[]): Iterable<string> {
+  const inclusions = (build: BuildOutputs) =>
+    build.outputs.filter((path) => !path.startsWith("!") && !files.includes(path));
+  const peers = inclusions(b);
+  for (const left of inclusions(a)) {
+    for (const right of peers) {
+      if (left === right || (!left.includes("*") && !right.includes("*"))) {
+        continue;
+      }
+      const first = left.split("/");
+      const second = right.split("/");
+      const [long, short] = first.length >= second.length ? [first, second] : [second, first];
+      const parts = long.map((part, i) => commonName(part, short[i] ?? part));
+      yield parts.join("/");
+      yield parts.map(shortName).join("/");
+    }
+  }
+}
+
+// For example, *.d and pa.* both match pa.*.d. A literal on either
+// side fixes the name, as in rust/target/*/*.d against rust/target/debug.
+function commonName(a: string, b: string): string {
+  const literal = literalSegment(a) ?? literalSegment(b);
+  if (literal !== undefined) {
+    return literal;
+  }
+  if (a === b || !a.includes("*")) {
+    return a;
+  }
+  if (!b.includes("*")) {
+    return b;
+  }
+  const prefixA = a.slice(0, a.indexOf("*"));
+  const prefixB = b.slice(0, b.indexOf("*"));
+  const suffixA = a.slice(a.lastIndexOf("*") + 1);
+  const suffixB = b.slice(b.lastIndexOf("*") + 1);
+  const prefix = prefixA.length >= prefixB.length ? prefixA : prefixB;
+  const suffix = suffixA.length >= suffixB.length ? suffixA : suffixB;
+  return `${prefix}*${suffix}`;
+}
+
+// In pa.* and *.d the dot can be the same character. Excluding pa.*.d
+// still leaves pa.d, and excluding pa.d still leaves longer names.
+function shortName(part: string): string {
+  const [prefix, suffix] = part.split("*");
+  if (!prefix || !suffix) {
+    return part;
+  }
+  for (let n = Math.min(prefix.length, suffix.length); n > 0; n--) {
+    if (prefix.endsWith(suffix.slice(0, n))) {
+      return prefix + suffix.slice(n);
+    }
+  }
+  return prefix + suffix;
+}
+
+function globFolder(output: string): string {
+  const parts = output.split("/");
+  const wildcard = parts.findIndex((part) => literalSegment(part) === undefined);
+  return parts.slice(0, wildcard).join("/") || ".";
 }
 
 // Compare declarations only when there is no concrete file to match. An
