@@ -93,17 +93,42 @@ export async function inputPlacement(
     }
     inputs.set(project, { files: new Set(files), environment, runtime });
   }
+  let listed: Set<string> | undefined;
   let globs: { placement: GlobPlacement | undefined } | undefined;
   return {
     inputs,
     owners(path) {
+      listed ??= workspaceFiles(root);
+      if (listed === undefined) {
+        return undefined;
+      }
       if (existsOnDisk(join(root, path))) {
+        // Nx can reuse another process's scan even after a reset. A file
+        // missing from that scan can have incomplete owners, even if an
+        // includeIgnored fileset found it directly on disk.
+        if (!listed.has(path) && !path.startsWith("../")) {
+          return undefined;
+        }
         return projects.filter((project) => inputs.get(project)?.files.has(path) === true);
       }
-      globs ??= { placement: globPlacement(root, projectGraph, nxJson, projects, inputs, target) };
+      globs ??= {
+        placement: globPlacement(root, projectGraph, nxJson, projects, inputs, target, listed),
+      };
       return globs.placement?.owners(path);
     },
   };
+}
+
+function workspaceFiles(root: string): Set<string> | undefined {
+  try {
+    const { globWithWorkspaceContextSync: glob } = loadWorkspaceContext(root, [
+      "globWithWorkspaceContextSync",
+    ]);
+    const files = glob(root, ["**/*"]);
+    return isStringList(files) ? new Set(files) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function existsOnDisk(path: string): boolean {
@@ -146,21 +171,14 @@ function globPlacement(
   projects: readonly string[],
   inspected: ReadonlyMap<string, TaskInputs>,
   target: string,
+  everyFile: ReadonlySet<string>,
 ): GlobPlacement | undefined {
   let hasher: NxTaskHasher;
   let match: MatchGlobPaths;
-  let all: string[];
+  const all = [...everyFile];
   try {
     hasher = loadTaskHasher(root);
     match = loadNxNative(root).matchGlobPaths;
-    const { globWithWorkspaceContextSync: glob } = loadWorkspaceContext(root, [
-      "globWithWorkspaceContextSync",
-    ]);
-    const files = glob(root, ["**/*"]);
-    if (!isStringList(files)) {
-      return undefined;
-    }
-    all = files;
   } catch {
     return undefined;
   }
@@ -195,7 +213,6 @@ function globPlacement(
     return paths.map((_, index) => candidates[index] && hit[index] && !excluded[index]);
   };
   // The expansion counts only where it gives each task the inspector's files.
-  const everyFile = new Set(all);
   for (const project of projects) {
     const expected = inspected.get(project)?.files ?? new Set<string>();
     const found = new Set<string>();

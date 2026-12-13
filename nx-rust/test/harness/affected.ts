@@ -149,6 +149,7 @@ export class StubCargoAffected {
         "  }",
         "} else {",
         '  if (process.env.NX_RUST_STUB_STATUS_WRITE) fs.writeFileSync(process.env.NX_RUST_STUB_STATUS_WRITE, "ok");',
+        "  if (process.env.NX_RUST_STUB_STATUS_REMOVE) fs.unlinkSync(process.env.NX_RUST_STUB_STATUS_REMOVE);",
         '  const at = args.indexOf("--report-json");',
         "  if (at !== -1 && process.env.NX_RUST_STUB_AFFECTED_REPORT) fs.copyFileSync(process.env.NX_RUST_STUB_AFFECTED_REPORT, args[at + 1]);",
         "  if (process.env.NX_RUST_STUB_STATUS_CHANGES_RECORD && fs.existsSync(record)) {",

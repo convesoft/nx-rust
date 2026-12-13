@@ -313,6 +313,14 @@ We rejected package filters because they change feature resolution.
 
 Widen for known changes outside runtime coverage, including build scripts and declared files. If the selection cannot be validated, run the full suite.
 
+Check the baseline context before `cargo affected status`. Read file inputs
+again after Git lists changes. Check both lists for ignored inputs because
+Git cannot report one that appeared or disappeared during status.
+
+If a changed file exists in the Nx workspace but the Nx scan missed it,
+run the group's full suite. Another process can supply an older scan even
+after a reset, so the list of owners can be incomplete.
+
 We rejected trusting coverage alone because compile-time reads and new tests can have no coverage rows.
 
 ---

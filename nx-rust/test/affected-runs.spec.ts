@@ -111,6 +111,7 @@ const basicsChange = (text: string) => text.replace("x * 2", "x + x");
 
 describeWithNextest("affected runs with a report in hand", () => {
   // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   describe.each(["--batch=false", "--batch"])("input changes during selection (%s)", (mode) => {
     it(
       "runs app tests when Nx shares a scan that missed a new dependency input",
@@ -139,9 +140,13 @@ describeWithNextest("affected runs with a report in hand", () => {
       HARNESS_TIMEOUT,
     );
 
-    it.each(["new.txt", "ignored.txt"])(
-      "runs app tests when status creates a declared input at shared/%s",
-      async (file) => {
+    it.each([
+      ["creates", "new.txt"],
+      ["creates", "ignored.txt"],
+      ["removes", "ignored.txt"],
+    ])(
+      "runs app tests when status %s a declared input at shared/%s",
+      async (action, file) => {
         const fixture = new AffectedFixture({
           "rust/crates/app/Cargo.toml": (manifest) =>
             manifest.replace("shared/data.txt", "shared/**"),
@@ -150,15 +155,22 @@ describeWithNextest("affected runs with a report in hand", () => {
         try {
           await fixture.baseline();
           fixture.report([], []);
-          const run = await fixture.run(
-            ["run", "app:test", mode],
-            fixture.env({ NX_RUST_STUB_STATUS_WRITE: `../shared/${file}` }),
-          );
+          const path = `../shared/${file}`;
+          if (action === "removes") {
+            writeFileSync(join(fixture.rust, path), "ok");
+          }
+          const env =
+            action === "removes"
+              ? { NX_RUST_STUB_STATUS_REMOVE: path }
+              : { NX_RUST_STUB_STATUS_WRITE: path };
+          const run = await fixture.run(["run", "app:test", mode], fixture.env(env));
           expect(run.status).toBe(0);
           expect(run.output).toContain("app:test: nextest ran 4 tests of app");
-          if (file === "ignored.txt") {
-            expect(run.output).toContain("git ignores shared/ignored.txt");
-          }
+          const reason =
+            file === "ignored.txt"
+              ? "git ignores shared/ignored.txt"
+              : "because shared/new.txt changed";
+          expect(run.output).toContain(reason);
         } finally {
           fixture.remove();
         }
