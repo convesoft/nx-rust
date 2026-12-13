@@ -534,6 +534,20 @@ it(
 
 describeCacheKeyMatrix("workspace input controls", [
   {
+    change: "the doc command covers an ignored member when no member has a project",
+    fixture: "vendored-crate",
+    base: {
+      files: {
+        ...sharedFork("workspace-build", "ignored"),
+        ".nxignore": "rust/crates/\n",
+        "rust/Cargo.toml": (text) =>
+          `${text}${routes["[patch]"]}\n[workspace.metadata.nx.project.targets.doc]\ninputs = ["...", { runtime = "cksum ${memberManifest}" }]\n`,
+      },
+    },
+    after: { files: changeFeature },
+    keys: { "rust:doc": "must differ" },
+  },
+  {
     change: "the doc command covers an ignored dependency when no member has a project",
     fixture: "vendored-crate",
     base: {

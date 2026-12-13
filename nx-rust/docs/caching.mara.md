@@ -12,7 +12,7 @@ A cache hit restores only the [outputs of the target](#what-is-stored).
 | Dependency sources           | The same inputs for normal, build, and dev dependencies, including path crates without an Nx project                              |
 | Declared files               | [`fileInputs`](#files-outside-the-crate) in crate and workspace manifests, including those of dependencies                        |
 | External dependencies        | The [locked packages](#lockfile-changes) the crate reaches, or those of all members with `cargo` or `workspace-build`             |
-| Member manifests             | With `hakari`, the hack crate's `Cargo.toml` and `.config/hakari.toml`. Otherwise, every member's `Cargo.toml`                    |
+| Member manifests             | With `hakari`, the hack crate's `Cargo.toml` and `.config/hakari.toml`. Otherwise, every member's `Cargo.toml` that Nx sees       |
 | Crates outside the workspace | With `cargo` or `workspace-build`, all members' external path crates, including their declared file, variable, and command inputs |
 | Plugin                       | Versions of the graph plugin and executor, plus npm dependencies when Nx analyzes the root package                                |
 | Node addons                  | For `napi-build`, the versions of `@napi-rs/cli` and its dependencies installed for the crate                                     |
@@ -38,6 +38,14 @@ outside the Cargo workspace for every member's `build`, `check`, `lint`, `test`,
 `napi-build`, and `wasm-build`, and for the workspace's `doc`. This includes
 local overrides through `[patch]`, `[replace]`, and `paths`. A sibling's
 dependencies alone do not affect `fmt-check`.
+
+Excluding a member in the plugin entry keeps its manifest visible to Nx.
+If you ignore the manifest in `.gitignore` or `.nxignore`, changing a feature
+it requests can leave Nx restoring an old sibling executable, even when Nx
+sees the dependency. Remove the ignore rule or declare a workspace command
+that covers the manifest, such as `runtimeInputs = ["cksum rust/crates/lib/Cargo.toml"]`
+in `[workspace.metadata.nx]`. The warning remains because nx-rust cannot tell
+which files a command reads.
 
 If only ignored or excluded members reach a path dependency, Cargo can
 build it even when its own workspace lists a missing member. Without its
@@ -778,11 +786,11 @@ and explicit exclusions do not count. [Lockfile inputs](#lockfile-changes) repla
 the workspace lockfile itself.
 
 With `workspace-build` or `cargo`, every cached target that reads lockfile
-digests also hashes the external path dependencies and local replacements
-of all Cargo members, including members ignored by Nx or excluded by the
-plugin entry. Include their declared inputs and follow normal and build
-path dependencies beyond the workspace. For crates Nx cannot see, include
-the variables and commands that Cargo reports.
+digests also hashes every visible member manifest. It hashes the external
+path dependencies and local replacements of all Cargo members, including
+members ignored by Nx or excluded by the plugin entry. Include their declared
+inputs and follow normal and build path dependencies beyond the workspace.
+For crates Nx cannot see, include the variables and commands that Cargo reports.
 
 If Cargo cannot report a path dependency reached only through ignored or
 excluded members, leave the affected workspace's targets that would read

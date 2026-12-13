@@ -161,9 +161,10 @@ task that runs. Use `--output-style=static` if the terminal UI or CI hides
 output for successful tasks.
 
 With `workspace-build` or `cargo`, the workspace's cache keys can depend on
-local crates outside that Cargo workspace. If Nx cannot see one of those
-crates, graph creation reports it once per affected workspace. Each member
-project and the workspace project repeat the warning when their tasks run.
+member manifests and local crates outside that Cargo workspace. If Nx cannot
+see one of them, graph creation reports it once per affected workspace.
+Each member project and the workspace project repeat the warning when
+their tasks run.
 See [how to cover the missing files](caching.mara.md#what-is-in-a-cache-key).
 
 On a cache hit, Nx replays the stored task output. Most project warnings
@@ -249,11 +250,11 @@ The `library` and `binary` generators use `cargo new --vcs none`. Add the crate 
 
 Report a missing tool, unsupported version or conflicting setting as soon as the problem is known. Identify the affected crate, workspace or option and give a remedy. Never install tools or omit a broken project to complete the graph. Apply the [newer Nx exception](#01M78FHG7FES2FR7DNAAPSDVWE).
 
-When workspace-wide cache keys need a local dependency outside the Cargo
-workspace that Nx cannot see, warn every affected member project and the
+When workspace-wide cache keys need a member manifest or an external local
+dependency that Nx cannot see, warn every affected member project and the
 workspace project. Under `workspace-build` and `cargo`, group these warnings
-by workspace and dependency folder during graph creation. Give a remedy
-that covers all affected keys.
+by workspace and missing manifest or dependency folder during graph creation.
+Give a remedy that covers all affected keys.
 
 If Cargo cannot load a workspace member while reporting a path dependency
 reached only through ignored or excluded members, warn the same projects
