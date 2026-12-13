@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { CargoWorkspace, describeWorkspaces } from "./discovery";
-import { realPath } from "./real-path";
+import { leavesFolder, realPath } from "./real-path";
 
 /** The names of rustfmt's configuration file, in the order in which rustfmt looks for them in a folder. */
 const fileNames = [".rustfmt.toml", "rustfmt.toml"];
@@ -101,12 +101,9 @@ export function rustfmtConfigurationWarnings(
     return [];
   }
   const root = realPath(repositoryRoot);
-  const insidePath = (path: string): string | undefined => {
-    const inside = relative(root, realPath(path));
-    return inside === ".." || inside.startsWith("../") || isAbsolute(inside) ? undefined : inside;
-  };
-  const shown = insidePath(file);
   const real = realPath(file);
+  const inside = relative(root, real);
+  const shown = leavesFolder(inside) ? undefined : inside;
   const covered = new Map<string, boolean>();
   // Whether rustfmt takes a file of the repository, or fails, before it
   // leaves the repository, starting in `folder`, a real path inside it.
@@ -130,7 +127,7 @@ export function rustfmtConfigurationWarnings(
         .filter((pkg) =>
           pkg.targets.some((target) => {
             const folder = realPath(dirname(target.src_path ?? pkg.manifest_path));
-            return insidePath(folder) !== undefined && !isCovered(folder);
+            return !leavesFolder(relative(root, folder)) && !isCovered(folder);
           }),
         )
         .map((pkg) => pkg.manifest_path),
@@ -178,7 +175,7 @@ function lookIn(folder: string): Lookup {
 // Whether `path` lies in `folder` or below it, both real paths.
 function isWithin(folder: string, path: string): boolean {
   const inside = relative(folder, path);
-  return inside !== "" && inside !== ".." && !inside.startsWith("../") && !isAbsolute(inside);
+  return inside !== "" && !leavesFolder(inside);
 }
 
 function userHome(): string | undefined {

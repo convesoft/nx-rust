@@ -42,7 +42,7 @@ export function repositoryFolder(
 ): { inside: boolean; path: string } {
   const reached = physicalPath(directory);
   const path = relative(realPath(repositoryRoot), reached);
-  return path === "" || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)
+  return path === "" || leavesFolder(path)
     ? { inside: false, path: reached }
     : { inside: true, path };
 }
@@ -66,19 +66,19 @@ export function folderInside(
 ): { path: string; written?: string } | undefined {
   const realRoot = realPath(repositoryRoot);
   const path = relative(realRoot, physicalPath(directory)) || ".";
-  if (leaves(path)) {
+  if (leavesFolder(path)) {
     return undefined;
   }
   // Only to compare: the folder that the path names as text.
   const asText = resolve(directory);
   const named = [repositoryRoot, realRoot]
     .map((root) => relative(root, asText) || ".")
-    .find((inside) => !leaves(inside));
+    .find((inside) => !leavesFolder(inside));
   return named === path ? { path } : { path, written: directory };
 }
 
-// Whether a path relative to a folder leaves that folder.
-function leaves(path: string): boolean {
+/** Whether a normalized relative path leaves its folder. The folder itself stays inside. */
+export function leavesFolder(path: string): boolean {
   return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
 }
 

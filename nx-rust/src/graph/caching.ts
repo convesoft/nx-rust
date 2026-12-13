@@ -34,7 +34,7 @@ import { napiAddon, napiHeaderFile, napiInputs, napiOutputFiles } from "./napi";
 import { wasmInputs, wasmPackageFolder } from "./wasm";
 import { crateInputs, findCrateFolders, unseenPathDependencyWarning } from "./path-dependencies";
 import { pluginInput } from "./plugin-package";
-import { physicalPath, realPath, repositoryFolder } from "./real-path";
+import { leavesFolder, physicalPath, realPath, repositoryFolder } from "./real-path";
 import { redirectedUses } from "./redirected-uses";
 import {
   cachedTargets,
@@ -616,7 +616,7 @@ function pathPackageManifests(discovery: CargoDiscovery): Map<string, string[]> 
       root,
       [...visited]
         .map((folder) => relative(repositoryRoot, join(folder, "Cargo.toml")))
-        .filter((path) => path !== "" && !path.startsWith("..") && !isAbsolute(path))
+        .filter((path) => path !== "" && !leavesFolder(path))
         .map((path) => `{workspaceRoot}/${path}`)
         .sort(),
     );

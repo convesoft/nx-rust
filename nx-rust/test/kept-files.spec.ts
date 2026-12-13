@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -288,6 +289,66 @@ describe("filesToKeep", () => {
       });
     }
   });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it("matches ..config under either spelling of a linked repository root", () => {
+    const repo = join(realpathSync(root), "repo");
+    const link = join(root, "linked");
+    mkdirSync(join(repo, "..config"), { recursive: true });
+    symlinkSync(repo, link);
+    symlinkSync("..config", join(repo, "out"));
+    artifact = join(link, "out", "target");
+    const file = "..config/target/debug/pa";
+    const peer = task("pa", "compile", [file], false);
+    const members = membersOf("test", [pa], [pa]);
+    for (const [outputs, includes] of [
+      [[`${link}//..config/./target///`], true],
+      [[join(repo, file)], true],
+      [["..config//target/*/p?"], true],
+      [["./rust/../"], true],
+      [[`${repo}/./`], true],
+      [[".", `!${join(link, file)}`], false],
+      [[join(link, "out/target")], false],
+      [["../..config/target", "!other"], false],
+      [["!../..config/target"], true],
+      [[`!${join(repo, "..", "other")}`], true],
+    ] as const) {
+      const build = task("pa", "build", [...outputs]);
+      const context = { ...contextOf([build, peer]), root: link };
+      const refused = sharedBuildFolders([build.id, peer.id], context);
+      const result = filesToKeep(members, ["pa:test"], workspace, context, undefined, directories);
+      expect({ outputs, refused: [...refused.keys()] }).toEqual({
+        outputs,
+        refused: includes ? [build.id, peer.id] : [],
+      });
+      expect(result).toMatchObject({
+        files: includes ? [{ path: join(repo, file), owner: build.id }] : [],
+      });
+    }
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it("keeps no files when the artifact directory links outside the repository", () => {
+    const repo = join(root, "rust");
+    symlinkSync("..", join(repo, "out"));
+    artifact = join(repo, "out", "..config", "target");
+    const build = task("pa", "build", ["."]);
+    const context = { ...contextOf([build]), root: repo };
+    const members = membersOf("test", [pa], [pa]);
+    expect(
+      filesToKeep(members, ["pa:test"], workspace, context, undefined, directories),
+    ).toMatchObject({ files: [] });
+  });
+
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it.each(["..", "dir/../../outside", "../..config/target"])(
+    "ignores an output outside the repository even when a peer declares the root: %s",
+    (outside) => {
+      const build = task("pa", "build", [outside]);
+      const peer = task("pa", "compile", ["."]);
+      expect(sharedBuildFolders([build.id, peer.id], contextOf([build, peer])).size).toBe(0);
+    },
+  );
 
   // @mara verifies ADR-STAGED-BUILDS
   it("refuses an uncached writer but keeps files only for the cached owner", () => {
