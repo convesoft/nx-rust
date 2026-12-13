@@ -29,6 +29,9 @@ export function buildOutputs(
     return undefined;
   }
   const rootPrefix = `${basename(context.root)}/`;
+  // A negated group can put a file back by matching just a suffix of
+  // its absolute path. In that case keep the original exclusions only.
+  const canStripRoot = !task.outputs.some((output) => isExclusion(output) && output.includes("!("));
   const outputs = task.outputs.flatMap((output) => {
     const negated = isExclusion(output);
     const path = negated ? output.slice(1) : output;
@@ -38,7 +41,13 @@ export function buildOutputs(
     }
     // Nx can match a relative exclusion against the end of the absolute
     // path. In a workspace named repo, !repo/file also excludes ./file.
-    if (negated && inside === path && path.startsWith(rootPrefix) && isLiteral(path)) {
+    if (
+      canStripRoot &&
+      negated &&
+      inside === path &&
+      path.startsWith(rootPrefix) &&
+      isLiteral(path)
+    ) {
       return [output, `!${path.slice(rootPrefix.length)}`];
     }
     return [`${negated ? "!" : ""}${inside}`];
