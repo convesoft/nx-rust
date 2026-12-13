@@ -1,0 +1,32 @@
+# Start the long-running registry outside the queue.
+skip = [
+  "* {--help,-h,--version,-V}",
+  "nx {show,graph,watch,format:check}",
+  "nx {--watch,--watch=true}",
+  "jest {--watch,--watchAll,--watch=true,--watchAll=true}",
+  "nx local-registry",
+  "nx *:local-registry",
+]
+
+shared = [
+  "cargo {build,b,check,c,clippy,test,t,doc,d,rustc,run,r}",
+  "cargo nextest run",
+  "cargo affected collect",
+  "pnpm lint",
+  "jest",
+  "nx {build,test,lint,check,typecheck,e2e,run-many,affected}",
+  "nx *:{build,test,lint,check,typecheck,e2e}",
+  "nx *:{build,test,lint,check,typecheck,e2e}:*",
+]
+
+exclusive = [
+  "cargo bench",
+  "hyperfine",
+  "time cargo affected",
+  "time cargo {test,t,nextest}",
+  "nx bench",
+  "nx *:bench",
+  "nx *:bench:*",
+  "nx {-t,--target,--targets} *bench*",
+  "nx {-t,--target,--targets}=*bench*",
+]
