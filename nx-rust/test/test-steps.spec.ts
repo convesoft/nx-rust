@@ -387,24 +387,27 @@ it("attributes diagnostics to the deepest workspace member, including members ou
 });
 
 // @mara verifies REQ-BATCHING
-it.each(["", " ", ":…", ": c"])("recognizes progress ending in %j before errors", (suffix) => {
-  const bar = `    Building [==>                          ] 1/8${suffix}\r`;
-  const failed = commandEnd(101, null);
-  const crates = [crate("a"), crate("b")];
-  const [a] = readTestsBuildStep(
-    "Download 50%\rerror: could not compile `b`\n" + bar + "error: could not compile `c`",
-    failed,
-    crates,
-    scope,
-  );
-  expect(a.message).toContain("because `c`, which is outside the selection");
-  expect(a.message).not.toContain("`b`");
-  const imitation = bar + "error: 1 target failed:\n    `-p a --lib`";
-  expect(readTestStep(imitation, failed, crates).map((outcome) => outcome.passed)).toEqual([
-    false,
-    false,
-  ]);
-});
+it.each(["", " ", ":…", ":...", ": c"])(
+  "recognizes progress ending in %j before errors",
+  (suffix) => {
+    const bar = `    Building [==>                          ] 1/8${suffix}\r`;
+    const failed = commandEnd(101, null);
+    const crates = [crate("a"), crate("b")];
+    const [a] = readTestsBuildStep(
+      "Download 50%\rerror: could not compile `b`\n" + bar + "error: could not compile `c`",
+      failed,
+      crates,
+      scope,
+    );
+    expect(a.message).toContain("because `c`, which is outside the selection");
+    expect(a.message).not.toContain("`b`");
+    const imitation = bar + "error: 1 target failed:\n    `-p a --lib`";
+    expect(readTestStep(imitation, failed, crates).map((outcome) => outcome.passed)).toEqual([
+      false,
+      false,
+    ]);
+  },
+);
 
 describe("the doctest step", () => {
   const read = (output: string, code: number, members = scope) =>

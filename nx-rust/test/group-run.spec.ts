@@ -573,7 +573,7 @@ describe("the output of a command for several crates, where it is not whole", ()
     const parsed = parseJsonStep(
       [
         "Download 50%\r" + artifact,
-        bar + artifact,
+        bar + "    Building [==>                            ] 1/8:...\r" + artifact,
         "    Building [==>                          ] 1/8 \r" + warning,
         '    Building [======>                      ] 2/8:…\r{"reason":"build-finished","success":true}',
       ].join("\n"),

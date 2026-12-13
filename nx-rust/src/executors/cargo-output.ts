@@ -44,8 +44,9 @@ export function plainLine(line: string): string {
 // Cargo's progress bar, without escape sequences, as it writes it before a
 // carriage return where CARGO_TERM_PROGRESS_WHEN=always asks for it:
 // `    Building [========>         ] 1/3: d(test)` padded with spaces.
-// In narrow terminals the label shrinks to `:…` or just padding.
-const progressBar = /^\s*Building \[[ =>]*\] \d+\/\d+(?: *|:…|: .*)$/;
+// In narrow terminals the label shrinks to `:…`, `:...` with Unicode off,
+// or just padding.
+const progressBar = /^\s*Building \[[ =>]*\] \d+\/\d+(?: *|:…|:\.\.\.|: .*)$/;
 
 // Match compiler diagnostics after Cargo's progress updates, never arbitrary
 // carriage returns in a test's output or the list that decides its result.
