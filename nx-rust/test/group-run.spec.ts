@@ -574,8 +574,8 @@ describe("the output of a command for several crates, where it is not whole", ()
       [
         "Download 50%\r" + artifact,
         bar + artifact,
-        bar + warning,
-        '{"reason":"build-finished","success":true}',
+        "    Building [==>                          ] 1/8 \r" + warning,
+        '    Building [======>                      ] 2/8:…\r{"reason":"build-finished","success":true}',
       ].join("\n"),
     );
     const outcomes = readJsonStep(parsed, { kind: "succeeded" }, crates, false);

@@ -387,8 +387,8 @@ it("attributes diagnostics to the deepest workspace member, including members ou
 });
 
 // @mara verifies REQ-BATCHING
-it("matches only Cargo progress before compile errors and never strips it from failed-target lists", () => {
-  const bar = "    Building [==>    ] 1/3: c\r";
+it.each(["", " ", ":…", ": c"])("recognizes progress ending in %j before errors", (suffix) => {
+  const bar = `    Building [==>                          ] 1/8${suffix}\r`;
   const failed = commandEnd(101, null);
   const crates = [crate("a"), crate("b")];
   const [a] = readTestsBuildStep(
