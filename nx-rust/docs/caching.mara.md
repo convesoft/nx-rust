@@ -670,7 +670,7 @@ NX_CACHE_DIRECTORY=.nx/cache NX_DAEMON=false nx run-many -t build test
 
 <a id="01M78FHG7F5EMJYNVQRAZX9C63"></a>
 
-### Hash every file that can change a crate's result
+### Hash crate files, configuration, and dependencies
 
 | Type           | Requirement                                                      |
 | -------------- | ---------------------------------------------------------------- |
@@ -685,6 +685,14 @@ dev dependencies. Path dependencies and local replacements count even without an
 Nx project or graph edge. Generated outputs, ignored files without a declaration,
 and explicit exclusions do not count. [Lockfile inputs](#lockfile-changes) replace
 the workspace lockfile itself.
+
+When creating the graph, the plugin warns about build or check settings in
+[external or ignored Cargo configuration](#cargo-configuration-that-nx-does-not-hash).
+It also warns when a crate uses [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository).
+By default, Nx hashes neither these files nor their warnings, an
+[accepted cache risk](decisions.mara.md#01M78FHG7F36BVH0EP3K2REH3E).
+A `[patch]` in `$CARGO_HOME/config.toml` can still change a crate's key
+because Nx hashes the dependency that Cargo selects.
 
 ---
 
