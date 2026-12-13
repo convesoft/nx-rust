@@ -144,3 +144,30 @@ it(
   },
   HARNESS_TIMEOUT,
 );
+
+// @mara verifies REQ-BATCHING
+it(
+  "refuses a nested escaped reference before Cargo runs alone or in a batch",
+  async () => {
+    const file = "rust/crates/indep/.env.test";
+    const workspace = FixtureWorkspace.create("batch-groups", {
+      [file]: "K=\\$ $B\nV=${K} $A\nA=x$NX_FORKED_TASK_\nB=\\$AEXECUTOR\n",
+    });
+    try {
+      for (const mode of ["--batch=false", "--batch"]) {
+        const result = await runNx(workspace, ["run", "indep:test", mode], {
+          A: undefined,
+          B: undefined,
+          K: undefined,
+          V: undefined,
+        });
+        expect(result.status).toBe(1);
+        expect(result.output).toContain(`indep:test: ${file} expands V`);
+        expect(taskCalls(workspace)).toEqual([]);
+      }
+    } finally {
+      workspace.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
+);
