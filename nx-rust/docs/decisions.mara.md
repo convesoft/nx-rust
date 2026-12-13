@@ -214,6 +214,8 @@ We rejected resolving only affected crates because selection could change a shar
 
 Stage final files for workspace-wide builds and addon or wasm compilation. Publish only the files each task owns. Keep Cargo intermediates shared.
 
+Refuse builds of the same crate in one command when their resolved Nx outputs overlap. Include builds with caching disabled because Cargo can still overwrite a file that Nx restores or stores for another build. Test and bench batches put back only files that a cached build stores.
+
 We rejected linking directly into the shared output directory because one build can overwrite a sibling's restored executable.
 
 ---

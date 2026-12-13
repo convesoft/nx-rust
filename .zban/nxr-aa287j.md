@@ -1,6 +1,6 @@
 ---
 title: Use the same build outputs for collision checks and test restores
-status: todo
+status: in-progress
 type: bug
 priority: deferred
 tags:

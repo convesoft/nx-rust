@@ -305,11 +305,19 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
 });
 
 describe("sharedBuildFolders", () => {
-  const graphTask = (id: string, outputs: string[]): Task => {
+  const graphTask = (id: string, outputs: string[], overrides = {}): Task => {
     const [project, target] = id.split(":");
-    return { id, target: { project, target }, overrides: {}, outputs } as unknown as Task;
+    return { id, target: { project, target }, overrides, outputs, cache: true };
   };
-  const cargo = (target: string) => ({ metadata: { cargo: { target } } });
+  const cargo = (target: string) => ({
+    metadata: {
+      cargo: {
+        target,
+        artifactDirectory: "rust/target",
+        artifactFiles: [{ file: "pa", kind: "binary", declared: true }],
+      },
+    },
+  });
   const context = (tasks: Task[]): ExecutorContext =>
     ({
       root: "/repo",
@@ -342,6 +350,28 @@ describe("sharedBuildFolders", () => {
     }) as unknown as ExecutorContext;
   const host = "x86_64-unknown-linux-gnu";
 
+  // @mara verifies REQ-DIAGNOSTICS
+  it("names the shared directory itself even before the first build creates it", () => {
+    const folder = "rust/target/debug";
+    const refused = sharedBuildFolders(
+      ["pa:build"],
+      context([graphTask("pa:build", [folder]), graphTask("pa:build-alt", [folder])]),
+    );
+    expect(refused.get("pa:build")).toContain(`artifact directory, ${folder},`);
+  });
+
+  // @mara verifies REQ-BATCHING
+  it("matches two globs against the crate's final files before cargo runs", () => {
+    const ids = ["pa:build", "pa:build-alt"];
+    const first = graphTask(ids[0], ["rust/*/debug/p?"]);
+    const second = graphTask(ids[1], ["rust/target/*/p*"]);
+    expect([...sharedBuildFolders(ids, context([first, second])).keys()]).toEqual(ids);
+    expect(
+      sharedBuildFolders(ids, context([first, graphTask(ids[1], ["rust/target/release/*"])])),
+    ).toEqual(new Map());
+  });
+
+  // @mara verifies REQ-DIAGNOSTICS
   it("refuses two builds of one crate whose outputs, as Nx resolved them, share a file", () => {
     // An implicit and an explicit host triple: Nx resolved both outputs into
     // the triple's folder.
@@ -349,13 +379,13 @@ describe("sharedBuildFolders", () => {
       ["pa:build", "pa:build-alt", "pb:build"],
       context([
         graphTask("pa:build", [`rust/target/${host}/debug/pa`]),
-        graphTask("pa:build-alt", [`rust/target/./${host}/debug/pa`]),
+        graphTask("pa:build-alt", [`rust/target/./${host}/debug/pa`], { targetTriple: host }),
         graphTask("pb:build", [`rust/target/${host}/debug/pb`]),
       ]),
     );
     expect([...refused.keys()]).toEqual(["pa:build", "pa:build-alt"]);
     expect(refused.get("pa:build")).toBe(
-      `pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust/target/${host}/debug, so that each would store the files that the other's cargo command wrote. The task does not run, so that Nx stores no result for it. Run these tasks in separate nx commands.`,
+      `pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust/target/${host}/debug, so that one build could overwrite the other's files. The task does not run, so that Nx stores no result for it. Run these tasks in separate nx commands.`,
     );
   });
 

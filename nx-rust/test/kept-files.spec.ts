@@ -27,7 +27,7 @@ import {
   type Keeping,
   putBack,
 } from "../src/executors/kept-files";
-import { createStage, stageFolderName } from "../src/executors/stage";
+import { createStage, sharedBuildFolders, stageFolderName } from "../src/executors/stage";
 
 // Restoring executables after a test batch: which
 // files a test or bench group keeps, in a stage of the artifact directory,
@@ -257,6 +257,49 @@ describe("filesToKeep", () => {
         task("pa", "build", ["rust/target/x86_64-unknown-linux-gnu/debug/pa"]),
       ]),
     ).toEqual([{ path: "rust/target/x86_64-unknown-linux-gnu/debug/pa", owner: "pa:build" }]);
+  });
+
+  // @mara verifies ADR-STAGED-BUILDS
+  // @mara verifies ADR-TEST-AFTER-BUILD
+  it("checks the same resolved paths for collisions and for files a test puts back", () => {
+    const file = "rust/target/debug/pa";
+    const members = membersOf("test", [pa], all);
+    const peer = task("pa", "compile", [file]);
+    for (const [outputs, includes] of [
+      [["rust/target/debug///"], true],
+      [["."], true],
+      [[root], true],
+      [[join(root, file)], true],
+      [["rust/*/debug/p?"], true],
+      [["rust/{target,dist}"], true],
+      [["!rust/target/debug/pb"], true],
+      [["rust/target/debug", `!${join(root, file)}`], false],
+      [["rust/**", "!rust/target/deb*/"], false],
+      [["!rust/target/debug/pa"], false],
+      [["rust/target/release/*"], false],
+    ] as const) {
+      const build = task("pa", "build", [...outputs]);
+      const refused = sharedBuildFolders([build.id, peer.id], contextOf([build, peer]));
+      const files = kept(members, crates, [task("pa", "test"), build]);
+      expect({ outputs, refused: [...refused.keys()], files }).toEqual({
+        outputs,
+        refused: includes ? [build.id, peer.id] : [],
+        files: includes ? [{ path: file, owner: build.id }] : [],
+      });
+    }
+  });
+
+  // @mara verifies ADR-STAGED-BUILDS
+  it("refuses an uncached writer but keeps files only for the cached owner", () => {
+    const file = "rust/target/debug/pa";
+    const writer = task("pa", "compile", ["rust/target/*/pa"], false);
+    const build = task("pa", "build", [file]);
+    const tasks = [writer, build];
+    const refused = sharedBuildFolders([writer.id, build.id], contextOf(tasks));
+    expect([...refused.keys()]).toEqual([writer.id, build.id]);
+    expect(kept(membersOf("test", [pa], all), crates, [task("pa", "test"), ...tasks])).toEqual([
+      { path: file, owner: build.id },
+    ]);
   });
 
   it("takes an output that is the repository root as a folder above every file", () => {
