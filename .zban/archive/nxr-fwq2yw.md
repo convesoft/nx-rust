@@ -27,3 +27,5 @@ Nx 24.0.6 kept Cargo metadata on a replacement script. With either a script or a
 - `pnpm nx test nx-rust --testPathPatterns=configuration.spec.ts --skip-nx-cache --runInBand` passed, including collisions on a custom lockfile name.
 - `pnpm nx run-many -t build lint --parallel=1`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check` passed.
 - CI on this pull request covers the full unit and end-to-end suites because of the local memory limit.
+
+After review, updated the lockfile guide to explain the graph failure and link to the targetNames setting. Rechecked the guide link, formatting, Mara schema and project validation, and zban.
