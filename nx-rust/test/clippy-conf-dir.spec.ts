@@ -82,7 +82,9 @@ describe("CLIPPY_CONF_DIR", () => {
         expect(both).toContain(warning + join(parent, ".clippy.toml"));
         expect(both).not.toContain(warning + join(parent, "clippy.toml"));
         expect(await show(parent)).not.toContain(warning);
-        workspace.reset({ "rust/.cargo/config.toml": `[env]\nCLIPPY_CONF_DIR = ${JSON.stringify(parent)}\n` });
+        workspace.reset({
+          "rust/.cargo/config.toml": `[env]\nCLIPPY_CONF_DIR = ${JSON.stringify(parent)}\n`,
+        });
         expect(await show()).not.toContain(warning);
         workspace.reset({ "clippy.toml": "" });
         expect(await show()).not.toContain(warning);

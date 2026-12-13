@@ -34,9 +34,8 @@ describe("the warning about a rustfmt configuration outside the repository", () 
   });
 
   const warning = (file: string) =>
-    `nx-rust: rustfmt takes its configuration from ${file} for the crates of the Cargo workspace in rust that no rustfmt.toml or .rustfmt.toml in the repository covers, but the file lies outside the repository, so Nx does not hash it, and a fmt-check result cached before a change to it can be restored afterwards.`;
-  const remedy =
-    'Add a rustfmt.toml to the repository root to have every machine format alike and Nx hash it, or run `nx reset` after each change to the file; --skip-nx-cache covers only the command it is given to (see "Rustfmt configuration outside the repository" in the nx-rust caching guide).';
+    `nx-rust: rustfmt takes its configuration from ${file} for source files in the Cargo workspace in rust with no nearer .rustfmt.toml or rustfmt.toml.`;
+  const remedy = "Add a rustfmt.toml to the repository root or run `nx reset` after each change.";
 
   // rustfmt takes `Library/Application Support` in the home folder for the
   // configuration folder on macOS, where XDG_CONFIG_HOME does not count.
@@ -157,11 +156,13 @@ describe("the warning about a rustfmt configuration outside the repository", () 
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it(
-    "warns for an ignored HOME inside the crate even when a cache hit omits the new warning",
-    async () => {
+  it.each([".gitignore", ".nxignore"])(
+    "warns when %s hides HOME inside the crate even when a cache hit omits the new warning",
+    async (ignore) => {
       const folder = "rust/crates/api/user";
-      const workspace = FixtureWorkspace.create("subfolder-workspace", { ".nxignore": `${folder}/\n` });
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        [ignore]: `target/\n${folder}/\n`,
+      });
       const env = { ...environment(), HOME: join(workspace.root, folder) };
       const task = "api:fmt-check";
       const warning = `nx-rust: rustfmt takes its configuration from ${folder}/.rustfmt.toml`;
@@ -212,17 +213,18 @@ describe("the warning about a rustfmt configuration outside the repository", () 
             const shown = await runNx(workspace, ["show", "projects"], env);
             const model = await runNx(workspace, ["run", "model:fmt-check"], env);
             const api = await runNx(workspace, ["run", "api:fmt-check"], env);
-            const inside =
-              "nx-rust: rustfmt takes its configuration from rust/crates/api/..config/rustfmt/rustfmt.toml, a per-user file that HOME or XDG_CONFIG_HOME places in the repository, for the crates of the Cargo workspace in rust that no other rustfmt.toml or .rustfmt.toml covers, but the file lies outside the folders of those crates, so their keys do not hold it, and a fmt-check result cached before a change to it can be restored afterwards.";
+            const inside = warning("rust/crates/api/..config/rustfmt/rustfmt.toml");
 
             expect({
               shown: shown.output.includes(inside),
-              outside: shown.output.includes("lies outside the repository"),
+              visible: shown.output.includes(
+                inside + "\nThis user file lies outside the folders of those crates.",
+              ),
               model: taskOutput(model.output, "model:fmt-check").includes(inside),
               api: taskOutput(api.output, "api:fmt-check").includes(
                 "rustfmt takes its configuration",
               ),
-            }).toEqual({ shown: true, outside: false, model: true, api: false });
+            }).toEqual({ shown: true, visible: true, model: true, api: false });
           } finally {
             workspace.remove();
           }

@@ -11,7 +11,7 @@ import { plainLine } from "../executors/cargo-output";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports, crossesCargoHome } from "./computation-reports";
 import { realPath } from "./real-path";
-import { rustfmtConfigurationWarnings } from "./rustfmt-config";
+import { clippyConfigurationWarnings, rustfmtConfigurationWarnings } from "./tool-config";
 import { filesNxSees } from "./visibility";
 
 /** A Cargo workspace, which may be a standalone crate: a workspace of one. */
@@ -103,14 +103,9 @@ export interface CargoWorkspace {
    * repeat them at the start of their tasks, and no key holds them.
    */
   configurationWarnings: string[];
-  /**
-   * The warning, also in {@link CargoDiscovery.warnings}, about a rustfmt
-   * configuration file outside the repository that rustfmt takes for a
-   * crate, by the crate's manifest path (`rustfmtConfigurationWarnings` in
-   * `rustfmt-config.ts`). The crate's `fmt-check` and `fmt` tasks print it
-   * at their start, and no key holds it.
-   */
+  /** Unhashed tool warnings by crate manifest. Only the affected tasks repeat them. */
   formattingWarnings: Map<string, string>;
+  lintWarnings: Map<string, string>;
   /**
    * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the Cargo
    * configuration that cargo reads in the workspace root, which the runtime
@@ -222,6 +217,7 @@ export async function discoverWorkspaces(
       warnings: [...new Set(found.warnings)],
       configurationWarnings: [],
       formattingWarnings: new Map(),
+      lintWarnings: new Map(),
     });
   }
   const unreportedPathDependencies = new Map<string, string>();
@@ -243,7 +239,8 @@ export async function discoverWorkspaces(
     }
   }
   warnings.push(...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)));
-  warnings.push(...rustfmtConfigurationWarnings(workspaces, workspaceRoot));
+  warnings.push(...clippyConfigurationWarnings(workspaces, workspaceRoot));
+  warnings.push(...(await rustfmtConfigurationWarnings(workspaces, workspaceRoot)));
   return {
     workspaceRoot,
     workspaces,

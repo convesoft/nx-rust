@@ -633,9 +633,11 @@ System libraries, linkers, and native tools can differ on hosts with the same tr
 
 To share cached results across machines, we accept that a change to local
 configuration can leave a stale result in the cache. The plugin warns when
-external or ignored Cargo settings can affect a build or check, or when
-rustfmt uses a configuration file outside the repository. Nx hashes neither
-the files nor the warnings by default.
+external or ignored Cargo settings can affect a build or check, when Clippy
+finds a file above the repository without `CLIPPY_CONF_DIR`, or when rustfmt
+uses a file above the repository or a user file outside the crate or hidden
+from Nx. These warnings stay out of the key. An explicit `CLIPPY_CONF_DIR`
+includes the selected configuration in the `lint` key.
 
 Changing `build.rustflags` in `$CARGO_HOME/config.toml` can leave the build
 key unchanged. Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for
