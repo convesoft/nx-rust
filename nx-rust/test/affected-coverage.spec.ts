@@ -492,6 +492,56 @@ describeReal("affected runs and a runtime input that git cannot see", () => {
 });
 
 describeReal("the coverage baseline target with the real cargo-affected", () => {
+  // @mara verifies REQ-BASELINE
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
+  // @mara verifies REQ-SELECTION-SAFETY
+  it(
+    "selects tests only for crates whose .env.test value matches the collection",
+    async () => {
+      const fixture = new CollectedFixture("subfolder", {
+        "rust/Cargo.toml": (manifest) => `${manifest}envInputs = ["AFFECTED_FIXTURE_MODE"]\n`,
+        ".env.test": "AFFECTED_FIXTURE_MODE=shared\n",
+        "rust/crates/app/.env.test": "AFFECTED_FIXTURE_MODE=app\n",
+        "rust/crates/runner/.env.test": "AFFECTED_FIXTURE_MODE=runner\n",
+      });
+      const testEnv = { ...realEnv(), AFFECTED_FIXTURE_MODE: undefined };
+      const collectAndRun = async (mode?: string) => {
+        const collected = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], {
+          ...testEnv,
+          AFFECTED_FIXTURE_MODE: mode,
+        });
+        expect(collected.status).toBe(0);
+        fixture.edit("rust/crates/basics/src/math.rs", (text) =>
+          text.replace("x * 3", "x + x + x"),
+        );
+        return fixture.run(testEnv);
+      };
+      const mismatch =
+        "was collected in another context: the variable AFFECTED_FIXTURE_MODE differs";
+      try {
+        const unset = await collectAndRun();
+        expect(unset.counts).toEqual(fullSuite);
+        expect(taskOutput(unset.output, "basics:test")).toContain(mismatch);
+
+        fixture.reset();
+        const shared = await collectAndRun("shared");
+        expect(shared.counts).toEqual({ basics: 1, macros: 0, app: 4, runner: 2, consumer: 1 });
+        expect(taskOutput(shared.output, "basics:test")).toContain("runs a subset of its tests");
+        for (const task of ["app:test", "runner:test"]) {
+          expect(taskOutput(shared.output, task)).toContain(mismatch);
+        }
+
+        fixture.reset();
+        const app = await collectAndRun("app");
+        expect(app.counts).toEqual({ ...fullSuite, app: 0 });
+        expect(taskOutput(app.output, "runner:test")).toContain(mismatch);
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 3,
+  );
+
   it(
     "collects a baseline that an affected run narrows with, and that a run in another context does not stand for",
     async () => {

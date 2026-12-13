@@ -91,8 +91,22 @@ target reports the reason.
 Match `features`, `allFeatures`, `noDefaultFeatures`, `profile`, target triple,
 environment inputs, and runtime inputs to the test run. Set options in
 `[workspace.metadata.nx.project.targets.coverage-baseline.options]` or on the
-command line. The collection ignores `.env.test`, so put shared values in
-`.env` or set them for both steps.
+command line.
+
+Each collection uses one environment for the workspace. Nx loads `.env.test`
+for `test` but skips it for `coverage-baseline`. If you declare `TEST_MODE` in
+`envInputs` and set it only in the repository's `.env.test`, every test task
+that reads that value runs its full suite. To let those tasks use the
+baseline, pass the same value to the collection.
+
+```sh
+TEST_MODE=shared nx run rust:coverage-baseline
+```
+
+You can also put the shared value in the repository's `.env`. If a crate's
+`.env.test` gives `TEST_MODE` a different value, its test task runs the full
+suite and names `TEST_MODE` in the reason. Crates whose inputs match can
+still use the baseline.
 
 Save and restore both files together. A failed or interrupted collection
 leaves no valid context record, so pull requests run the full suite until
