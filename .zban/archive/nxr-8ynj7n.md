@@ -1,0 +1,55 @@
+---
+title: Protect restored files when custom outputs use recursive globs, repeated stars or alternatives
+status: done
+type: bug
+discovered_from: nxr-42t5ab
+created_at: 2026-12-13T18:39:43Z
+closed_at: 2026-12-13T19:15:10Z
+---
+
+Review of nxr-42t5ab reproduced overwrites outside the current candidate set. In the batch-builds fixture a build script writes plain or extra depending on the selected features. When Nx restores one build, the other still runs and replaces its file for these output pairs.
+
+- `dist/*` and `dist/*pa*`
+- `dist/**/*.d` and either `dist/a/b` or `dist/a/b/pa.*`
+- `dist/*.{d,node}` and `dist/pa.*`
+
+- [x] Reproduce with real Nx writes and restores in both orders. Check exclusions, different profile directories and a command where every build hits.
+- [x] Prevent confirmed overwrites before Cargo runs. Compare candidate matching with a conservative refusal when an overlap cannot be ruled out. Check the cost on large output lists and document remaining limits.
+- [x] Preserve the Nx matcher for known files and keep test and bench restores restricted to cached owners.
+
+See ADR-STAGED-BUILDS, REQ-CACHE-OUTPUTS and REQ-BATCHING.
+
+## Additional review findings
+
+`dist/pa.?` and `dist/*.d` overwrite plain with extra in both cache orders. `dist/*/pa.?` and `dist/abc/*.d` also overwrite the restored file. The check also misses `dist/pa.[de]` and `dist/*.d`, `dist/?a.d` and `dist/p*.d`, and `dist/pa.?` and `dist/pa.[de]`.
+
+## Reproduction
+
+On 57eee84, Nx 24.0.6 restored `plain` after the fixture deleted the file. The build with all features then ran Cargo once, wrote `extra` and exited successfully. All nine pairs above did this in both orders. The stage suite failed on those nine pairs and passed the other 75 cases.
+
+Refusing all patterns below the same folder caught the overwrites but also refused three of four disjoint controls. Comparing the fixed parts of aligned segments kept all four controls. A separate comparison with Nx exposed alternatives that span folders, such as `dist/{x,y/z}/pa.d` and `dist/x/*.d`. Stopping alignment there covered the shared file.
+
+## Scaling
+
+Timed `sharedBuildFolders` for one running build and one peer on Node 26.15.0. Each declared `dist/<profile>/<index>/*.d` for consecutive indices, with debug on one side and release on the other. Five alternating runs per size used the same inputs and Nx matcher. No disjoint pair failed. Adding `dist/debug/0/pa.*` to the peer triggered a refusal on both versions.
+
+| Globs per build | #121 median and range, ms | New median and range, ms |
+| --- | --- | --- |
+| 100 | 27.75 (25.65 to 42.86) | 1.95 (1.68 to 3.13) |
+| 1000 | 2545.52 (2498.83 to 2737.31) | 51.18 (40.47 to 55.31) |
+
+At 1000 globs, counters in a separate run recorded one million pairs on both versions. #121 generated two million candidate paths. The new check compared two segments per pair and generated no paths. The pair count remains quadratic for equal lists. Possible overlaps can also require scanning the exclusions. These timings cover the check alone, without Nx startup or Cargo.
+
+## Exclusion control
+
+With `dist/pa.?` cached, the feature build declared `dist/*.d` and `!dist/pa.?`. Its build script wrote `pb.d`. Nx restored `plain` in `pa.d` and the one Cargo build wrote `extra` in `pb.d`. After both files were deleted, the next command restored both values with two local hits and no Cargo build calls.
+
+The kept-files suite caught a false refusal for `rust/**` with `!rust/target/deb*/`. A trailing `**` or `**/*` covers the same descendants as a final `*` because Nx includes the children of matched folders. The check now respects Nx's result for a literal in that subtree. All 25 kept-files cases passed, including cached ownership for test and bench.
+
+## Summary of Changes
+
+Updated ADR-STAGED-BUILDS. The collision check keeps Nx's matcher for known files and compares custom output declarations without guessing filenames. It refuses a possible overlap before Cargo runs unless an exclusion covers it. It can refuse disjoint patterns when fixed segments and exclusions do not settle the match. If all builds hit the cache, no executor runs to prevent conflicting restores.
+
+All 18 replays of the nine pairs preserved `plain` and refused the running peer with zero Cargo build calls. The disjoint profile and exclusion controls passed. Two cache hits restored the executable without invoking Cargo. These checks cover REQ-CACHE-OUTPUTS and REQ-BATCHING. The linked-root cases remain in nxr-7nz991.
+
+Under CI settings, serial `berth pnpm nx test nx-rust --testPathPatterns=test/<file>.spec.ts --skip-nx-cache --runInBand` runs passed for stage (87), kept-files (25) and batch-builds (48). Passed `pnpm nx run-many -t build lint --parallel=1`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. Pull request CI covers the full unit and end-to-end suites.

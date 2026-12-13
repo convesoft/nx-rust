@@ -216,7 +216,13 @@ Stage final files for workspace-wide builds and addon or wasm compilation. Publi
 
 Refuse builds of the same crate in one command when the plugin detects overlapping Nx outputs. Check the crate's final files, their Cargo dependency records and literal paths. Include uncached builds with resolved outputs because Cargo can still overwrite a file that Nx restores or stores for another build. Builds without outputs do not participate. Test and bench batches put back only files that a cached build stores.
 
-For custom outputs, guard shared directories, identical globs and globs inside a declared directory. Combine literal names and the fixed ends of wildcard segments to try paths such as `dist/pa.d` for `dist/*.d` and `dist/pa.*`. Apply both builds' exclusions to each path. A matched folder includes its descendants, so `dist/*.node` and `dist/*/*.node` can overlap under a folder named `x.node`. Candidate paths can miss overlaps involving recursive globs, several wildcards in one name or alternatives. Run builds with such overlapping outputs in separate Nx commands.
+Use Nx to match known files against both output lists, including exclusions. For custom outputs, compare the fixed parts of corresponding path segments. Different profiles or incompatible filename endings can rule out a collision. A matched folder includes its descendants, so `dist/*.node` and `dist/*/*.node` can overlap under a folder named `x.node`.
+
+Refuse possible overlaps unless an exclusion covers the shared paths. For example, `!dist/abc/pa.?` removes the overlap between `dist/*/pa.?` and `dist/abc/*.d`. Guessing filenames missed `dist/pa.d` for `dist/pa.?` and `dist/*.d`.
+
+Compare each pair of inclusions once per checked build and peer. Check exclusions only for pairs that can overlap. Stop aligning segments at `**` or an alternative that spans folders. The check never expands alternatives, enumerates filenames or searches the filesystem. It can refuse disjoint patterns when fixed prefixes and suffixes do not settle the match or when several exclusions together remove the overlap.
+
+Run builds with overlapping outputs in separate Nx commands. When every build hits the cache, Nx restores the files without calling the executor. The plugin cannot prevent one restore from replacing another.
 
 We rejected linking directly into the shared output directory because one build can overwrite a sibling's restored executable.
 
