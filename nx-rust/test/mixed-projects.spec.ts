@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   applyFileChanges,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -63,7 +64,8 @@ async function graphTasks(workspace: FixtureWorkspace, args: string[]): Promise<
   const { status, output } = await workspace.nx([...args, `--graph=${file}`]);
   // Without the paths, whose temporary folder names nx-rust, nothing of the plugin's.
   const said = withoutColours(output).split(join(workspace.root, "..")).join("");
-  expect({ status, said }).toEqual({ status: 0, said: expect.not.stringContaining("nx-rust") });
+  expectStatus({ status, output }, 0);
+  expect(said).not.toContain("nx-rust");
   return Object.keys(JSON.parse(readFileSync(file, "utf8")).tasks.tasks).sort();
 }
 
@@ -185,7 +187,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
         runNx(workspace, ["run", `${addon}:check`], { PATH: pathWith(stub.folder) });
       try {
         const first = await check();
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         const hit = await check();
         expect(hit.output).toContain("Nx read the output from the cache");
 
@@ -209,7 +211,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
         );
         workspace.cargo.clear();
         const run = await check();
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(`libs-rust:${target}`);
         expect(run.output).toContain(executor);
         expect(run.output).toContain("@convesoft/nx-rust:lockfile");
@@ -229,7 +231,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
         expect(targets[target].executor).toBe(executor);
         expect(targets[renamed].executor).toBe("@convesoft/nx-rust:lockfile");
         const fixed = await check();
-        expect(fixed.status).toBe(0);
+        expectStatus(fixed, 0);
         expect(fixed.output).toContain(`nx run libs-rust:${renamed}`);
         expect(fixed.output).not.toContain("echo replacement");
         expect(lockfileCalls(workspace)).toHaveLength(1);

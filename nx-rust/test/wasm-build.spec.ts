@@ -15,6 +15,7 @@ import { libraryRecordNames } from "../src/graph/build-records";
 import {
   backdateSources,
   buildFreshness,
+  expectStatus,
   type FileChanges,
   findExecutable,
   FixtureWorkspace,
@@ -387,7 +388,7 @@ describe("wasm-build", () => {
         const noTarget = await nx(workspace, ["run", "codec:wasm-build"], {
           PATH: fakeTools(workspace, false, lockedWasmBindgen()),
         });
-        expect(noTarget.status).not.toBe(0);
+        expectStatus(noTarget, "nonzero");
         expect(noTarget.output).toContain(
           `codec:wasm-build: The ${triple} target is not installed, but ${needs} Install it with \`rustup target add ${triple}\`.`,
         );
@@ -398,12 +399,12 @@ describe("wasm-build", () => {
         expect(noCli.output).toContain(
           `codec:wasm-build: The wasm-bindgen CLI is not installed, but ${needs}`,
         );
-        expect(noCli.status).not.toBe(0);
+        expectStatus(noCli, "nonzero");
 
         const older = await nx(workspace, ["run", "codec:wasm-build"], {
           PATH: fakeTools(workspace, true, "0.2.1"),
         });
-        expect(older.status).not.toBe(0);
+        expectStatus(older, "nonzero");
         expect(older.output).toContain(
           `codec:wasm-build: the wasm-bindgen CLI is 0.2.1, but Cargo.lock locks the wasm-bindgen crate of codec at ${lockedWasmBindgen()}`,
         );
@@ -468,7 +469,7 @@ describe("wasm-build", () => {
         const run = await nx(workspace, ["run-many", "-t", "wasm-build"], {
           PATH: fakeTools(workspace, true, lockedWasmBindgen()),
         });
-        expect(run.status).not.toBe(0);
+        expectStatus(run, "nonzero");
         for (const task of ["codec:wasm-build", "codec-b:wasm-build"]) {
           expect(run.output).toContain(
             `${task}: the library of ${task.split(":")[0]} has the file name of another crate's library`,
@@ -669,7 +670,7 @@ if (cli === undefined || !target) {
             `${readFileSync(source, "utf8")}\n#[wasm_bindgen]\npub fn banner() -> String {\n    include_str!("../../../../data/banner.txt").to_string()\n}\n`,
           );
           const undeclared = await nx(workspace, ["run", "codec:wasm-build"], env());
-          expect(undeclared.status).not.toBe(0);
+          expectStatus(undeclared, "nonzero");
           expect(undeclared.output).toContain("data/banner.txt");
           expect(undeclared.output).toContain('fileInputs = ["../../../data/banner.txt"]');
         } finally {

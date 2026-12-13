@@ -1,14 +1,9 @@
 import type { ExecutorContext } from "@nx/devkit";
 import { spawn } from "node:child_process";
+import { scanBuildInputs } from "./build-input-scan";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import { checkDigests, writeDigests } from "./digests";
-import { type BuildInputCheck, checkBuildInputs } from "./input-check";
-import {
-  NxTaskFilesError,
-  nxTaskFileParts,
-  nxTaskFiles,
-  skippedCheckWarning,
-} from "./nx-task-files";
+import type { BuildInputCheck } from "./input-check";
 import type { DigestStep } from "./task-guards";
 
 /** The cargo command of one task and the lines it prints before cargo starts. */
@@ -38,55 +33,55 @@ export function hakariCheckFailure(task: string, args: readonly string[]): strin
   return `${task}: \`cargo ${args.join(" ")}\` failed, so the hack crate of cargo-hakari is not current, or cargo-hakari could not read the package graph, as its output above says. No task of the workspace's crates that depends on this check runs, so that Nx stores no result for them. Run \`cargo hakari generate\` and \`cargo hakari manage-deps\` in the workspace root and commit the result.`;
 }
 
-/**
- * The checks of a task after its cargo call has succeeded, in one step: first what the task does with the
- * lockfile's digests, which the lockfile task writes and a cached task
- * computes again, then, on a crate's `build`, the comparison of the files
- * that cargo recorded with the task's inputs. Both
- * run, so that a failed task names every problem at once.
- *
- * @returns The failure messages, without which the task succeeds, and the
- *   warning that the input check did not run, for the task's output.
- */
+interface CheckResult {
+  failures: string[];
+  warnings: string[];
+}
+
+/** Check digests and build inputs independently so a task reports both failures. */
 // @mara implements REQ-EXTERNAL-DEPS
 // @mara implements REQ-BUILD-INPUT-CHECK
 export async function checksAfterCargo(
-  invocation: Pick<TaskInvocation, "digests" | "inputCheck">,
-  context: ExecutorContext,
-): Promise<{ failures: string[]; warnings: string[] }> {
-  const failures: string[] = [];
-  const warnings: string[] = [];
-  const step = invocation.digests;
-  const digestFailure =
-    step === undefined
-      ? undefined
-      : step.kind === "write"
-        ? writeDigests(`${context.projectName ?? ""}:${context.targetName ?? ""}`, step)
-        : checkDigests(step);
-  if (digestFailure !== undefined) {
-    failures.push(digestFailure);
-  }
-  const check = invocation.inputCheck;
-  if (check !== undefined) {
-    // Where the installed Nx lacks a part that the check needs, which only
-    // an Nx that the plugin does not support can, the task warns and the
-    // check does not run.
-    try {
-      const parts = nxTaskFileParts(context.root);
-      const inputFailure = await checkBuildInputs(check, context.root, () =>
-        nxTaskFiles(parts, context),
-      );
-      if (inputFailure !== undefined) {
-        failures.push(inputFailure);
+  members: readonly {
+    invocation: Pick<TaskInvocation, "digests" | "inputCheck">;
+    context: ExecutorContext;
+  }[],
+): Promise<CheckResult[]> {
+  const results = members.map(({ invocation, context }): CheckResult => {
+    const step = invocation.digests;
+    const failure =
+      step === undefined
+        ? undefined
+        : step.kind === "write"
+          ? writeDigests(`${context.projectName ?? ""}:${context.targetName ?? ""}`, step)
+          : checkDigests(step);
+    return { failures: failure === undefined ? [] : [failure], warnings: [] };
+  });
+  const checked = members.flatMap(({ invocation, context }, index) => {
+    const check = invocation.inputCheck;
+    return check === undefined ? [] : [{ check, context, result: results[index] }];
+  });
+  if (checked.length > 0) {
+    const { root, projectGraph, nxJsonConfiguration } = checked[0].context;
+    const tasks = checked.map(
+      ({ check, context: { projectName, targetName, configurationName } }) => ({
+        check,
+        projectName,
+        targetName,
+        configurationName,
+      }),
+    );
+    const inputs = await scanBuildInputs({ root, projectGraph, nxJsonConfiguration, tasks });
+    inputs.forEach((input, index) => {
+      const { result } = checked[index];
+      if (input.kind === "failed") {
+        result.failures.push(input.message);
+      } else if (input.kind === "warning") {
+        result.warnings.push(input.message);
       }
-    } catch (error) {
-      if (!(error instanceof NxTaskFilesError)) {
-        throw error;
-      }
-      warnings.push(skippedCheckWarning(check.task, error));
-    }
+    });
   }
-  return { failures, warnings };
+  return results;
 }
 
 /**

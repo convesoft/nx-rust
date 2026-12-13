@@ -13,6 +13,7 @@ import {
 } from "../src/executors/task";
 import { cargoExecutor } from "../src/graph/targets";
 import {
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -90,7 +91,10 @@ async function prepare(
       taskGraph: { tasks: {}, dependencies: {}, continuousDependencies: {}, roots: [] },
     };
     const options = { ...configurations[crate].targets?.test?.options };
-    return { ...prepareTask(executor, options, context, env), context };
+    return {
+      ...prepareTask(executor, options, context, { ...env, NX_SKIP_NX_CACHE: "true" }),
+      context,
+    };
   });
 }
 
@@ -469,7 +473,7 @@ describeWithNextest("nextest through Nx", () => {
         const env = workspace.cargo.environment(testEnvironment());
         workspace.cargo.clear();
         const first = await runNx(workspace, ["run-many", "-t", "test", "-p", "a,b"], env);
-        expect(first.status).toBe(1);
+        expectStatus(first, 1);
         // A test failed: nextest's list says which tests the run was to run.
         expect(calls(workspace)).toEqual([
           groupCommand("package(=a) | package(=b)"),
@@ -495,7 +499,7 @@ describeWithNextest("nextest through Nx", () => {
           ["run", "b:test", "--skip-nx-cache", "--batch=false"],
           env,
         );
-        expect(alone.status).toBe(0);
+        expectStatus(alone, 0);
         expect(alone.output).toContain("b:test: nextest ran 2 tests of b");
         expect(calls(workspace)).toEqual([groupCommand("package(=b)"), doctestCommand]);
       } finally {
@@ -517,7 +521,7 @@ describeWithNextest("nextest through Nx", () => {
         const env = workspace.cargo.environment(testEnvironment());
         workspace.cargo.clear();
         const run = await runNx(workspace, ["run", "shared:test"], env);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         const spec = expect.stringMatching(/^path\+file:\/\/\S+\/rust\/crates\/shared#0\.1\.0$/);
         expect(
           taskCalls(workspace)

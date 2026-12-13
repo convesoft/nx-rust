@@ -62,10 +62,9 @@ async function restored(
   for (const name of names) {
     rmSync(join(workspace.root, "rust", "target", "debug", name), { force: true });
     const again = await runNx(workspace, ["run", `${name}:build`]);
-    result[name] =
-      again.status === 0 && /\[local cache\]/.test(again.output)
-        ? prints(workspace, name)
-        : `not restored (status ${again.status})`;
+    expectStatus(again, 0, `${name}:build`);
+    expect(again.output).toMatch(/\[local cache\]/);
+    result[name] = prints(workspace, name);
   }
   return result;
 }
@@ -192,12 +191,10 @@ describe("builds of one batch whose commands differ", () => {
   });
 
   it(
-    "run the tasks that depend on them in the same batch process",
+    "separate dependent builds for caching and still batch them with --skip-nx-cache",
     async () => {
       // pc depends on pb, and a target default adds the edge ^build to build,
-      // so that pc's build is in the batch and waits for pb's. pc's group
-      // has pa's environment, and pb's group the flag; each builds the whole
-      // workspace in a stage of its own, one after another.
+      // so pc's build waits for pb's. In a batch only pb's group sees the flag.
       const workspace = FixtureWorkspace.create(
         "workspace-tests",
         binaries("pa", "pb", "pc"),
@@ -213,11 +210,27 @@ describe("builds of one batch whose commands differ", () => {
         },
       );
       try {
-        const run = await runNx(workspace, ["run-many", "-t", "build", "-p", "pa", "pb", "pc"]);
-        expect({ status: run.status, output: run.status === 0 ? "" : run.output }).toEqual({
-          status: 0,
-          output: "",
+        const checks = await runNx(workspace, ["run-many", "-t", "check", "-p", "pa", "pc"]);
+        if (checks.status !== 0) throw new Error(checks.output);
+        expect(checks.output).toContain("Running 2 tasks with @convesoft/nx-rust:cargo");
+        workspace.cargo.clear();
+
+        const args = ["run-many", "-t", "build", "-p", "pa", "pb", "pc"];
+        const cached = await runNx(workspace, args);
+        if (cached.status !== 0) throw new Error(cached.output);
+        expect(cached.output).not.toContain("tasks with @convesoft/nx-rust:cargo-outputs");
+        expect(taskCalls(workspace).map((call) => call.args)).toEqual(
+          Array(3).fill(workspaceArgs("build")),
+        );
+        expect(await restored(workspace, ["pa", "pb", "pc"])).toEqual({
+          pa: "plain",
+          pb: "plain flag",
+          pc: "plain",
         });
+
+        workspace.cargo.clear();
+        const run = await runNx(workspace, [...args, "--skip-nx-cache"]);
+        if (run.status !== 0) throw new Error(run.output);
         expect(buildLines(run.output)).toEqual([
           "@convesoft/nx-rust: cargo build for pa (step 1 of 1)",
           "@convesoft/nx-rust: cargo build for pb (step 1 of 1)",
@@ -229,11 +242,6 @@ describe("builds of one batch whose commands differ", () => {
         expect(
           run.output.match(/Running 3 tasks with @convesoft\/nx-rust:cargo-outputs/g),
         ).toHaveLength(1);
-        expect(await restored(workspace, ["pa", "pb", "pc"])).toEqual({
-          pa: "plain",
-          pb: "plain flag",
-          pc: "plain",
-        });
       } finally {
         workspace.remove();
       }
@@ -287,7 +295,7 @@ describe("builds of one batch whose commands differ", () => {
           "pb",
           "--skip-nx-cache",
         ]);
-        expect(tests.status).toBe(0);
+        expectStatus(tests, 0);
         const subcommands = taskCalls(workspace).map((call) => call.args[0]);
         expect(subcommands.slice(0, 2)).toEqual(["build", "build"]);
         expect(subcommands.length).toBeGreaterThan(2);
@@ -330,7 +338,7 @@ describe("builds of one batch whose commands differ", () => {
       );
       try {
         const run = await runNx(workspace, ["run-many", "-t", "build", "-p", "pa", "pb", ...args]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toMatch(/Failed tasks:\s+- pa:build\n/);
         const listed = /Tasks not run because[^\n]*\n((?:\s*- \S+\n)+)/.exec(run.output);
         expect(listed?.[1].match(/\S+:\S+/g) ?? []).toEqual(notRun);
@@ -396,7 +404,7 @@ describe("the files of the command's builds on disk", () => {
       );
       try {
         for (const args of before) {
-          expect((await runNx(workspace, args)).status).toBe(0);
+          expectStatus(await runNx(workspace, args), 0);
         }
         workspace.cargo.clear();
         const run = await runNx(workspace, [
@@ -428,7 +436,7 @@ describe("the files of the command's builds on disk", () => {
         // The stored pack matches the stored build of pa.
         rmSync(join(workspace.root, "dist"), { recursive: true, force: true });
         const again = await runNx(workspace, ["run", "pack:pack"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(again.output).toMatch(/nx run pack:pack\s+\[local cache\]/);
         expect({ pa: prints(workspace, "pa"), pack: packed(workspace) }).toEqual({
           pa: "plain",
@@ -445,10 +453,8 @@ describe("the files of the command's builds on disk", () => {
           env: testEnvironment({ RUSTFLAGS: "--cfg nx_rust_flag" }),
           encoding: "utf8",
         });
-        expect({ status: cargo.status, compiling: /Compiling/.test(cargo.stderr) }).toEqual({
-          status: 0,
-          compiling: false,
-        });
+        expectStatus(cargo, 0);
+        expect(cargo.stderr).not.toMatch(/Compiling/);
         expect(prints(workspace, "pa")).toBe("plain flag");
       } finally {
         workspace.remove();
@@ -526,7 +532,7 @@ describe("the reviewer's reproductions", () => {
           "pack",
           "--parallel=3",
         ]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect({ pa: prints(workspace, "pa"), pack: packed(workspace) }).toEqual({
           pa: "plain",
           pack: "plain",
@@ -565,7 +571,7 @@ describe("the reviewer's reproductions", () => {
           "pack",
           "--parallel=3",
         ]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect({ pa: prints(workspace, "pa"), pack: packed(workspace) }).toEqual({
           pa: "plain",
           pack: "plain",
@@ -715,7 +721,7 @@ describe("the reviewer's reproductions", () => {
       );
       try {
         const shown = await workspace.nx(["show", "project", "pa", "--json"]);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         const build = JSON.parse(shown.output.slice(shown.output.indexOf("{"))).targets.build;
         writeFileSync(
           join(workspace.root, "rust", "crates", "pa", "project.json"),
@@ -738,8 +744,9 @@ describe("the reviewer's reproductions", () => {
           "-p",
           "pa",
           "pb",
+          "--skip-nx-cache",
         ]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         for (const task of ["pa:build", "pa:build-alt"]) {
           expect(run.output).toMatch(
             new RegExp(
@@ -751,19 +758,11 @@ describe("the reviewer's reproductions", () => {
         expect(taskCalls(workspace).map((call) => call.args)).toEqual([workspaceArgs("build")]);
         expect(prints(workspace, "pb")).toBe("plain flag");
 
-        // With batching off, pa:build runs first and refuses, and
+        // Caching separates the tasks. pa:build runs first and refuses, and
         // pa:build-alt, which depends on it, does not run.
         workspace.cargo.clear();
-        const alone = await runNx(workspace, [
-          "run-many",
-          "-t",
-          "build",
-          "build-alt",
-          "-p",
-          "pa",
-          "--batch=false",
-        ]);
-        expect(alone.status).toBe(1);
+        const alone = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expectStatus(alone, 1);
         expect(alone.output).toMatch(
           /pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust\/target\/debug,/,
         );
@@ -782,7 +781,7 @@ describe("the reviewer's reproductions", () => {
     { cache = true, exclude }: { cache?: boolean; exclude?: string } = {},
   ): Promise<void> {
     const shown = await workspace.nx(["show", "project", "pa", "--json"]);
-    expect(shown.status).toBe(0);
+    expectStatus(shown, 0);
     const build = JSON.parse(shown.output.slice(shown.output.indexOf("{"))).targets.build;
     const outputs = exclude ? [...build.outputs, exclude] : build.outputs;
     writeFileSync(
@@ -863,7 +862,7 @@ describe("the reviewer's reproductions", () => {
       });
       try {
         const shown = await workspace.nx(["show", "project", "pa", "--json"]);
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         const build = JSON.parse(shown.output.slice(shown.output.indexOf("{"))).targets.build;
         const targets = {
           build: { outputs: [`{workspaceRoot}/${first}`] },
@@ -879,7 +878,7 @@ describe("the reviewer's reproductions", () => {
         );
         const path = join(workspace.root, file);
         const plain = await runNx(workspace, ["run", "pa:build"]);
-        expect(plain.status).toBe(0);
+        expectStatus(plain, 0);
         const contents = readFileSync(path, "utf8");
         rmSync(path);
         workspace.cargo.clear();
@@ -887,7 +886,7 @@ describe("the reviewer's reproductions", () => {
         expect(run.output).toMatch(/nx run pa:build\s+\[local cache\]/);
         expect(readFileSync(path, "utf8")).toBe(contents);
         expect(taskCalls(workspace)).toEqual([]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "pa:build-alt: pa:build of this command builds the same crate",
         );
@@ -940,14 +939,14 @@ describe("the reviewer's reproductions", () => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
       try {
         await buildAlt(workspace, { allFeatures: true }, { cache: false });
-        expect((await runNx(workspace, ["run", "pa:build"])).status).toBe(0);
+        expectStatus(await runNx(workspace, ["run", "pa:build"]), 0);
         expect(prints(workspace, "pa")).toBe("plain");
-        expect((await runNx(workspace, ["run", "pa:build-alt"])).status).toBe(0);
+        expectStatus(await runNx(workspace, ["run", "pa:build-alt"]), 0);
         expect(prints(workspace, "pa")).toBe("extra");
         rmSync(join(workspace.root, "rust", "target", "debug", "pa"));
         workspace.cargo.clear();
         const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toMatch(/nx run pa:build\s+\[local cache\]/);
         expect(run.output).toContain(
           "pa:build-alt: pa:build of this command builds the same crate",
@@ -972,7 +971,7 @@ describe("the reviewer's reproductions", () => {
         await buildAlt(workspace, { targetTriple: host });
         workspace.cargo.clear();
         const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         for (const task of ["pa:build", "pa:build-alt"]) {
           expect(run.output).toContain(
             `${task}: pa:build${task === "pa:build" ? "-alt" : ""} of this command builds the same crate into the same folder of its artifact directory, rust/target/${host}/debug,`,
@@ -994,10 +993,10 @@ describe("the reviewer's reproductions", () => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
       try {
         await buildAlt(workspace, { allFeatures: true });
-        expect((await runNx(workspace, ["run", "pa:build-alt"])).status).toBe(0);
+        expectStatus(await runNx(workspace, ["run", "pa:build-alt"]), 0);
         workspace.cargo.clear();
         const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toMatch(/nx run pa:build-alt\s+\[local cache\]/);
         expect(run.output).toContain(
           "pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust/target/debug,",

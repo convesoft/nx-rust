@@ -1,11 +1,27 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failedInputWarnings } from "../src/executors/runtime-input-check";
+import { clippyConfigurationCommand } from "../src/graph/clippy-input";
 import { testModeCommand, toolchainCommand, variablesEnd } from "../src/graph/inputs";
-import { failedInputLine, scriptInputCommand, unrepeatableValue } from "../src/graph/script-input";
 import {
+  failedInputLine,
+  inputRecordRoot,
+  recordedInput,
+  scriptInputCommand,
+  unrepeatableValue,
+} from "../src/graph/script-input";
+import {
+  expectStatus,
   findExecutable,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -51,10 +67,21 @@ function evaluate(command: string, env: Record<string, string | undefined> = {})
   });
 }
 
+// @mara verifies REQ-TOOLCHAIN-KEY
+it("records completion after Clippy fails to enter a missing workspace", () => {
+  const records = join(root, "repo", inputRecordRoot, "probe");
+  mkdirSync(records, { recursive: true });
+  const command = recordedInput("rust", "lint", clippyConfigurationCommand("gone", ["here"]));
+  const run = evaluate(command, { NX_RUST_COMMAND_ID: "probe" });
+  expectStatus(run, 0);
+  expect(run.stdout).toMatch(new RegExp(randomValue));
+  expect(readdirSync(records)).toHaveLength(1);
+});
+
 describe("a runtime input that runs a script of the plugin", () => {
   it("prints what the script prints and nothing of its standard error where it succeeds", () => {
     const run = evaluate(scriptInputCommand(join(root, "ok.js"), "rust"));
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     expect(run.stdout).toBe("ok rust\n");
     expect(run.stderr).toBe("");
   });
@@ -62,7 +89,7 @@ describe("a runtime input that runs a script of the plugin", () => {
   it("prints the line of a failure and a new random value, with status 0, where the script fails or cannot run", () => {
     for (const script of [join(root, "throws.js"), join(root, "missing.js")]) {
       const first = evaluate(scriptInputCommand(script, "rust"));
-      expect(first.status).toBe(0);
+      expectStatus(first, 0);
       expect(first.stdout).toMatch(failedOutput);
       expect(first.stderr).toBe("");
       expect(evaluate(scriptInputCommand(script, "rust")).stdout).not.toBe(first.stdout);
@@ -183,7 +210,7 @@ describe("the variables of the toolchain command", () => {
   /** The lines that the toolchain command prints after the toolchain's versions. */
   function variables(env: Record<string, string | undefined>, nextest = false): string[] {
     const run = evaluate(toolchainCommand(".", undefined, false, nextest), env);
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     expect(run.stdout.endsWith(`\n${variablesEnd}\n`)).toBe(true);
     return run.stdout.split("\n").filter((line) => /^(CARGO_|NEXTEST_|OTHER)/.test(line));
   }

@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   applyFileChanges,
   Env,
+  expectStatus,
   FileChanges,
   FixtureName,
   FixtureWorkspace,
@@ -145,11 +146,7 @@ function git(workspace: FixtureWorkspace, ...args: string[]): void {
     ],
     { cwd: workspace.root, encoding: "utf8" },
   );
-  expect({ args, status: result.status, stderr: result.stderr }).toEqual({
-    args,
-    status: 0,
-    stderr: expect.any(String),
-  });
+  expectStatus(result, 0, `git ${args.join(" ")}`);
 }
 
 /** Commits every file that Git does not ignore, in a repository that the first call creates. */
@@ -174,7 +171,7 @@ describe("the lockfile task", () => {
         for (const extra of [{}, { NX_RUST_LOCKED: "true" }]) {
           const run = await nx(workspace, ["run-many", "-t", "test", "check"], extra);
 
-          expect(run.status).toBe(0);
+          expectStatus(run, 0);
           const calls = workspace.cargoCalls().filter((call) => call.args[0] !== "metadata");
           expect(calls[0]).toEqual({
             cwd: "rust",
@@ -183,9 +180,9 @@ describe("the lockfile task", () => {
           expect(lockfileCalls(workspace)).toHaveLength(1);
           expect(read(workspace, "rust/Cargo.lock")).toBe(lockfile);
         }
-        expect((await nx(workspace, ["reset"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["reset"]), 0);
         const afterReset = await nx(workspace, ["run", "api:test"]);
-        expect(afterReset.status).toBe(0);
+        expectStatus(afterReset, 0);
         expect(lockfileCalls(workspace)).toEqual([
           { cwd: "rust", args: ["update", "--workspace"] },
         ]);
@@ -219,7 +216,7 @@ describe("the lockfile task", () => {
       const workspace = await subfolder();
       const plain = await subfolder();
       try {
-        expect((await nx(workspace, ["run-many", "-t", "check"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run-many", "-t", "check"]), 0);
         const stale = (copy: FixtureWorkspace) =>
           change === "edited"
             ? applyFileChanges(copy.root, {
@@ -232,7 +229,7 @@ describe("the lockfile task", () => {
 
         const run = await nx(workspace, ["run-many", "-t", "check"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(read(workspace, "rust/Cargo.lock")).toBe(read(plain, "rust/Cargo.lock"));
         // The tasks that run share one check of the whole workspace.
         expect(ran(workspace)).toEqual(running.length === 0 ? [] : [checkAll()]);
@@ -273,7 +270,7 @@ describe("the lockfile task", () => {
           NX_RUST_LOCKED: "true",
         });
 
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toMatch(/--locked/);
         expect(run.output).toContain("Cargo.lock");
         // Cargo's message says what to do.
@@ -307,7 +304,7 @@ describe("the lockfile task", () => {
 
         const run = await nx(workspace, ["run-many", "-t", "fmt", "fmt-check", "-p", "model"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(lockfileCalls(workspace)).toEqual([]);
         // The positive control: both ran cargo.
         expect(ran(workspace)).toEqual(["rust: fmt --check -p model", "rust: fmt -p model"]);
@@ -324,7 +321,7 @@ describe("the lockfile task", () => {
     async () => {
       const workspace = await subfolder();
       try {
-        expect((await nx(workspace, ["run-many", "-t", "check"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run-many", "-t", "check"]), 0);
         const digests = Object.fromEntries(
           ["api", "codegen", "model", "testkit"].map((name) => [
             name,
@@ -338,7 +335,7 @@ describe("the lockfile task", () => {
           damage();
           const run = await nx(workspace, ["run-many", "-t", "check"]);
 
-          expect(run.status).toBe(0);
+          expectStatus(run, 0);
           expect(ran(workspace)).toEqual([]);
           for (const name of Object.keys(digests)) {
             expect(readFileSync(join(digestFolder(workspace), `${name}.digest`), "utf8")).toBe(
@@ -377,7 +374,7 @@ describe("nx affected after a change to Cargo.lock", () => {
       );
       try {
         commitAll(workspace, "The fixture");
-        expect((await nx(workspace, ["run-many", "-t", "test"], daemon)).status).toBe(0);
+        expectStatus(await nx(workspace, ["run-many", "-t", "test"], daemon), 0);
         cargo(workspace, ".", "update", "-p", "zzlib", "--precise", "1.0.1");
         commitAll(workspace, "Bump zzlib");
 
@@ -387,7 +384,7 @@ describe("nx affected after a change to Cargo.lock", () => {
           daemon,
         );
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain("nx run cargo-workspace:lockfile");
         for (const task of ["app:test", "util:test"]) {
           expect(run.output).toContain(`nx run ${task}`);
@@ -432,7 +429,7 @@ describe("nx affected after a change to Cargo.lock under the hakari strategy", (
       const withStub = { PATH: pathWith(stub.folder) };
       try {
         commitAll(workspace, "The fixture");
-        expect((await nx(workspace, ["run-many", "-t", "test"], withStub)).status).toBe(0);
+        expectStatus(await nx(workspace, ["run-many", "-t", "test"], withStub), 0);
         cargo(workspace, ".", "update", "-p", "zzlib", "--precise", "1.0.1");
         commitAll(workspace, "Bump zzlib");
 
@@ -442,7 +439,7 @@ describe("nx affected after a change to Cargo.lock under the hakari strategy", (
           withStub,
         );
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain("nx run cargo-workspace:hakari-check");
         expect(restored(run.output, "util:test")).toBe(true);
         expect(restored(run.output, "app:test")).toBe(false);
@@ -553,7 +550,7 @@ describe("nx affected after a change to the JS lockfile", () => {
         }
         commitAll(workspace, "The fixture");
         const first = await nx(workspace, ["run-many", "-t", "test"]);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(tasksIn(first.output)).toEqual(tasksOf([".", "tools"]));
         // A commit that changes only the integrity of left-pad in pnpm-lock.yaml.
         applyFileChanges(workspace.root, jsPackages(version, `sha512-${"9".repeat(86)}==`));
@@ -561,7 +558,7 @@ describe("nx affected after a change to the JS lockfile", () => {
 
         const run = await nx(workspace, ["affected", "-t", "test", "--base=HEAD~1", "--head=HEAD"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(tasksIn(run.output)).toEqual(tasksOf(selected));
         for (const task of selected.flatMap((folder) => workspaces[folder].tests)) {
           expect({ task, restored: restored(run.output, task) }).toEqual({ task, restored: true });
@@ -610,14 +607,14 @@ describe("the check after cargo's call", () => {
 
         const first = await nx(workspace, ["run", "api:check", ...flags]);
 
-        expect(first.status).toBe(1);
+        expectStatus(first, 1);
         expect(first.output).toContain("api:check: the locked dependencies of api had the digest");
         expect(ran(workspace)).toEqual([checkAll()]);
 
         // The next run keys api on the new digest and stores it.
         rmSync(join(workspace.root, "rust", "crates", "api", "project.json"));
         const second = await nx(workspace, ["run", "api:check", ...flags]);
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         expect(restored(second.output, "api:check")).toBe(false);
         const third = await nx(workspace, ["run", "api:check", ...flags]);
         expect(restored(third.output, "api:check")).toBe(true);
@@ -653,7 +650,7 @@ describe("the check after cargo's call", () => {
           const result = await nx(workspace, ["run", "model:check"]);
 
           // The task runs, also the second time, and repeats the warning.
-          expect({ run, status: result.status }).toEqual({ run, status: 0 });
+          expectStatus(result, 0, JSON.stringify({ run }));
           expect(ran(workspace)).toEqual([checkAll()]);
           expect(lockfileCalls(workspace)).toEqual([]);
           expect(result.output).toContain(warning);
@@ -695,12 +692,12 @@ describe("the check after cargo's call", () => {
           ...env,
           ...pluginWorkers,
         });
-        expect(other.status).toBe(0);
+        expectStatus(other, 0);
         hold.release();
         const raced = await first;
 
         // Cargo built 1.0.1, which the key does not describe.
-        expect(raced.status).toBe(1);
+        expectStatus(raced, 1);
         expect(raced.output).toContain("test version_probe ... ok");
         expect(raced.output).toContain(
           "model:test: the locked dependencies of model had the digest",
@@ -711,7 +708,7 @@ describe("the check after cargo's call", () => {
         writeFileSync(join(workspace.root, "rust", "Cargo.lock"), lockfile);
         const again = await nx(workspace, ["run", "model:test"], pluginWorkers);
         expect(restored(again.output, "model:test")).toBe(false);
-        expect(again.status).toBe(1);
+        expectStatus(again, 1);
         expect(again.output).toContain("version_probe");
       } finally {
         hold.release();
@@ -747,7 +744,7 @@ describe("the check after cargo's call", () => {
 
         // Cargo built and tested 1.0.1, which the key does not describe.
         expect(raced.output).toContain("test version_probe ... ok");
-        expect(raced.status).toBe(1);
+        expectStatus(raced, 1);
         expect(raced.output).toContain(
           "model:test: the locked dependencies of model had the digest",
         );
@@ -762,7 +759,7 @@ describe("the check after cargo's call", () => {
             again,
             restored: false,
           });
-          expect({ again, status: run.status }).toEqual({ again, status: 1 });
+          expectStatus(run, 1, JSON.stringify({ again }));
           expect(run.output).toContain("version_probe");
         }
       } finally {
@@ -865,7 +862,7 @@ describe("the check after cargo's call", () => {
         const build = [
           `sibling: ${workspaceArgs("build", [], false, "{workspaceRoot}/sibling/target").join(" ")}`,
         ];
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(ran(workspace)).toEqual(build);
         for (const name of crates) {
           expect(run.output).toContain(
@@ -879,20 +876,17 @@ describe("the check after cargo's call", () => {
         // failure as restored), and otherwise has nothing to restore.
         writeFileSync(join(workspace.root, "sibling", "Cargo.lock"), first);
         const again = await nx(workspace, ["run", "a:build"], cacheFailures);
-        expect({
-          status: again.status,
-          ran: ran(workspace),
-          failure: again.output.includes("a:build: the locked dependencies of b had the digest"),
-        }).toEqual(
-          cacheFailures.NX_CACHE_FAILURES === "true"
-            ? { status: 1, ran: [], failure: true }
-            : { status: 0, ran: build, failure: false },
+        const cachedFailure = cacheFailures.NX_CACHE_FAILURES === "true";
+        expectStatus(again, cachedFailure ? 1 : 0);
+        expect(ran(workspace)).toEqual(cachedFailure ? [] : build);
+        expect(again.output.includes("a:build: the locked dependencies of b had the digest")).toBe(
+          cachedFailure,
         );
 
         // With the second, a builds under a new key, and the result is stored.
         writeFileSync(join(workspace.root, "sibling", "Cargo.lock"), second);
         const next = await nx(workspace, ["run", "a:build"]);
-        expect(next.status).toBe(0);
+        expectStatus(next, 0);
         expect(ran(workspace)).toEqual(build);
         const stored = await nx(workspace, ["run", "a:build"]);
         expect(restored(stored.output, "a:build")).toBe(true);
@@ -918,11 +912,11 @@ describe("the check after cargo's call", () => {
         const first = nx(workspace, ["run", "model:check"], { ...hold.env, ...pluginWorkers });
         await hold.held();
         const second = await runNx(workspace, ["run", "api:check"], { ...env, ...pluginWorkers });
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         hold.release();
         const held = await first;
 
-        expect(held.status).toBe(0);
+        expectStatus(held, 0);
         expect(held.output).not.toContain("changed while the run went on");
         // Both results were stored.
         for (const task of ["model:check", "api:check"]) {
@@ -959,7 +953,7 @@ describe("the check after cargo's call", () => {
 
         const run = await nx(workspace, ["run", "model:check", ...flags]);
 
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "model:check: this task does not depend on the lockfile task of its Cargo workspace, in rust, so its cache key holds no digest",
         );
@@ -985,7 +979,7 @@ describe("a run that excludes task dependencies", () => {
       const workspace = await subfolder();
       try {
         const first = await nx(workspace, ["run-many", "-t", "check", "-p", "model"], daemon);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         expect(ran(workspace)).toEqual([checkAll()]);
 
         for (const flag of [
@@ -1003,7 +997,7 @@ describe("a run that excludes task dependencies", () => {
         ]) {
           const run = await nx(workspace, flag, daemon);
 
-          expect({ flag, status: run.status }).toEqual({ flag, status: 0 });
+          expectStatus(run, 0, flag.join(" "));
           expect({ flag, ran: ran(workspace) }).toEqual({
             flag,
             ran: [checkAll()],
@@ -1018,7 +1012,7 @@ describe("a run that excludes task dependencies", () => {
           daemon,
         );
         expect(ran(workspace)).toEqual([checkAll()]);
-        expect(excluded.status).toBe(0);
+        expectStatus(excluded, 0);
         cargo(workspace, "rust", "update", "-p", "zzlib", "--precise", "1.0.0");
 
         // --no-exclude-task-dependencies is a normal run, which restores the first one.
@@ -1027,7 +1021,7 @@ describe("a run that excludes task dependencies", () => {
           ["run", "model:check", "--no-exclude-task-dependencies"],
         ]) {
           const normal = await nx(workspace, args, daemon);
-          expect(normal.status).toBe(0);
+          expectStatus(normal, 0);
           expect(restored(normal.output, "model:check")).toBe(true);
           expect(lockfileCalls(workspace)).toHaveLength(1);
         }

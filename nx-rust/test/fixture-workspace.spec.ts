@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import {
   agentVariables,
   Env,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
@@ -23,6 +24,27 @@ describe("fixture workspace", () => {
     }
     folders = [];
   });
+
+  it("does not read Git's maintenance lock when listing files", () =>
+    inFixture("standalone-crate", undefined, async (workspace) => {
+      const before = workspace.files();
+      const objects = join(workspace.root, ".git", "objects");
+      fs.mkdirSync(objects, { recursive: true });
+      // Like a lock Git removed after the directory listing, this name exists but the read fails.
+      fs.symlinkSync("missing", join(objects, "maintenance.lock"));
+      expect(workspace.files()).toEqual(before);
+
+      fs.symlinkSync("missing", join(workspace.root, "maintenance.lock"));
+      expect(() => workspace.files()).toThrow(expect.objectContaining({ code: "ENOENT" }));
+    }));
+
+  it("omits a root gitfile but records .gitignore and a new nested repository", () =>
+    inFixture("standalone-crate", undefined, async (workspace) => {
+      const before = workspace.files();
+      const changes = { ".gitignore": "target/\n", "rust/.git/HEAD": "ref: refs/heads/main\n" };
+      workspace.reset({ ".git": "gitdir: ../worktrees/repo\n", ...changes });
+      expect(workspace.files()).toEqual({ ...before, ...changes });
+    }));
 
   it("removes its temporary folders when it cannot be created", () => {
     // Records the folders that `create` makes, and still makes them: the
@@ -80,7 +102,7 @@ describe("fixture workspace", () => {
         try {
           const result = await workspace.nx(["show", "projects", "--json"], env);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
         } finally {
           await workspace.nx(["daemon", "--stop"], env);
         }
@@ -118,10 +140,8 @@ describe("the environment of fixture commands", () => {
         // Plain names without `--json` and nothing else, and the task's
         // output in the default style, with a `> nx run` line outside any
         // log group.
-        expect(plain.shown.status).toBe(0);
         expect([...plain.shown.lines].sort()).toEqual(projects);
         for (const run of [plain.run, plain.static]) {
-          expect(run.status).toBe(0);
           expect(run.lines).toContain("> nx run hello:greet");
           expect(run.lines).toContain("hello");
         }
@@ -148,6 +168,7 @@ async function observe(workspace: FixtureWorkspace) {
   const seen = {} as Record<keyof typeof commands, { status: number | null; lines: string[] }>;
   for (const name of Object.keys(commands) as (keyof typeof commands)[]) {
     const { status, output } = await workspace.nx(commands[name]);
+    expectStatus({ status, output }, 0, name);
     const text = withoutColours(output).replace(/\d+(\.\d+)?(ms|s|m)\b/g, "<duration>");
     seen[name] = { status, lines: text.trim().split("\n") };
   }

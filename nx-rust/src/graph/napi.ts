@@ -4,7 +4,7 @@ import { hostTriple } from "../cargo/host-triple";
 import { type ArtifactSubject, producesArtifact } from "./artifact-kinds";
 import type { CargoWorkspace } from "./discovery";
 import type { InputDefinition } from "./inputs";
-import { scriptInputCommand } from "./script-input";
+import { recordedInput, scriptInputCommand } from "./script-input";
 
 /** The npm package of the napi CLI, whose exported functions post-process an addon. */
 export const napiCliPackage = "@napi-rs/cli";
@@ -222,7 +222,7 @@ export function napiInputs(root: string, napiCliNode: boolean, header?: string):
   return [
     ...(napiCliNode ? [{ externalDependencies: [napiCliPackage] }] : []),
     { env: "npm_new_version" },
-    { runtime: scriptInputCommand(napiCliScript, root) },
+    { runtime: recordedInput(root, "napi-build", scriptInputCommand(napiCliScript, root)) },
     ...(header === undefined || isAbsolute(header)
       ? []
       : [{ fileset: `{workspaceRoot}/${header}`, includeIgnored: true as const }]),

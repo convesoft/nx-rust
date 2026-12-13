@@ -25,11 +25,7 @@ import {
 import { installedNx } from "../src/compatibility/nx-version";
 import { readTaskDotenv } from "../src/executors/dotenv-check";
 import { commandRecords, excludesTaskDependencies, parseAsNx } from "../src/executors/nx-command";
-import {
-  nxTaskFileParts,
-  NxTaskFilesError,
-  resetNxWorkspaceContext,
-} from "../src/executors/nx-task-files";
+import { nxTaskFileParts, NxTaskFilesError } from "../src/executors/nx-task-files";
 import { taskEnvironments } from "../src/executors/task-dotenv";
 import { nxTaskConfiguration, TaskEnvironmentError } from "../src/executors/task-env";
 import { checkGraphCreation, UnsupportedNxError } from "../src/generators/init/graph-check";
@@ -38,6 +34,7 @@ import { nxGraphInternals, nxIgnoreRules } from "../src/graph/nx-internals";
 import { loadTargetDefaultsInternals } from "../src/graph/target-defaults";
 import { filesNxSees, foldersNxSees } from "../src/graph/visibility";
 import { pluginPackage } from "./harness/compiled-plugin";
+import { expectStatus } from "./harness/task-runs";
 
 /** Writes a minimal `nx` package under `<base>/node_modules/nx` with the given files. */
 function writeFakeNx(
@@ -156,7 +153,7 @@ describe("resolveFromRepository", () => {
       ],
       { encoding: "utf8" },
     );
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     return JSON.parse(run.stdout.trim());
   }
 
@@ -565,7 +562,7 @@ describe("bridge shape checks for missing or changed internal exports", () => {
     );
   });
 
-  it("skips the build input check where the installed Nx lacks resetWorkspaceContext", () => {
+  it("requires resetWorkspaceContext only for affected-test selection", () => {
     writeFakeNx(root, "24.9.0", {
       "dist/src/utils/workspace-context.js":
         'exports.globWithWorkspaceContextSync = () => ["seen/a.rs"];\n',
@@ -573,13 +570,11 @@ describe("bridge shape checks for missing or changed internal exports", () => {
         "exports.HashPlanInspector = class { async init() {} inspectTaskInputs() { return {}; } };\n",
     });
 
-    expect(() => nxTaskFileParts(root)).toThrow(NxTaskFilesError);
-    expect(() => nxTaskFileParts(root)).toThrow(
+    const parts = nxTaskFileParts(root);
+    expect(() => parts.reset()).toThrow(NxTaskFilesError);
+    expect(() => parts.reset()).toThrow(
       "the installed Nx lacks resetWorkspaceContext in nx/src/utils/workspace-context",
     );
-    // The reset of a group does not fail; each of its checks then warns
-    // that it did not run (skippedCheckWarning).
-    expect(() => resetNxWorkspaceContext(root)).not.toThrow();
   });
 
   it("reports missing or invalid nx dependencies through loadNxYargsParser and loadNxDependency", () => {

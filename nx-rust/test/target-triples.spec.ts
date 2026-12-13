@@ -18,7 +18,13 @@ import {
   pickText,
 } from "../src/cargo/target-triples";
 import { artifactFoldersCommand } from "../src/graph/inputs";
-import { HARNESS_TIMEOUT, loadsCompiledPlugin, pluginPackage, testEnvironment } from "./harness";
+import {
+  expectStatus,
+  HARNESS_TIMEOUT,
+  loadsCompiledPlugin,
+  pluginPackage,
+  testEnvironment,
+} from "./harness";
 
 /** What a script input prints where its script cannot run or fails: the line that says so and a random value. */
 const failedOutput =
@@ -252,7 +258,7 @@ describe("the artifact input of build and doc", () => {
       env: { ...testEnvironment(), CARGO_HOME: join(root, "home"), ...env },
       encoding: "utf8",
     });
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     return run.stdout;
   }
 

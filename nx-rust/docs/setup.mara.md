@@ -160,11 +160,18 @@ The plugin also reports them in `nx add` and at the start of each affected
 task that runs. Use `--output-style=static` if the terminal UI or CI hides
 output for successful tasks.
 
+With `workspace-build` or `cargo`, the workspace's cache keys can depend on
+member manifests and local crates outside that Cargo workspace. If Nx cannot
+see one of them, graph creation reports it once per affected workspace.
+Each member project and the workspace project repeat the warning when
+their tasks run.
+See [how to cover the missing files](caching.mara.md#what-is-in-a-cache-key).
+
 On a cache hit, Nx replays the stored task output. Most project warnings
 affect the [cache key](caching.mara.md#what-is-in-a-cache-key), but warnings
 about [unhashed Cargo configuration](caching.mara.md#cargo-configuration-that-nx-does-not-hash),
-[Clippy configuration above the repository](caching.mara.md#clippy-configuration-above-the-repository),
-and [unhashed rustfmt settings](caching.mara.md#rustfmt-configuration-outside-the-repository)
+[unhashed Clippy configuration](caching.mara.md#unhashed-clippy-configuration),
+and [unhashed rustfmt settings](caching.mara.md#unhashed-rustfmt-configuration)
 do not. Even with a fresh graph, a cached task can show an old warning or
 omit a new one.
 
@@ -242,6 +249,18 @@ The `library` and `binary` generators use `cargo new --vcs none`. Add the crate 
 | Contributes to | [GOAL-FAST-FEEDBACK](product.mara.md#01M78FHG7FME1CA6KC45BJAH4E) |
 
 Report a missing tool, unsupported version or conflicting setting as soon as the problem is known. Identify the affected crate, workspace or option and give a remedy. Never install tools or omit a broken project to complete the graph. Apply the [newer Nx exception](#01M78FHG7FES2FR7DNAAPSDVWE).
+
+When workspace-wide cache keys need a member manifest or an external local
+dependency that Nx cannot see, warn every affected member project and the
+workspace project. Under `workspace-build` and `cargo`, group these warnings
+by workspace and missing manifest or dependency folder during graph creation.
+Give a remedy that covers all affected keys.
+
+If Cargo cannot load a workspace member while reporting a path dependency
+reached only through ignored or excluded members, warn the same projects
+once per workspace and dependency folder. Include Cargo's error, the cache
+impact, and how to retry. Keep the error fatal if a project reaches the
+dependency by path or Nx supplies the broken manifest itself.
 
 ---
 

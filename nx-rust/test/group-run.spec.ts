@@ -123,7 +123,10 @@ async function prepare(
     };
     const executor = outputsTargets.has(target as never) ? executors.outputs : executors.cargo;
     const options = { ...ownTarget?.options, ...layers.configuration };
-    const { records: _records, ...prepared } = prepareTask(executor, options, context, env);
+    const { records: _records, ...prepared } = prepareTask(executor, options, context, {
+      ...env,
+      NX_SKIP_NX_CACHE: "true",
+    });
     return { ...prepared, context };
   });
 }

@@ -15,6 +15,7 @@ import {
 import { join } from "node:path";
 import { parse } from "smol-toml";
 import {
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -229,7 +230,7 @@ describe("the lockfile step of nx release version", () => {
 
         const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-        expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus({ status, output }, 0);
         expectOnlyBumpedMembers(rustBefore, read(workspace, "rust/Cargo.lock"), bumpedByBase);
         expectOnlyBumpedMembers(toolsBefore, read(workspace, "tools/Cargo.lock"), bumpedByBase);
         // regdep stays at 1.0.0 although the registry has 1.0.1.
@@ -239,14 +240,11 @@ describe("the lockfile step of nx release version", () => {
             .map((pkg) => pkg.version),
         ).toEqual(["1.0.0"]);
         for (const folder of ["rust", "tools"]) {
-          expect({
+          expectStatus(
+            cargo(workspace, folder, copy.env, "update", "--workspace", "--locked"),
+            0,
             folder,
-            ...cargo(workspace, folder, copy.env, "update", "--workspace", "--locked"),
-          }).toEqual({
-            folder,
-            status: 0,
-            output: expect.any(String),
-          });
+          );
         }
         expect(
           lockfileCalls(workspace)
@@ -274,7 +272,7 @@ describe("the lockfile step of nx release version", () => {
 
         const { status, output } = await releaseVersion(copy, ["patch", "--projects", "cli"]);
 
-        expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus({ status, output }, 0);
         expect(read(workspace, "tools/Cargo.lock")).toBe(toolsBefore);
         expectOnlyBumpedMembers(rustBefore, read(workspace, "rust/Cargo.lock"), {
           cli: ["0.3.0", "0.3.1"],
@@ -303,14 +301,12 @@ describe("the lockfile step of nx release version", () => {
 
           const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(read(workspace, "tools/Cargo.toml")).toBe(toolsManifest);
           expectOnlyBumpedMembers(toolsBefore, read(workspace, "tools/Cargo.lock"), {
             base: ["0.1.0", "0.2.0"],
           });
-          expect(
-            cargo(workspace, "tools", copy.env, "update", "--workspace", "--locked").status,
-          ).toBe(0);
+          expectStatus(cargo(workspace, "tools", copy.env, "update", "--workspace", "--locked"), 0);
           expect(git(workspace, "show", "--name-only", "--format=", "HEAD")).toContain(
             "tools/Cargo.lock",
           );
@@ -346,11 +342,7 @@ describe("the lockfile step of nx release version", () => {
             extra,
           );
 
-          expect({ extra, status, output }).toEqual({
-            extra,
-            status: 0,
-            output: expect.any(String),
-          });
+          expectStatus({ status, output }, 0, JSON.stringify({ extra }));
           expect(lockfileCalls(workspace)).toEqual([
             { cwd: "rust", args: ["update", "--workspace"] },
           ]);
@@ -382,7 +374,7 @@ describe("the lockfile step of nx release version", () => {
 
           const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(git(workspace, "rev-parse", "HEAD").trim()).toBe(head);
           const staged = git(workspace, "diff", "--cached", "--name-only").trim().split("\n");
           expect(staged).toEqual(
@@ -404,7 +396,7 @@ describe("the lockfile step of nx release version", () => {
 
           const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expectOnlyBumpedMembers(toolsBefore, read(workspace, "tools/Cargo.lock"), bumpedByBase);
           const committed = git(workspace, "show", "--name-only", "--format=", "HEAD");
           expect(committed).toContain("rust/Cargo.lock");
@@ -459,7 +451,7 @@ describe("the lockfile step of nx release version", () => {
             extra,
           );
 
-          expect({ name, status }).toEqual({ name, status: 1 });
+          expectStatus({ status, output }, 1, name);
           const message = output.slice(output.indexOf("cargo update --workspace failed"));
           expect(message).toContain(
             "cargo update --workspace failed in the Cargo workspace tools/Cargo.toml, so nx release version cannot bring its Cargo.lock up to date:",
@@ -503,7 +495,7 @@ describe("the lockfile step of nx release version", () => {
 
           const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(existsSync(join(workspace.root, "tools", "Cargo.lock"))).toBe(false);
           expect(lockfileCalls(workspace).map((call) => call.cwd)).toEqual(["rust"]);
         },
@@ -519,7 +511,7 @@ describe("the lockfile step of nx release version", () => {
 
           const run = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect(run.status).toBe(1);
+          expectStatus(run, 1);
           expect(run.output).toContain(`- tools/Cargo.lock leads to ${realpathSync(outside)}`);
           expect(readFileSync(outside, "utf8")).toBe(content);
           expect(git(workspace, "status", "--porcelain")).toBe(status);
@@ -546,7 +538,7 @@ describe("the lockfile step of nx release version", () => {
 
           const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(output).toContain(
             "Updated locks/tools.lock, to which tools/Cargo.lock leads, with cargo update --workspace",
           );
@@ -554,9 +546,7 @@ describe("the lockfile step of nx release version", () => {
             join("..", "locks", "tools.lock"),
           );
           expectOnlyBumpedMembers(toolsBefore, read(workspace, "locks/tools.lock"), bumpedByBase);
-          expect(
-            cargo(workspace, "tools", copy.env, "update", "--workspace", "--locked").status,
-          ).toBe(0);
+          expectStatus(cargo(workspace, "tools", copy.env, "update", "--workspace", "--locked"), 0);
           expect(git(workspace, "show", "--name-only", "--format=", "HEAD").split("\n")).toContain(
             "locks/tools.lock",
           );
@@ -613,7 +603,7 @@ describe("the lockfile step of nx release version", () => {
             restore();
           }
 
-          expect({ path, status: run.status }).toEqual({ path, status: 1 });
+          expectStatus(run, 1, path);
           expect(run.output).toContain(
             "nx release version cannot read the Cargo.lock of a Cargo workspace, which it needs to tell whether the new version 0.2.0 of base makes it stale and to bring it up to date:",
           );
@@ -658,7 +648,7 @@ describe("the lockfile step of nx release version", () => {
             CARGO_NET_OFFLINE: "true",
           });
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             "cargo update --workspace failed in the Cargo workspace tools space/Cargo.toml, so nx release version cannot bring its Cargo.lock up to date:",
           );
@@ -681,10 +671,11 @@ describe("the lockfile step of nx release version", () => {
 
           // Going on, with the registry reachable, brings the lockfile of
           // "tools space" up to date.
-          expect(shell(on, copy.env)).toMatchObject({ status: 0 });
-          expect(
-            cargo(workspace, "tools space", copy.env, "update", "--workspace", "--locked").status,
-          ).toBe(0);
+          expectStatus(shell(on, copy.env), 0);
+          expectStatus(
+            cargo(workspace, "tools space", copy.env, "update", "--workspace", "--locked"),
+            0,
+          );
           expect(
             lockedPackages(read(workspace, "tools space/Cargo.lock"))
               .filter((pkg) => pkg.name === "xtask")
@@ -693,7 +684,7 @@ describe("the lockfile step of nx release version", () => {
           // Going back takes back every file that Nx wrote and git tracks,
           // which leaves the lockfile that going on updated and the one that
           // git does not track.
-          expect(shell(back, {})).toMatchObject({ status: 0 });
+          expectStatus(shell(back, {}), 0);
           expect(
             git(workspace, "status", "--porcelain", "-z")
               .split("\0")

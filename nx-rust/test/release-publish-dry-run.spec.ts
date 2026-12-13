@@ -4,6 +4,7 @@ import {
   allOf,
   type CargoCall,
   cargoIn,
+  expectStatus,
   git,
   HARNESS_TIMEOUT,
   isProbe,
@@ -53,7 +54,7 @@ const versionActionReports: CargoCall[] = ["rust", "tools"].map((cwd) => ({
 /** Bumps `pub-base` to 0.2.0, which bumps `pub-core` and `pub-tool` as its dependents, and commits and tags it. */
 async function bumpBase(copy: PublishCopy): Promise<void> {
   const { status, output } = await nxRelease(copy, ["version", "0.2.0", "--projects", "pub-base"]);
-  expect({ status, output }).toMatchObject({ status: 0 });
+  expectStatus({ status, output }, 0);
 }
 
 afterAll(removeSharedRegistry);
@@ -69,7 +70,7 @@ describe("nx release publish --dry-run", () => {
 
         const { status, output } = await nxRelease(copy, ["publish", "--dry-run"]);
 
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         expect(registryCalls(copy).filter(isProbe)).toEqual([]);
         // Neither new version is in the registry; cargo verifies both against each other.
         expect(publishCalls(copy)).toEqual([
@@ -107,7 +108,7 @@ describe("nx release publish --dry-run", () => {
 
         const { status, output } = await nxRelease(copy, ["publish", "--dry-run"]);
 
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         // The group of pub-base comes first, and pub-base is verified alone.
         expect(publishCalls(copy)).toEqual([
           {
@@ -160,7 +161,7 @@ describe("nx release publish --dry-run", () => {
             ...args,
           ]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain("--locked was passed to prevent this");
           for (const task of ["pub-base:nx-release-publish", "pub-core:nx-release-publish"]) {
             expect(output).toContain(
@@ -197,7 +198,7 @@ describe("nx release publish --dry-run", () => {
               { NX_TASK_TARGET_CONFIGURATION: "release", ...mode },
             );
 
-            expect({ mode, status, output }).toMatchObject({ mode, status: 1 });
+            expectStatus({ status, output }, 1, JSON.stringify(mode));
             expect(output).toContain(
               `pub-base:nx-release-publish: ${dotenvFile} makes Nx look up NX_TASK_TARGET_CONFIGURATION where it expands CARGO_REGISTRY_DEFAULT, and NX_TASK_TARGET_CONFIGURATION has a value there that depends on how the task runs`,
             );
@@ -228,7 +229,7 @@ describe("nx release publish --dry-run", () => {
         );
         const relock = (copy: PublishCopy) => {
           const { status, output } = cargoIn(copy, "rust", "generate-lockfile");
-          expect({ status, output }).toMatchObject({ status: 0 });
+          expectStatus({ status, output }, 0);
         };
         const run = (copy: PublishCopy, mode: Record<string, string>) =>
           nxRelease(copy, ["publish", "--dry-run", "--projects", "pub-core,pub-plain,pub-tool"], {
@@ -243,7 +244,7 @@ describe("nx release publish --dry-run", () => {
             // it, fails before its call.
             const batch = await run(copy, {});
 
-            expect(batch).toMatchObject({ status: 1 });
+            expectStatus(batch, 1);
             expect(batch.output).toContain(refusal);
             expect(batch.output).toContain(
               "pub-tool:nx-release-publish: pub-tool needs pub-core 0.1.0, which pub-core:nx-release-publish would publish, and that task failed in this run, so @convesoft/nx-rust can tell neither where pub-core goes nor whether it is there",
@@ -268,7 +269,7 @@ describe("nx release publish --dry-run", () => {
             copy.workspace.cargo.clear();
             const alone = await run(copy, { NX_BATCH_MODE: "false" });
 
-            expect(alone).toMatchObject({ status: 1 });
+            expectStatus(alone, 1);
             expect(alone.output).toContain(refusal);
             expect(alone.output).not.toContain("team-");
             expect(alone.output).toContain(
@@ -301,7 +302,7 @@ describe("nx release publish --dry-run", () => {
               { NX_TASK_TARGET_CONFIGURATION: "release", ...mode },
             );
 
-            expect({ mode, status, output }).toMatchObject({ mode, status: 0 });
+            expectStatus({ status, output }, 0, JSON.stringify(mode));
             expect(registryCalls(copy).filter(isProbe)).toEqual([]);
             expect(publishCalls(copy)).toEqual([
               {

@@ -13,6 +13,7 @@ import { patternsBelow } from "../src/graph/declared-files";
 import { nxSegmentMatcher } from "../src/graph/nx-glob";
 import {
   applyFileChanges,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   GraphCreationError,
@@ -117,7 +118,7 @@ async function affectedTasks(workspace: FixtureWorkspace, args: string[]): Promi
     ...args,
     `--graph=${file}`,
   ]);
-  expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+  expectStatus({ status, output }, 0);
   const { tasks } = JSON.parse(readFileSync(file, "utf8"));
   return Object.keys(tasks.tasks)
     .filter((id) => cachedTargets.includes(id.split(":")[1]))
@@ -1197,7 +1198,7 @@ describe("declared files", () => {
               ["show", "project", "api", "--json"],
               daemon,
             );
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             inputs = JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1))
               .namedInputs.default;
             if (ready(inputs)) {
@@ -1233,7 +1234,7 @@ describe("declared files", () => {
               await new Promise((resolve) => setTimeout(resolve, 500));
             }
           }
-          expect(failed.status).not.toBe(0);
+          expectStatus(failed, "nonzero");
           expect(withoutColours(failed.output)).toContain(
             'rust/crates/api/Cargo.toml: the fileInputs pattern "../*/src/**" of the crate api names files in rust/crates/web, the folder of the project "web", which Nx would leave out of the cache keys.',
           );

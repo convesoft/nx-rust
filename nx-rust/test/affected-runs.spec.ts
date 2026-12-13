@@ -3,11 +3,13 @@ import { chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync }
 import { delimiter, join } from "node:path";
 import {
   affectedReport,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   HiddenCargoAffected,
   initGitRepository,
+  patchInspector,
   runNx,
   StubCargoAffected,
   taskCalls,
@@ -110,6 +112,75 @@ const basicsChange = (text: string) => text.replace("x * 2", "x + x");
 
 describeWithNextest("affected runs with a report in hand", () => {
   // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
+  describe.each(["--batch=false", "--batch"])("input changes during selection (%s)", (mode) => {
+    it(
+      "runs app tests when Nx shares a scan that missed a new dependency input",
+      async () => {
+        // app:test depends on runner:build, which writes after Nx first lists the workspace.
+        const fixture = new AffectedFixture({
+          "rust/crates/runner/build.rs":
+            'fn main() { std::fs::write("../basics/generated.txt", "ok").unwrap(); }',
+        });
+        try {
+          await fixture.baseline();
+          fixture.report([{ path: "crates/basics/generated.txt", tracked: false }], []);
+
+          // Read the archive from before the write, as Nx can after waiting on nx_files.lock.
+          patchInspector(fixture.workspace, "global.NX_PLUGIN_WORKER = true;");
+          const run = await fixture.run(["run", "app:test", mode]);
+          expect(readFileSync(join(fixture.rust, "crates/basics/generated.txt"), "utf8")).toBe(
+            "ok",
+          );
+          expectStatus(run, 0);
+          expect(run.output).toContain("app:test: nextest ran 4 tests of app");
+        } finally {
+          fixture.remove();
+        }
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it.each([
+      ["creates", "new.txt"],
+      ["creates", "ignored.txt"],
+      ["removes", "ignored.txt"],
+    ])(
+      "runs app tests when status %s a declared input at shared/%s",
+      async (action, file) => {
+        const fixture = new AffectedFixture({
+          "rust/crates/app/Cargo.toml": (manifest) =>
+            manifest.replace("shared/data.txt", "shared/**"),
+          "shared/.gitignore": "ignored.txt\n",
+        });
+        try {
+          await fixture.baseline();
+          fixture.report([], []);
+          const path = `../shared/${file}`;
+          if (action === "removes") {
+            writeFileSync(join(fixture.rust, path), "ok");
+          }
+          const env =
+            action === "removes"
+              ? { NX_RUST_STUB_STATUS_REMOVE: path }
+              : { NX_RUST_STUB_STATUS_WRITE: path };
+          const run = await fixture.run(["run", "app:test", mode], fixture.env(env));
+          expectStatus(run, 0);
+          expect(run.output).toContain("app:test: nextest ran 4 tests of app");
+          const reason =
+            file === "ignored.txt"
+              ? "git ignores shared/ignored.txt"
+              : "because shared/new.txt changed";
+          expect(run.output).toContain(reason);
+        } finally {
+          fixture.remove();
+        }
+      },
+      HARNESS_TIMEOUT,
+    );
+  });
+
+  // @mara verifies REQ-SELECTION-SAFETY
   it(
     "runs every test of the second group when the first group's doctests write a new input",
     async () => {
@@ -134,7 +205,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         fixture.report([{ path, tracked: false }], []);
         const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain(`because rust/${path} changed, which is no Rust source`);
         expect(fixture.testCalls().map((args) => args.slice(0, 2))).toEqual([
           ["affected", "status"],
@@ -174,7 +245,7 @@ describeWithNextest("affected runs with a report in hand", () => {
           "basics,app,macros,consumer",
         ]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         const basics = taskOutput(run.output, "basics:test");
         expect(basics).toContain(
           `basics:test: runs a subset of its tests for this change: 1 test of basics that cargo-affected selected against the coverage baseline ${fixture.head}. This result stands for affected mode only, never for the full suite.`,
@@ -227,7 +298,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         fixture.report([], []);
         const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(taskOutput(run.output, "basics:test")).toContain(
           "basics:test: no test of basics is selected",
         );
@@ -257,7 +328,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         /** Runs basics:test and returns its output, which has to show the full suite. */
         const full = async (env: NodeJS.ProcessEnv, args: string[] = []) => {
           const run = await fixture.run(["run", "basics:test", ...args], env);
-          expect(run.status).toBe(0);
+          expectStatus(run, 0);
           expect(run.output).toContain("basics:test: nextest ran 2 tests of basics");
           return run.output;
         };
@@ -315,7 +386,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
         // In a batch, every task of the group says so.
         const batch = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"], env);
-        expect(batch.status).toBe(0);
+        expectStatus(batch, 0);
         expect(taskOutput(batch.output, "app:test")).toContain(
           "app:test: runs the full suite, because git names the changed file",
         );
@@ -342,7 +413,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
         const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(taskOutput(run.output, "app:test")).toContain(
           "app:test: runs the full suite, because its option affectedTests is false",
         );
@@ -354,7 +425,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
 
         const all = await fixture.run(["run", "basics:test", "--affectedTests=false"]);
-        expect(all.status).toBe(0);
+        expectStatus(all, 0);
         expect(all.output).toContain(
           "basics:test: runs the full suite, because its option affectedTests is false",
         );
@@ -386,7 +457,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
         const run = await fixture.run(["run", "basics:test"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain("basics:test: nextest ran 1 test of basics");
         expect(run.output).toContain("PASS");
         expect(run.output).not.toMatch(/PASS .*triple_works/);
@@ -420,7 +491,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
         const run = await fixture.run(["run", "many:test"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain("many:test: nextest ran 1400 tests of many");
         const nextest = fixture.testCalls().find((args) => args[0] === "nextest") ?? [];
         const filters = nextest.filter((_, index) => nextest[index - 1] === "-E");
@@ -453,7 +524,7 @@ describeWithNextest("affectedTests and its tools", () => {
           "--affectedTests=true",
           "--batch=false",
         ]);
-        expect(alone.status).toBe(1);
+        expectStatus(alone, 1);
         expect(alone.output).toContain(message);
         expect(fixture.testCalls()).toEqual([]);
 
@@ -466,7 +537,7 @@ describeWithNextest("affectedTests and its tools", () => {
           "--affectedTests=true",
           "--batch",
         ]);
-        expect(batch.status).toBe(1);
+        expectStatus(batch, 1);
         expect(taskOutput(batch.output, "basics:test")).toContain(message);
         expect(taskOutput(batch.output, "app:test")).toContain(
           'app:test: this run sets "affectedTests" to true',
@@ -491,14 +562,14 @@ describeWithNextest("affectedTests and its tools", () => {
             fixture.workspace.cargo.environment(testEnvironment({ NX_RUST_TEST_MODE: mode })),
           );
         const full = await fixture.run(["run", "basics:test"], env("full"));
-        expect(full.status).toBe(0);
+        expectStatus(full, 0);
         expect(full.output).toContain(
           "basics:test: warning: cargo-affected is not installed, which the selection of affected tests in this workspace needs in test mode affected; this run is in test mode full and runs the full suite without it.",
         );
         expect(full.output).toContain("basics:test: nextest ran 2 tests of basics");
 
         const affected = await fixture.run(["run", "basics:test"], env("affected"));
-        expect(affected.status).toBe(1);
+        expectStatus(affected, 1);
         expect(affected.output).toContain(
           `basics:test: cargo-affected is not installed, but the selection of affected tests of the test target of basics, whose Cargo workspace in rust turns it on (affectedTests), in test mode affected:${fixture.head} needs it. Install it as https://github.com/max-sixty/cargo-affected describes.`,
         );
@@ -545,7 +616,7 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
           ["run-many", "-t", "test", "-p", "basics,app"],
           fixture.env(),
         );
-        expect(mixed.status).toBe(0);
+        expectStatus(mixed, 0);
         expect(taskOutput(mixed.output, "basics:test")).toContain(
           'basics:test: runs the full suite in test mode full, because NX_RUST_TEST_MODE is "full".',
         );
@@ -563,7 +634,7 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
           ["run", "basics:test"],
           fixture.env({ NX_RUST_TEST_MODE: "full" }),
         );
-        expect(later.status).toBe(0);
+        expectStatus(later, 0);
         expect(later.output).toContain("basics:test: nextest ran 2 tests of basics");
         expect(fixture.testCalls()).toEqual([]);
       } finally {
@@ -590,12 +661,12 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
           [{ binary: "basics", test: "tests::double_works" }],
         );
         const same = await fixture.run(["run", "basics:test"]);
-        expect(same.status).toBe(0);
+        expectStatus(same, 0);
         expect(same.output).toContain("basics:test: nextest ran 1 test of basics");
 
         writeFileSync(outside, "bad\n");
         const changed = await fixture.run(["run", "basics:test"]);
-        expect(changed.status).toBe(0);
+        expectStatus(changed, 0);
         expect(changed.output).toContain(
           `basics:test: runs the full suite, because the baseline ${fixture.head} was collected in another context: the output of the runtime input \`cat ../outside-data.txt\` differs.`,
         );
@@ -622,12 +693,12 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
         });
         fixture.report([], []);
         const selected = await fixture.run(["run", "macros:unit-test"]);
-        expect(selected.status).toBe(0);
+        expectStatus(selected, 0);
         expect(selected.output).toContain("macros:unit-test: no test of macros is selected");
 
         rmSync(join(fixture.rust, "target", "affected", "coverage.db"));
         const without = await fixture.run(["run", "macros:unit-test"]);
-        expect(without.status).toBe(0);
+        expectStatus(without, 0);
         expect(without.output).toContain(
           "macros:unit-test: runs the full suite in test mode full, because NX_RUST_TEST_MODE is not set and Nx detects no CI, but there is no coverage baseline",
         );
@@ -648,7 +719,7 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
         await fixture.baseline();
         unwritableRecords(records);
         const run = await fixture.run(["run", "basics:test"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain(
           "basics:test: runs the full suite, because the mode command recorded no test mode for this nx command",
         );
@@ -689,7 +760,7 @@ describe("a stale record of the test mode that cannot be removed", () => {
           ["run", "macros:check", "--skip-nx-cache"],
           workspace.cargo.environment(testEnvironment()),
         );
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).not.toContain("EACCES");
       } finally {
         chmodSync(records, 0o755);

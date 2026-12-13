@@ -26,8 +26,7 @@ import { hasLibrary } from "./group-run";
 import { type PlannedGroup, planGroups } from "./groups";
 import { type NapiTask, NapiTaskError, prepareNapiTask } from "./napi-build";
 import { recordedNxCommand } from "./nx-command";
-import { resetNxWorkspaceContext } from "./nx-task-files";
-import { failedInputWarnings } from "./runtime-input-check";
+import { failedInputWarnings, incompleteProbe } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
 import { sharedBuildFolders } from "./stage";
 import { runTargetGroup } from "./staged-run";
@@ -215,14 +214,7 @@ export async function runTask(
       return { success: false };
     }
   }
-  // As after a group's cargo calls (runGroup): the check lists the files as
-  // cargo left them, whatever in this process read Nx's workspace context
-  // before. Nothing does in Nx 24.0.6,
-  // which leaves the reset nothing to clear.
-  if (invocation.inputCheck !== undefined) {
-    resetNxWorkspaceContext(context.root);
-  }
-  const { failures, warnings } = await checksAfterCargo(invocation, context);
+  const [{ failures, warnings }] = await checksAfterCargo([{ invocation, context }]);
   for (const warning of warnings) {
     console.warn(warning);
   }
@@ -644,6 +636,15 @@ export function prepareTask(
     } catch (error) {
       throw error instanceof MissingToolError ? new TaskError(`${task}: ${error.message}`) : error;
     }
+  }
+  if (
+    context.target?.cache === true &&
+    env.NX_SKIP_NX_CACHE !== "true" &&
+    incompleteProbe(context, commandId)
+  ) {
+    throw new TaskError(
+      `${task}: a runtime input did not finish while Nx computed the cache key. Check that sh can run and write to .nx/workspace-data, or retry with --skip-nx-cache.`,
+    );
   }
   return {
     task,

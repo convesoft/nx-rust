@@ -15,6 +15,7 @@ import {
   CargoCall,
   CargoWrapper,
   changedFiles,
+  expectStatus,
   fakeNxPackage,
   HARNESS_TIMEOUT,
   installFixture,
@@ -506,7 +507,7 @@ describe("@convesoft/nx-rust", () => {
         () => {
           const { status, output } = newerNx();
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(untested);
           expect(output).toContain("NX_RUST_ALLOW_UNSUPPORTED_NX=true");
         },
@@ -518,7 +519,7 @@ describe("@convesoft/nx-rust", () => {
         () => {
           const { status, output } = newerNx({ NX_RUST_ALLOW_UNSUPPORTED_NX: "true" });
 
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain(untested);
           expect(output).toContain("It continues because NX_RUST_ALLOW_UNSUPPORTED_NX is true");
           expect(output).toContain("api");
@@ -703,7 +704,7 @@ describe("@convesoft/nx-rust", () => {
             "--skip-nx-cache",
           ]);
           for (const result of plainCargo()) {
-            expect(result).toEqual({ ...result, status: 0 });
+            expectStatus(result, 0, result.args.join(" "));
             expect(result.output).not.toMatch(compiles);
           }
 
@@ -713,7 +714,7 @@ describe("@convesoft/nx-rust", () => {
             env: cargo.environment(testEnvironment()),
           });
           for (const result of plainCargo()) {
-            expect(result).toEqual({ ...result, status: 0 });
+            expectStatus(result, 0, result.args.join(" "));
           }
           cargo.clear();
           const output = withoutColours(
@@ -805,7 +806,7 @@ describe("@convesoft/nx-rust", () => {
               NX_RUST_LOCKED: "true",
             });
 
-            expect(failed.status).toBe(1);
+            expectStatus(failed, 1);
             expect(failed.output).toContain("--locked");
             expect(readFileSync(lockfile, "utf8")).toBe(before);
             expect(cargo.calls(projectDirectory)).toEqual([
@@ -816,7 +817,7 @@ describe("@convesoft/nx-rust", () => {
             cargo.clear();
             const updated = nxResult(projectDirectory, cargo, ["run", "model:check"]);
 
-            expect(updated.status).toBe(0);
+            expectStatus(updated, 0);
             expect(readFileSync(lockfile, "utf8")).not.toBe(before);
             expect(cargo.calls(projectDirectory)).toEqual([
               readRustWorkspace,
@@ -845,7 +846,7 @@ describe("@convesoft/nx-rust", () => {
         () => {
           const hit =
             /nx run model:check\s+\[(local cache|existing outputs match the cache, left as is)\]/;
-          expect(nxResult(projectDirectory, cargo, ["run", "model:check"]).status).toBe(0);
+          expectStatus(nxResult(projectDirectory, cargo, ["run", "model:check"]), 0);
           for (const args of [
             ["run", "model:check", "--exclude-task-dependencies"],
             ["run-many", "-t", "check", "-p", "model", "--excludeTaskDependencies"],
@@ -853,7 +854,7 @@ describe("@convesoft/nx-rust", () => {
             cargo.clear();
             const excluded = nxResult(projectDirectory, cargo, args);
 
-            expect({ args, status: excluded.status }).toEqual({ args, status: 0 });
+            expectStatus(excluded, 0, args.join(" "));
             expect(excluded.output).not.toMatch(hit);
             expect(cargo.calls(projectDirectory)).toEqual([
               readRustWorkspace,
@@ -890,7 +891,7 @@ describe("@convesoft/nx-rust", () => {
             );
             const output = withoutColours(`${result.stdout}${result.stderr}`);
 
-            expect(result.status).toBe(0);
+            expectStatus(result, 0);
             expect(
               output.split(
                 "nx-rust: rust/target, Cargo's build and artifact directory of the Cargo workspace in rust, lies inside the repository",
@@ -940,7 +941,7 @@ describe("@convesoft/nx-rust", () => {
             );
             const output = withoutColours(`${result.stdout}${result.stderr}`);
 
-            expect(result.status).toBe(1);
+            expectStatus(result, 1);
             expect(output).toContain(
               "rust:audit: cargo-audit is not installed, but the audit target of the Cargo workspace in rust needs it. Install it with `cargo install --locked cargo-audit` (https://crates.io/crates/cargo-audit).",
             );
@@ -1018,10 +1019,7 @@ describe("@convesoft/nx-rust", () => {
         );
         const output = withoutColours(`${result.stdout}${result.stderr}`);
 
-        expect({ status: result.status, output }).toEqual({
-          status: 0,
-          output: expect.any(String),
-        });
+        expectStatus(result, 0);
         expect(output).toContain(
           "base ✍️  New version 0.1.1 written to manifest: rust/crates/base/Cargo.toml",
         );
@@ -1104,15 +1102,15 @@ describe("@convesoft/nx-rust", () => {
           })}\n`,
         );
 
-        const { status, stdout, stderr } = spawnSync(
+        const result = spawnSync(
           process.execPath,
           [nxScript(projectDirectory), "show", "projects"],
           { cwd: projectDirectory, env: nxEnvironment(cargo), encoding: "utf8" },
         );
 
-        expect(status).toBe(1);
+        expectStatus(result, 1);
         // Each workspace belongs to one entry.
-        expect(withoutColours(`${stdout}${stderr}`)).toContain(
+        expect(withoutColours(`${result.stdout}${result.stderr}`)).toContain(
           "nx-rust: the entries plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml and 1 more of its manifests, plugins[1] receives rust/crates/codegen/Cargo.toml and 2 more of its manifests)",
         );
       },
@@ -1176,7 +1174,7 @@ describe("@convesoft/nx-rust", () => {
 
       const first = nxAdd();
 
-      expect(first.status).toBe(0);
+      expectStatus(first, 0);
       expect(JSON.parse(readNxJson())).toEqual({
         targetDefaults: { ...buildDefault, ...executorEntries },
         plugins: ["@convesoft/nx-rust"],
@@ -1193,7 +1191,7 @@ describe("@convesoft/nx-rust", () => {
       const before = readNxJson();
       const second = nxAdd();
 
-      expect(second.status).toBe(0);
+      expectStatus(second, 0);
       expect(readNxJson()).toBe(before);
       expect(second.output).not.toContain(addedAny);
     }, 300_000);
@@ -1204,7 +1202,7 @@ describe("@convesoft/nx-rust", () => {
 
       const { status, output } = nxInit();
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(JSON.parse(readNxJson())).toEqual({
         targetDefaults: { ...defaults, ...executorEntries },
         plugins: ["@convesoft/nx-rust"],
@@ -1220,7 +1218,7 @@ describe("@convesoft/nx-rust", () => {
 
       const { status, output } = nxInit();
 
-      expect(status).toBe(0);
+      expectStatus({ status, output }, 0);
       expect(JSON.parse(readNxJson())).toEqual({
         targetDefaults: {
           ...defaults,
@@ -1246,7 +1244,7 @@ describe("@convesoft/nx-rust", () => {
 
       const { status, output } = nxAdd();
 
-      expect(status).toBe(1);
+      expectStatus({ status, output }, 1);
       expect(output).toContain(
         `The targetDefaults entry "${cargoExecutor}" in nx.json changes targets that nx-rust infers:`,
       );

@@ -20,6 +20,7 @@ import {
 } from "../src/tools/optional-tools";
 import {
   changedFiles,
+  expectStatus,
   FileChanges,
   FixtureName,
   FixtureWorkspace,
@@ -119,7 +120,7 @@ describe("init", () => {
     "registers the plugin and adds the executors' target defaults in nx.json, and changes no other file",
     () =>
       runInit("subfolder-workspace", {}, (workspace, { status, output, changed }) => {
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(changed).toEqual(["nx.json"]);
         expect(JSON.parse(readFileSync(join(workspace.root, "nx.json"), "utf8"))).toEqual(
           registeredNxJson,
@@ -149,7 +150,7 @@ describe("init", () => {
     "names every workspace whose build directory is inside the repository",
     () =>
       runInit("standalone-crate", {}, (_workspace, { status, output }) => {
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(output).toContain("  rust: rust/target\n");
         expect(output).toContain("  tools/xtask: tools/xtask/target\n");
       }),
@@ -165,7 +166,7 @@ describe("init", () => {
           "subfolder-workspace",
           { "rust/.cargo/config.toml": `[build]\nbuild-dir = ${JSON.stringify(outside)}\n` },
           (_workspace, { status, output, changed }) => {
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             expect(changed).toEqual(["nx.json"]);
             expect(output).not.toContain("Cargo keeps the build directory");
           },
@@ -188,7 +189,7 @@ describe("init", () => {
           const warning =
             "nx-rust: rust/target, Cargo's build and artifact directory of the Cargo workspace in rust, lies inside the repository, and no .gitignore or .nxignore leaves it out of the files that Nx reads.";
 
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual(["nx.json"]);
           expect(output.split(warning)).toHaveLength(2);
           expect(output).toContain(
@@ -203,7 +204,7 @@ describe("init", () => {
     "warns about the napi CLI where a crate has a napi-build target and Node resolves no @napi-rs/cli from its folder",
     () =>
       runInit("napi-addons", {}, (_workspace, { status, output }) => {
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(output).toContain(
           "The napi CLI is not installed, but the napi-build target of the crate addon-a in rust/crates/addon-a and the napi-build target of the crate addon-b in rust/crates/addon-b need it. Add @napi-rs/cli 3.4.0 or a later 3.x release",
         );
@@ -219,7 +220,7 @@ describe("init", () => {
         "napi-addons",
         {},
         (_workspace, { status, output }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).not.toContain("The napi CLI is not installed");
           expect(notNeededLine(output)).not.toContain("napi");
         },
@@ -245,7 +246,7 @@ describe("init", () => {
       runInit("wasm-packages", {}, (_workspace, { status, output }) => {
         const needs =
           "the wasm-build target of the crate codec in rust/crates/codec and the wasm-build target of the crate codec-b in rust/crates/codec-b need it.";
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(output).toContain(`The wasm-bindgen CLI is not installed, but ${needs}`);
         expect(output).toContain(
           `The ${wasmTriple} target is not installed, but ${needs} Install it with \`rustup target add ${wasmTriple}\`.`,
@@ -268,7 +269,7 @@ describe("init", () => {
           "wasm-packages",
           {},
           (_workspace, { status, output }) => {
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             expect(output).not.toMatch(/wasm-bindgen CLI is not installed|target is not installed/);
             expect(notNeededLine(output)).not.toContain("wasm");
           },
@@ -292,7 +293,7 @@ describe("init", () => {
             `${manifest}\n[workspace.metadata.nx]\ntestRunner = "nextest"\n`,
         },
         (_workspace, { status, output }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain(
             "cargo-nextest is not installed, but the nextest runner that the Cargo workspace in tools chooses for its test targets (testRunner) needs it. Install it as https://nexte.st/docs/installation/ describes.",
           );
@@ -314,7 +315,7 @@ describe("init", () => {
             `${manifest}\n[workspace.metadata.nx]\ntestRunner = "nextest"\naffectedTests = true\n`,
         },
         (_workspace, { status, output }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain(
             "cargo-affected is not installed, but the selection of affected tests that the Cargo workspace in tools turns on for its test targets (affectedTests) needs it. Install it as https://github.com/max-sixty/cargo-affected describes.",
           );
@@ -335,7 +336,7 @@ describe("init", () => {
             `${manifest}\n[workspace.metadata.nx]\naffectedTests = true\n`,
         },
         (_workspace, { status, output, changed }) => {
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             "nx-rust was not added to nx.json: Nx could not create the project graph with it.",
           );
@@ -352,7 +353,7 @@ describe("init", () => {
     "warns about cargo-deny where a workspace root has a cargo-deny configuration file",
     () =>
       runInit("subfolder-workspace", { "rust/deny.toml": "" }, (_workspace, { status, output }) => {
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(output).toContain(
           "cargo-deny is not installed, but the deny target that rust/deny.toml gives the Cargo workspace in rust needs it. Install it with `cargo install --locked cargo-deny`",
         );
@@ -388,7 +389,7 @@ describe("init", () => {
         "subfolder-workspace",
         { "nx.json": nxJson },
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual([]);
           expect(readFileSync(join(workspace.root, "nx.json"), "utf8")).toBe(nxJson);
           expect(workspace.cargoCalls()).toEqual([workspaceCall("rust")]);
@@ -414,7 +415,7 @@ describe("init", () => {
         "subfolder-workspace",
         { "nx.json": `${JSON.stringify({ plugins, targetDefaults }, null, 2)}\n` },
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual(["nx.json"]);
           expect(JSON.parse(readFileSync(join(workspace.root, "nx.json"), "utf8"))).toEqual({
             plugins,
@@ -444,8 +445,8 @@ describe("init", () => {
           "nx.json": `${JSON.stringify({ extends: "./nx-base.json" })}\n`,
           "nx-base.json": `${JSON.stringify({ targetDefaults: { build: { cache: true } } })}\n`,
         },
-        (workspace, { status, changed }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output, changed }) => {
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual(["nx.json"]);
           expect(JSON.parse(readFileSync(join(workspace.root, "nx.json"), "utf8"))).toEqual({
             extends: "./nx-base.json",
@@ -464,7 +465,7 @@ describe("init", () => {
         "subfolder-workspace",
         {},
         (_workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual([]);
           expect(output).toContain("UPDATE nx.json");
           expect(notNeededLine(output)).toContain("cargo-audit");
@@ -478,7 +479,7 @@ describe("init", () => {
     "registers the plugin, runs no cargo and says how to create a crate where there is no Cargo.toml",
     () =>
       runInit("subfolder-workspace", { rust: null }, async (workspace, { status, output }) => {
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(JSON.parse(readFileSync(join(workspace.root, "nx.json"), "utf8"))).toEqual(
           registeredNxJson,
         );
@@ -493,7 +494,7 @@ describe("init", () => {
           ["g", `${pluginName}:library`, "crates/first", "--skipProjectGraph"],
           {},
         );
-        expect(created.status).toBe(0);
+        expectStatus(created, 0);
         expect(workspace.cargoCalls()).toEqual([
           { cwd: ".", args: ["new", "--vcs", "none", "--lib", "crates/first"] },
         ]);
@@ -513,7 +514,7 @@ describe("init", () => {
         "subfolder-workspace",
         files,
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual(["nx.json"]);
           expect(JSON.parse(readFileSync(join(workspace.root, "nx.json"), "utf8"))).toEqual(
             registeredNxJson,
@@ -552,7 +553,7 @@ describe("init", () => {
           const { status } = result;
           const output = withoutColours(result.output);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             "nx-rust was not added to nx.json: Nx could not create the project graph with it.",
           );
@@ -576,7 +577,7 @@ describe("init", () => {
       result: { status: number | null; output: string; changed: string[] },
       ...messages: string[]
     ): void {
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toContain(
         "nx-rust was not added to nx.json: Nx could not create the project graph with it.",
       );
@@ -744,7 +745,7 @@ describe("init", () => {
           "name-collision",
           { "tools/api/project.json": '{ "name": "toolbox" }\n' },
           (_workspace, { status, output, changed }) => {
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             expect(output).not.toContain("nx-rust would give");
             expect(changed).toEqual(["nx.json"]);
           },
@@ -843,7 +844,7 @@ describe("init", () => {
           );
           const shown = withoutColours(output);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(shown).toContain(
             options === undefined
               ? "nx-rust was not added to nx.json: Nx could not create the project graph with it."
@@ -871,7 +872,7 @@ describe("init", () => {
           "two-workspaces",
           { "tools/Cargo.toml": (manifest) => `${manifest}\nnot toml\n` },
           (_workspace, { status, output, changed }) => {
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain("nx-rust was not added to nx.json");
             expect(output).toContain(
               "`cargo metadata` failed for the Cargo workspace of tools/Cargo.toml",
@@ -897,7 +898,7 @@ describe("init", () => {
             "rust/crates/api/Cargo.toml": "[package\n",
           },
           (workspace, { status, output, changed }) => {
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               "Nx cannot create the project graph with nx-rust as nx.json registers it.",
             );

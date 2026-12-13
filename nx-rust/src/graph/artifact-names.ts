@@ -47,8 +47,7 @@ interface Writer extends NamedArtifact {
 /**
  * Final files that a build can write. A native dynamic library's macOS
  * name is shared exactly when its Linux name is. On wasm, a binary and
- * a cdylib can write the same file. Count the binary as a writer even
- * though its build declares only the native executable. Cargo also
+ * a cdylib can write the same file. Binary names keep hyphens. Cargo also
  * copies a dylib built as a dependency and a selected proc macro into
  * the artifact directory, though neither is a declared output.
  */
@@ -57,7 +56,7 @@ export function namedArtifacts(pkg: CargoPackage): NamedArtifact[] {
     if (target.kind.includes("bin")) {
       return [
         { file: target.name, kind: "binary", declared: true },
-        { file: `${target.name}.wasm`, kind: "binary", declared: false },
+        { file: `${target.name}.wasm`, kind: "binary", declared: true },
       ];
     }
     const stem = target.name.replace(/-/g, "_");
@@ -78,6 +77,11 @@ export function namedArtifacts(pkg: CargoPackage): NamedArtifact[] {
     }
     return artifacts;
   });
+}
+
+/** Host tests and benches cannot replace a wasm artifact. */
+export function isWasmArtifact(file: string): boolean {
+  return file.endsWith(".wasm");
 }
 
 /**
@@ -152,15 +156,14 @@ export function sharedArtifactNames(
         continue;
       }
       // Two binaries or two cdylibs already collide under their native names.
-      const kind = writers[0].file.endsWith(".wasm") ? "wasm" : writers[0].kind;
+      const kind = isWasmArtifact(writers[0].file) ? "wasm" : writers[0].kind;
       if (kind === "wasm" && writers.every((writer) => writer.kind === writers[0].kind)) {
         continue;
       }
       const label = crateLabels(crates, folderOf);
-      const builds =
-        kind === "wasm"
-          ? crates
-          : crates.filter((pkg) => writers.some((writer) => writer.pkg === pkg && writer.declared));
+      const builds = crates.filter((pkg) =>
+        writers.some((writer) => writer.pkg === pkg && writer.declared),
+      );
       const tests = kind === "binary" ? builds.filter(testReplacesExecutables) : [];
       // wasm-build compiles with --lib in its own stage, without the binary.
       if (kind === "library") {

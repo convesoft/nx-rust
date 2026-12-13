@@ -1,4 +1,5 @@
 import type { TargetConfiguration } from "@nx/devkit";
+import { createHash } from "node:crypto";
 import { join, posix, relative } from "node:path";
 import { ConfiguredTools, noConfiguredTools } from "../cargo/configured-tools";
 import type { CargoPackage } from "../cargo/metadata";
@@ -6,9 +7,10 @@ import { clippyConfigurationCommand } from "./clippy-input";
 import type { CargoWorkspace } from "./discovery";
 import { digestFile, digestFolder, runIdVariable } from "./lockfile-task";
 import { napiAddon, napiOutputFiles, producesNodeAddon } from "./napi";
-import { scriptInputCommand, unrepeatableValue } from "./script-input";
+import { recordedInput, scriptInputCommand, unrepeatableValue } from "./script-input";
 import type { ArtifactKind } from "./settings";
 import type { InferredTargetName } from "./targets";
+import { escapeGlob } from "./visibility";
 import { producesWasmPackage, wasmPackageFolder } from "./wasm";
 
 /**
@@ -117,6 +119,8 @@ export interface InputContext {
    * own keeps ({@link repositoryDefaultInputs}).
    */
   repositoryDefault: readonly Input[];
+  /** Allowed environment names that sh can drop before starting awk, sorted by name. */
+  nonShellNames: readonly string[];
   /**
    * The inputs for the crates without a project that each crate reaches, by
    * the crate's manifest path: each one's folder, the root manifest of its
@@ -144,6 +148,8 @@ export interface InputContext {
    * that Nx cannot see, such as that manifest.
    */
   outsideCrateInputs?: ReadonlyMap<string, readonly Input[]>;
+  /** Why a workspace's transitive path inputs are incomplete, by workspace root. */
+  incompleteInputs?: ReadonlyMap<string, string>;
   /**
    * The manifests inside the repository of the path packages that each
    * workspace's members reach, by the workspace's root folder relative to
@@ -397,13 +403,21 @@ export function targetInputs(
       ? []
       : (context.redirectedInputs.get(subject.pkg.manifest_path) ?? []);
   const named = namedInputs(subject, context, settings)[crateInputName];
+  // Keep the known folders for nx affected even when missing metadata rules out a cache hit.
   const outside =
-    readsDigest && settings.featureUnification !== "hakari"
+    (readsDigest ||
+      (compilingTargets.has(target) && context.incompleteInputs?.has(subject.workspace.root))) &&
+    settings.featureUnification !== "hakari"
       ? withoutHeldInputs(context.outsideCrateInputs?.get(wholeWorkspaceKey(subject)) ?? [], [
           ...named,
           ...redirected,
         ])
       : [];
+  const nextest = target === "test" && settings.testRunner === "nextest";
+  const nonShellNames = context.nonShellNames.filter(
+    (name) => nextest || !name.startsWith("NEXTEST_"),
+  );
+  const probe = (command: string) => ({ runtime: recordedInput(subject.root, target, command) });
   const after: Input[] = [
     ...(settings.featureUnification === "hakari"
       ? hackCrateInputs(settings, readsDigest)
@@ -414,23 +428,21 @@ export function targetInputs(
       ? []
       : externalDependencyInputs(target, subject, workspaceRoot, readsDigest, settings)),
     ...environmentInputs(target),
+    ...nonShellNames.map((env) => ({ env })),
     ...(target === "lint"
-      ? [
-          {
-            runtime: clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders),
-          },
-        ]
+      ? [probe(clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders))]
       : []),
-    {
-      runtime: toolchainCommand(
+    probe(
+      toolchainCommand(
         workspaceRoot,
         subject.workspace.configuredTools ?? noConfiguredTools,
         rustdocTargets.has(target),
-        target === "test" && settings.testRunner === "nextest",
+        nextest,
+        nonShellNames,
       ),
-    },
+    ),
     ...(target === "test" && settings.affectedTests === true
-      ? [{ runtime: testModeCommand(workspaceRoot) }]
+      ? [probe(testModeCommand(workspaceRoot))]
       : []),
     pluginVersionInput(context.plugin),
   ];
@@ -570,16 +582,36 @@ function toolConfigurationInputs(
   subject: InputSubject,
   workspaceRoot: string,
   settings: InputSettings,
-): string[] {
+): Input[] {
   if (target === "test") {
     return settings.testRunner === "nextest" && workspaceRoot !== subject.root
       ? [fromRoot(workspaceRoot, ".config/nextest.toml")]
       : [];
   }
-  const names = toolFileNames[target] ?? [];
-  return foldersAbove(subject.root).flatMap((folder) =>
+  const names = toolFileNames[target];
+  if (!names) {
+    return [];
+  }
+  const inputs: Input[] = foldersAbove(subject.root).flatMap((folder) =>
     names.map((name) => fromRoot(folder, name)),
   );
+  const tool = target === "lint" ? "clippy" : "rustfmt";
+  const links = subject.pkg && subject.workspace.linkedToolConfigs?.get(subject.pkg.manifest_path);
+  for (const link of links ?? []) {
+    if (link.tool !== tool) {
+      continue;
+    }
+    if (link.target !== undefined) {
+      inputs.push(`{workspaceRoot}/${escapeGlob(link.target)}`);
+    }
+    // Nx can reuse the link's hash after an edit to its destination, even
+    // without the daemon. Read through the link on each cache lookup.
+    if (target !== "fmt") {
+      const command = scriptInputCommand(join(__dirname, "print-tool-config.js"), link.file);
+      inputs.push({ runtime: recordedInput(subject.root, target, command) });
+    }
+  }
+  return inputs;
 }
 
 /**
@@ -651,8 +683,7 @@ export function lockfileInputs(subject: InputSubject, context: InputContext): In
  * `CLIPPY_CONF_DIR` on `lint`, whose value alone this hashes: the
  * configuration file in its folder, and in each folder that Cargo's `[env]`
  * names for it, reaches the key through {@link clippyConfigurationCommand}. The variables whose names start with
- * `CARGO_PROFILE_` or `CARGO_TARGET_` are in the toolchain command instead
- * ({@link toolchainCommand}).
+ * `CARGO_PROFILE_` or `CARGO_TARGET_` are covered separately in {@link targetInputs}.
  */
 export function environmentInputs(target: InferredTargetName): InputDefinition[] {
   const names: string[] = [...environmentVariables];
@@ -714,13 +745,17 @@ export function environmentInputs(target: InferredTargetName): InputDefinition[]
  * @param tools What `build.rustc` and `build.rustdoc` name in the workspace root.
  * @param rustdoc Whether the target's cargo command runs rustdoc.
  * @param nextest Whether nextest runs the target's tests; without it the
- *   command is the one it has always been, so that no other key changes.
+ *   command omits nextest's variables and version.
+ * @param nonShellNames Names that dash can drop. Nx hashes each `env` value
+ *   but a rename with the same value also matters to Cargo. Include a digest
+ *   of the sorted names without interpolating them into the shell script.
  */
 export function toolchainCommand(
   workspaceRoot: string,
   tools: ConfiguredTools = noConfiguredTools,
   rustdoc = false,
   nextest = false,
+  nonShellNames: readonly string[] = [],
 ): string {
   const folder = workspaceRoot === "." ? "." : `./${workspaceRoot}`;
   const versions = [
@@ -737,6 +772,9 @@ export function toolchainCommand(
         ]
       : []),
     `{ cd ${shellQuote(folder)} && ${versions.join(" && ")} || ${unrepeatableValue}; }`,
+    ...(nonShellNames.length === 0
+      ? []
+      : [`echo names ${createHash("sha256").update(JSON.stringify(nonShellNames)).digest("hex")}`]),
     variablesCommand(nextest ? "^(CARGO_(PROFILE|TARGET)_|NEXTEST_)" : "^CARGO_(PROFILE|TARGET)_"),
     "true",
   ].join("; ");

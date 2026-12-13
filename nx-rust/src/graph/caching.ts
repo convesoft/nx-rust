@@ -1,5 +1,5 @@
 import type { NxJsonConfiguration, TargetConfiguration } from "@nx/devkit";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { PackageVersion } from "../cargo/lockfile";
 import { type PickedTriples, pickText, unnamedTripleProblem } from "../cargo/target-triples";
 import type { CargoPackage } from "../cargo/metadata";
@@ -28,6 +28,7 @@ import {
   targetInputs,
   artifactFoldersCommand,
 } from "./inputs";
+import { recordedInput } from "./script-input";
 import { digestFolder, lockfileDependency } from "./lockfile-task";
 import { ArtifactDirectory, targetOutputs, uncachedByDesign, uncachedReason } from "./outputs";
 import { napiAddon, napiHeaderFile, napiInputs, napiOutputFiles } from "./napi";
@@ -44,6 +45,7 @@ import {
 } from "./targets";
 import type { WorkspaceStrategy } from "./unification";
 import { unignoredDirectoryWarnings } from "./unignored-directories";
+import { filesNxSees } from "./visibility";
 
 /** What the caching of every project of one graph computation shares. */
 export interface CacheContext extends InputContext {
@@ -138,10 +140,13 @@ export async function cacheContext(
   strategies: ReadonlyMap<string, WorkspaceStrategy> = new Map(),
 ): Promise<CacheContext> {
   const { workspaceRoot } = discovery;
-  const uses = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
-  const [npm, folders] = await Promise.all([
+  const redirections = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
+  const usesWorkspaceFeatures = (workspace: CargoWorkspace) =>
+    workspace.rootManifestHanded && strategies.get(workspace.root)?.featureUnification !== "hakari";
+  const [npm, folders, ignored] = await Promise.all([
     npmInputs(workspaceRoot, nxJson),
-    findCrateFolders(discovery, uses),
+    findCrateFolders(discovery, redirections),
+    ignoredMemberManifests(discovery.workspaces.filter(usesWorkspaceFeatures), workspaceRoot),
   ]);
   const warnings = new Map<string, string[]>();
   const warn = (key: string, message: string) => {
@@ -161,36 +166,70 @@ export async function cacheContext(
     outsideCrateInputs.set(key, uniqueInputs(crates.flatMap(crateInputs)));
   }
   const repositoryRoot = realPath(workspaceRoot);
+  const incompleteInputs = new Map<string, string>();
+  const failureOf = (folder: string) =>
+    discovery.unreportedPathDependencies.get(resolve(repositoryRoot, folder));
   for (const workspace of discovery.workspaces) {
+    const unseen = new Set<string>();
+    for (const file of ignored.get(workspace) ?? []) {
+      const folder = dirname(file);
+      unseen.add(folder);
+      const message = [
+        `nx-rust: Nx cannot see the member manifest ${file} of ${describeWorkspace(workspace)}.`,
+        "Changes to the features it requests can leave stale results for any member or the workspace's doc target.",
+        "Edits to its source files can also leave stale results for crates that depend on it and for workspace docs.",
+        workspace.members.length === 0
+          ? `Stop ignoring ${folder}, or add a runtime input to the workspace's doc target in ${workspace.rootManifest} that changes with the member's files.`
+          : `Stop ignoring ${folder}, or add a command whose output changes with the member's files to runtimeInputs in [workspace.metadata.nx] of ${workspace.rootManifest}.`,
+      ].join(" ");
+      for (const manifest of workspaceManifests(workspace)) {
+        warn(manifest, message);
+      }
+    }
+    for (const dependency of folders.allOutside.get(workspace) ?? []) {
+      const failure = failureOf(dependency.folder);
+      let message: string;
+      if (failure?.scope === "workspace") {
+        const reason = `Cargo did not report the path dependencies of ${dependency.folder}`;
+        incompleteInputs.set(workspace.root, reason);
+        message = [
+          `nx-rust: ${reason} for ${describeWorkspace(workspace)}.`,
+          "Member builds, checks, lint, tests and workspace docs run uncached.",
+          "Use `nx run-many` because `nx affected` can miss changes behind this dependency.",
+          failure.message,
+        ].join("\n");
+      } else if (usesWorkspaceFeatures(workspace) && !dependency.seen) {
+        unseen.add(dependency.folder);
+        message = unseenPathDependencyWarning(dependency, { workspace });
+      } else {
+        continue;
+      }
+      for (const manifest of workspaceManifests(workspace)) {
+        warn(manifest, message);
+      }
+    }
     for (const crate of workspace.members) {
       const dependencies = folders.withoutProject.get(crate.manifest_path) ?? [];
       const leftOut = folders.leftOutEdges.get(crate.manifest_path) ?? [];
       for (const dependency of [...dependencies, ...leftOut]) {
-        // Its folder relative to the repository's real path, or absolute.
-        const folder = isAbsolute(dependency.folder)
-          ? dependency.folder
-          : join(repositoryRoot, dependency.folder);
-        const message = discovery.unreportedPathDependencies.get(folder);
-        if (message !== undefined) {
-          warn(crate.manifest_path, message);
+        const failure = failureOf(dependency.folder);
+        if (failure?.scope === "path") {
+          warn(crate.manifest_path, failure.message);
+        }
+        if (!dependency.seen && !unseen.has(dependency.folder)) {
+          warn(
+            crate.manifest_path,
+            unseenPathDependencyWarning(dependency, {
+              crate: crate.name,
+              manifest: relative(workspaceRoot, crate.manifest_path),
+            }),
+          );
         }
       }
       pathDependencyInputs.set(crate.manifest_path, [
         ...uniqueInputs(dependencies.flatMap(crateInputs)),
       ]);
       redirectedInputs.set(crate.manifest_path, [...uniqueInputs(leftOut.flatMap(crateInputs))]);
-      for (const dependency of [...dependencies, ...leftOut].filter(
-        (dependency) => !dependency.seen,
-      )) {
-        warn(
-          crate.manifest_path,
-          unseenPathDependencyWarning(
-            crate.name,
-            relative(workspaceRoot, crate.manifest_path),
-            dependency,
-          ),
-        );
-      }
     }
   }
   const compared: ReportedWorkspace[] = [
@@ -254,6 +293,11 @@ export async function cacheContext(
     repositoryRoot: workspaceRoot,
     ...npm,
     repositoryDefault: repositoryDefaultInputs(nxJson?.namedInputs),
+    nonShellNames: Object.keys(process.env)
+      .filter(
+        (name) => /^(CARGO_(PROFILE|TARGET)_|NEXTEST_)/.test(name) && /[^A-Za-z0-9_]/.test(name),
+      )
+      .sort(),
     pathDependencyInputs,
     redirectedInputs,
     outsideCrateInputs,
@@ -263,10 +307,40 @@ export async function cacheContext(
     artifactDirectories,
     warnings,
     withoutLockfileTask,
+    incompleteInputs,
     sharedRecordNames: sharedRecordNames(compared, sharers),
     sharedArtifactNames: sharedNames,
     strategies,
   };
+}
+
+// A plugin exclusion leaves the manifest in Nx's file map. Only an ignore
+// rule removes it from the workspace-wide feature inputs.
+// @mara implements REQ-DIAGNOSTICS
+async function ignoredMemberManifests(workspaces: CargoWorkspace[], root: string) {
+  const candidates = new Map<CargoWorkspace, string[]>();
+  for (const workspace of workspaces) {
+    if (workspace.members.length === workspace.report.workspace_members.length) {
+      continue;
+    }
+    const ids = new Set(workspace.report.workspace_members);
+    for (const member of workspace.members) {
+      ids.delete(member.id);
+    }
+    const files = workspace.report.packages
+      .filter((pkg) => ids.has(pkg.id))
+      .map((pkg) => relative(root, pkg.manifest_path))
+      .filter((file) => !leavesFolder(file));
+    candidates.set(workspace, files);
+  }
+  const seen = await filesNxSees(root, [...candidates.values()].flat());
+  for (const [workspace, files] of candidates) {
+    candidates.set(
+      workspace,
+      files.filter((file) => !seen.has(file)),
+    );
+  }
+  return candidates;
 }
 
 // The inputs once each, in order: a declared fileset of a workspace's table
@@ -388,6 +462,7 @@ export interface CacheOptions {
  * `inferTargets` in `targets.ts`.
  */
 // @mara implements REQ-NO-RUST-TASK-DEPS
+// @mara implements REQ-INPUT-FILES
 export function configureCaching(
   targets: Map<InferredTargetName, TargetConfiguration>,
   subject: CacheSubject,
@@ -419,6 +494,9 @@ export function configureCaching(
           ) ??
           (context.plugin.kind === "uncached" ? context.plugin.reason : undefined) ??
           noLockfileTaskReason(name, subject, context) ??
+          (name !== "fmt-check"
+            ? context.incompleteInputs?.get(subject.workspace.root)
+            : undefined) ??
           sharedArtifactNameReason(name, subject, context) ??
           (name === "napi-build" && napi?.addon === undefined
             ? "rustc -vV names no host triple in the workspace root, so the plugin cannot name the addon's file among the outputs"
@@ -511,13 +589,16 @@ export function configureCaching(
           : targetInputs(name, subject, context, settings, readsDigest);
     target.inputs = inputs ?? [...(target.inputs ?? []), pluginVersionInput(context.plugin)];
     if (target.cache && (name === "build" || name === "doc")) {
-      target.inputs = [...target.inputs, { runtime: artifactFoldersCommand(workspaceRoot) }];
+      target.inputs = [
+        ...target.inputs,
+        { runtime: recordedInput(subject.root, name, artifactFoldersCommand(workspaceRoot)) },
+      ];
     }
     if (name === "napi-build") {
       target.inputs = [...target.inputs, ...napiInputs(subject.root, context.napiCliNode, header)];
     }
     if (name === "wasm-build") {
-      target.inputs = [...target.inputs, ...wasmInputs(workspaceRoot)];
+      target.inputs = [...target.inputs, ...wasmInputs(workspaceRoot, subject.root)];
     }
     if (name === "lockfile") {
       target.outputs = [`{workspaceRoot}/${digestFolder(workspaceRoot)}`];

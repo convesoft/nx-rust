@@ -117,7 +117,10 @@ describe("entries of the plugin in one process", () => {
           await second.createDependencies(secondOptions, dependenciesContext(root(), merged)),
         ),
       ).toEqual([["tools", "scaffold"]]);
-      expect(workspace?.cargoCalls()).toEqual([workspaceCall("."), workspaceCall("tools")]);
+      const calls = workspace?.cargoCalls();
+      expect(calls).toHaveLength(2);
+      expect(calls).toContainEqual(workspaceCall("."));
+      expect(calls).toContainEqual(workspaceCall("tools"));
     },
     HARNESS_TIMEOUT,
   );

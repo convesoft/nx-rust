@@ -10,9 +10,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { noConfiguredTools } from "../src/cargo/configured-tools";
-import { toolchainCommand, variablesEnd } from "../src/graph/inputs";
+import { type Input, toolchainCommand, variablesEnd } from "../src/graph/inputs";
+import { recordedProbe } from "../src/graph/script-input";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -305,15 +307,22 @@ describe("caching", () => {
         };
         expect(target.cache).toBe(false);
         expect(target.dependsOn).toBeUndefined();
-        expect(target.inputs).toEqual(
-          graph.projects[project].targets.build.inputs?.flatMap((input) =>
-            JSON.stringify(input) === JSON.stringify(digest)
-              ? [{ fileset: "{workspaceRoot}/rust/Cargo.lock", includeIgnored: true }]
-              : JSON.stringify(input) === JSON.stringify({ env: "NX_RUST_RUN_ID" }) ||
-                  JSON.stringify(input).includes("print-artifact-folders.js")
-                ? []
-                : [input],
-          ),
+        // Each target records its own completion of the same probes.
+        const comparable = (input: Input) =>
+          typeof input !== "string" && "runtime" in input
+            ? { runtime: recordedProbe(input.runtime)?.command ?? input.runtime }
+            : input;
+        expect(target.inputs?.map(comparable)).toEqual(
+          graph.projects[project].targets.build.inputs
+            ?.map(comparable)
+            .flatMap((input) =>
+              JSON.stringify(input) === JSON.stringify(digest)
+                ? [{ fileset: "{workspaceRoot}/rust/Cargo.lock", includeIgnored: true }]
+                : JSON.stringify(input) === JSON.stringify({ env: "NX_RUST_RUN_ID" }) ||
+                    JSON.stringify(input).includes("print-artifact-folders.js")
+                  ? []
+                  : [input],
+            ),
         );
         expect(envInputs(target)).toContain("CARGO_BUILD_WARNINGS");
       }
@@ -635,22 +644,31 @@ describe("caching", () => {
     );
   });
 
+  // @mara verifies REQ-DIAGNOSTICS
   it(
-    "warns about a redirected crate without a project whose files Nx cannot see",
+    "warns the whole workspace once about an ignored fork, including members without registry dependencies",
     async () => {
-      const graph = await loadFixtureGraph("patched-workspaces", {
-        files: { ".gitignore": (text) => `${text}third_party/\n` },
+      const workspace = FixtureWorkspace.create("patched-workspaces", {
+        ".gitignore": (text) => `${text}third_party/\n`,
       });
-
-      expect(graph.projects.api.metadata.cargo.warnings).toEqual([
-        expect.stringMatching(
-          /the crate "api" \(rust\/crates\/api\/Cargo.toml\) may use, through a \[patch\], \[replace\] or paths entry of its workspace, "fork" in third_party\/fork, which has no Nx project and whose files Nx cannot see/,
-        ),
-      ]);
-      expect(graph.projects.api.namedInputs.default).not.toContain(
-        "{workspaceRoot}/third_party/fork/**/*",
-      );
-      expect(graph.projects.plain.metadata.cargo.warnings).toBeUndefined();
+      try {
+        const { graph, output } = await workspace.graphWithOutput();
+        const { api, plain, rust, types, viaw } = graph.projects;
+        const warnings = api.metadata.cargo.warnings;
+        expect(warnings).toEqual([
+          expect.stringContaining(
+            'a member of the Cargo workspace in rust may use, through a [patch], [replace] or paths entry, "fork" in third_party/fork',
+          ),
+        ]);
+        for (const project of [plain, rust, viaw]) {
+          expect(project.metadata.cargo.warnings).toEqual(warnings);
+        }
+        expect(types.metadata.cargo.warnings).toBeUndefined();
+        expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
+        expect(api.namedInputs.default).not.toContain("{workspaceRoot}/third_party/fork/**/*");
+      } finally {
+        workspace.remove();
+      }
     },
     HARNESS_TIMEOUT,
   );
@@ -675,13 +693,13 @@ describe("caching", () => {
             ignored,
             ".gitignore or .nxignore leaves it out",
             "vendor/parser",
-            "Stop ignoring vendor/parser, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of rust/crates/lib/Cargo.toml.",
+            "Stop ignoring vendor/parser, or add a command whose output changes with its files to runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml.",
           ],
           [
             outside,
             "it lies outside the repository",
             "/far",
-            "Move the crate into the repository, or add a command whose output changes with its files to runtimeInputs in the [package.metadata.nx] table of rust/crates/lib/Cargo.toml.",
+            "Move the crate into the repository, or add a command whose output changes with its files to runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml.",
           ],
         ] as const) {
           const workspace = FixtureWorkspace.create("vendored-crate", files);
@@ -692,7 +710,7 @@ describe("caching", () => {
               expect.arrayContaining([
                 expect.stringMatching(
                   new RegExp(
-                    `the crate "lib" \\(rust/crates/lib/Cargo.toml\\) depends by path on "(parser|far)" in \\S*${folder}, .*${reason.replace(/[.]/g, "\\.")}`,
+                    `a member of the Cargo workspace in rust depends by path on "(parser|far)" in \\S*${folder}\\. Nx cannot see its files because ${reason.replace(/[.]/g, "\\.")}`,
                   ),
                 ),
               ]),
@@ -703,11 +721,11 @@ describe("caching", () => {
             expect(fileInputs(graph.projects.rust.targets.lockfile)).not.toContainEqual(
               expect.stringContaining("{workspaceRoot}/../"),
             );
-            // app depends on lib, not on the crates behind it.
-            expect(graph.projects.app.metadata.cargo.warnings).toBeUndefined();
+            expect(graph.projects.app.metadata.cargo.warnings).toEqual(warnings);
+            expect(graph.projects.rust.metadata.cargo.warnings).toEqual(warnings);
 
             const { status, output } = await workspace.nx(["show", "projects"]);
-            expect(status).toBe(0);
+            expectStatus({ status, output }, 0);
             expect(withoutColours(output)).toContain(warnings[0]);
             expect(warnings.find((warning) => warning.includes("depends by path on"))).toContain(
               remedy,
@@ -727,9 +745,9 @@ describe("caching", () => {
         try {
           const { status, output } = await workspace.nx(["g", "@convesoft/nx-rust:init"]);
 
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(withoutColours(output)).toMatch(
-            /the crate "lib" \(rust\/crates\/lib\/Cargo.toml\) depends by path on "parser" in vendor\/parser, which has no Nx project and whose files Nx cannot see/,
+            /a member of the Cargo workspace in rust depends by path on "parser" in vendor\/parser\. Nx cannot see its files/,
           );
         } finally {
           workspace.remove();
@@ -774,10 +792,15 @@ describe("caching", () => {
         const folder =
           "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}";
 
-        expect(graph.projects.cli.targets.build.outputs).toEqual([`${folder}/cli`]);
+        expect(graph.projects.cli.targets.build.outputs).toEqual([
+          `${folder}/cli`,
+          `${folder}/cli.wasm`,
+        ]);
         expect([...graph.projects.server.targets.build.outputs].sort()).toEqual([
           `${folder}/migrate`,
+          `${folder}/migrate.wasm`,
           `${folder}/server`,
+          `${folder}/server.wasm`,
         ]);
         expect(graph.projects["core-lib"].targets.build.outputs).toEqual([
           `${folder}/libcore_lib.so`,
@@ -951,7 +974,10 @@ describe("caching", () => {
 
         expect(cli.targets.build).toMatchObject({
           cache: true,
-          outputs: folders.map((folder) => `${folder}/{options.profile ?? debug}/cli`),
+          outputs: folders.flatMap((folder) => [
+            `${folder}/{options.profile ?? debug}/cli`,
+            `${folder}/{options.profile ?? debug}/cli.wasm`,
+          ]),
         });
         expect(rust.targets.doc).toMatchObject({
           cache: true,
@@ -973,6 +999,7 @@ describe("caching", () => {
           cache: true,
           outputs: [
             "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli",
+            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli.wasm",
           ],
         });
         expect(rust.targets.doc.outputs).toEqual([
@@ -1018,6 +1045,7 @@ describe("caching", () => {
           options: { targetTriple: "x86_64-unknown-linux-gnu" },
           outputs: [
             "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli",
+            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli.wasm",
           ],
         });
         expect(named.projects["core-lib"].targets.build.cache).toBe(false);
@@ -1126,12 +1154,15 @@ describe("caching", () => {
             outputs: [],
           });
           const folder = `{workspaceRoot}/${rootDirectory}/{options.targetTriple ?? .}/{options.profile ?? debug}`;
-          expect(graph.projects.app.targets.build.outputs).toEqual([`${folder}/app`]);
+          expect(graph.projects.app.targets.build.outputs).toEqual([
+            `${folder}/app`,
+            `${folder}/app.wasm`,
+          ]);
           // Where cargo writes the binary of tools, whichever way its
           // configuration spells the directory.
           expect(graph.projects.tools.targets.build).toMatchObject({
             cache: true,
-            outputs: [`${folder}/tools`],
+            outputs: [`${folder}/tools`, `${folder}/tools.wasm`],
           });
           expect(graph.projects.app.targets.test.cache).toBe(true);
           expectArtifactInputAgrees(workspace, graph);
@@ -1194,6 +1225,7 @@ describe("caching", () => {
             cache: true,
             outputs: [
               "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools",
+              "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools.wasm",
             ],
           });
           expect(tools.targets.doc).toMatchObject({

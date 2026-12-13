@@ -7,6 +7,7 @@ import {
   CargoCallWithEnv,
   CargoWrapper,
   cargoProbeProject,
+  expectStatus,
   FixtureWorkspace,
   GraphCreationError,
   HARNESS_TIMEOUT,
@@ -147,7 +148,7 @@ describeWithRustup("graph creation with a pinned toolchain that is not installed
             env: testEnvironment(),
             encoding: "utf8",
           });
-          expect(direct.status).not.toBe(0);
+          expectStatus(direct, "nonzero");
           expect(direct.stderr).toContain("is not installed");
         }
 
@@ -180,7 +181,7 @@ describe("RUSTUP_AUTO_INSTALL for graph-time cargo", () => {
           { RUSTUP_AUTO_INSTALL: undefined },
         );
 
-        expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus({ status, output }, 0);
         const calls = workspace.cargo.callsWithEnv(workspace.root);
         const taskCalls = calls.filter((call) => call.cwd === "probe");
         // The task's cargo is the positive control that the wrapper records

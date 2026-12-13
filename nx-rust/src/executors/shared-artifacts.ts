@@ -1,5 +1,5 @@
 import type { ProjectConfiguration } from "@nx/devkit";
-import { foldedFileName } from "../graph/artifact-names";
+import { foldedFileName, isWasmArtifact } from "../graph/artifact-names";
 import { type TargetCargoMetadata, targetCargoMetadataKey } from "../graph/targets";
 
 /** What a task of the plugin is about to cache, as far as the check needs it. */
@@ -26,14 +26,14 @@ export interface SharedArtifact {
 
 /**
  * The name collision check for what graph
- * creation could not see, such as projects that another installation of the
- * plugin, registered in `nx.json` under another name, creates: a target of
+ * creation could not see, such as projects created by a wrapper around
+ * another copy of the plugin. Look for a target of
  * another project in `projects`, the whole project graph that Nx hands the
  * executor, whose artifact directory is the task's or lies inside it or
  * holds it, and which shares a declared file or a wasm binary with it, the
  * names compared as graph creation compares them ({@link foldedFileName});
  * for `doc`, another `doc` target with such an artifact directory. For a
- * `test`, the files are the executables of the crate's `build`, which its
+ * `test`, the files are the native executables of the crate's `build`, which its
  * integration tests and benches run. `undefined` where there is none.
  *
  * Graph creation leaves every such target uncached among the projects that
@@ -59,8 +59,8 @@ export function sharedArtifact(
   const files =
     cached.target === "doc"
       ? []
-      : artifactFiles(source).filter((file) =>
-          cached.target === "test" ? file.binary && file.declared : file.declared || file.binary,
+      : artifactFiles(source).filter(({ file, binary, declared }) =>
+          cached.target === "test" ? binary && !isWasmArtifact(file) : declared || binary,
         );
   const names = new Map(files.map((file) => [foldedFileName(file.file), file.file]));
   if (cached.target !== "doc" && names.size === 0) {
@@ -104,7 +104,7 @@ export function sharedArtifactMessage(cached: CachedTask, shared: SharedArtifact
     shared.directory === shared.otherDirectory
       ? `the same artifact directory, ${shared.directory}`
       : `the artifact directory ${shared.otherDirectory}, which lies inside ${task}'s, ${shared.directory}, or holds it`;
-  const unseen = `@convesoft/nx-rust left ${task} cached because it did not see ${shared.other} when it created the graph, as where another installation of the plugin, registered in nx.json under another name, creates it. The task does not run, so that Nx stores no result for it.`;
+  const unseen = `@convesoft/nx-rust left ${task} cached because it did not see ${shared.other} when it created the graph, as can happen when a wrapper loads another copy of the plugin. The task does not run, so that Nx stores no result for it.`;
   if (cached.target === "doc") {
     return [
       `${task}: ${shared.other} has ${where}, so that restoring one workspace's doc folder from the cache could delete or replace files of the other.`,

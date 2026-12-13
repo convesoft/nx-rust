@@ -20,6 +20,16 @@ The number of Cargo calls depends on the [runner](testing.mara.md#options)
 and [feature strategy](#feature-unification). For example, a nextest run
 also needs a doctest step unless you select a single test target.
 
+If a cacheable Rust target depends on another task of the same executor,
+for example through `build.dependsOn = ["...", "^build"]`, the plugin turns
+off batching for that command. Nx 24 can otherwise recompute the key after
+the batch, too late to check that its runtime inputs finished. Cache hits
+still work. The hook matches target names across projects, and Nx applies
+the switch to every plugin in the command. A command that uses the same
+target names can therefore run extra Cargo calls. If the tasks still reach
+a batch, the dependent task fails with instructions to use `--batch=false`.
+With `--skip-nx-cache`, these tasks can share a batch.
+
 ## What forms a group
 
 Tasks share a Cargo command only when they use the same workspace,
@@ -153,6 +163,19 @@ Where they might not, the task fails, and the message says what to change:
 | `DOTENV_KEY` is set and a vault exists: `.env.vault`, `.local.env.vault` or `.env.local.vault` at the root, even without the plain file, or beside a task file                                                                       | Remove the vault, or unset `DOTENV_KEY` for the command                                                                                                                        |
 | A value holds a dynamic or ambiguous `$` form from which the static check cannot tell which variables Nx looks up (such as `${X${Y}}`, `$${NAME}`, `$&` in a referenced value, or an unbraced reference that can join adjacent text) | Use plain `$NAME` or `${NAME}` references with static variable names, brace unbraced references before following text, or escape literal `$` as `\$`                           |
 | The installed Nx lacks or has changed a part that the dotenv check reads                                                                                                                                                             | Use an Nx version that `@convesoft/nx-rust` supports                                                                                                                           |
+
+A command override such as `\$ $A` keeps the first dollar literal. In
+`\$AEXECUTOR $A`, however, Nx can replace the first `$A` even though you
+escaped it. With `A=x$NX_FORKED_TASK_`, the replacement forms a reference
+to `$NX_FORKED_TASK_EXECUTOR`. Write `A=x${NX_FORKED_TASK_}` to keep the
+variable name separate from the following text.
+
+The check also covers escaped references introduced by substitution.
+For example, with `K=\$AEXECUTOR` in the file, `V=${K} $A` has the same
+risk. The check can refuse a later reference even when its name differs
+from the escaped one. For command overrides, a batch can reject an
+ambiguity that a single task accepts because Nx removes the backslash
+before the single executor checks the override.
 
 ## Feature unification
 
@@ -335,7 +358,8 @@ hold its cause ([What is stored](caching.mara.md#what-is-stored)).
 | Contributes to | [GOAL-FAST-FEEDBACK](product.mara.md#01M78FHG7FME1CA6KC45BJAH4E) |
 
 By default, tasks with equivalent commands and environments share one Cargo call
-per step. Cache hits skip execution. Each task keeps its own output, result,
+per step. Run tasks separately when a batch could leave an unchecked cache
+key after execution. Cache hits skip execution. Each task keeps its own output, result,
 artifacts, and cache entry. A failed test affects only its crate. A compile error
 fails dependent tasks and every test task it prevents from running. When Cargo
 denies warnings, a reported warning fails the entire step if Cargo cannot

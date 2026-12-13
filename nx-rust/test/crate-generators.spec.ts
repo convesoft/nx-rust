@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { enclosingWorkspace, excludingEntry } from "../src/generators/crate/enclosing-workspace";
 import {
   changedFiles,
+  expectStatus,
   FileChanges,
   FixtureName,
   FixtureWorkspace,
@@ -61,7 +62,7 @@ function filesAfterCargoNew(
       encoding: "utf8",
     });
     expect(result.stderr).toContain("Creating");
-    expect(result.status).toBe(0);
+    expectStatus(result, 0);
     return repositoryFiles(workspace.root);
   } finally {
     workspace.remove();
@@ -126,7 +127,7 @@ describe.each([
         {},
         [`${pluginName}:${generator}`, "rust/libs/parsing/core-kit"],
         (workspace, { status, output }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(cargoNewCalls(workspace)).toEqual([
             {
               cwd: ".",
@@ -172,8 +173,8 @@ describe("the crate generators", () => {
         "subfolder-workspace",
         {},
         [`${pluginName}:library`, "rust/crates/fresh"],
-        (workspace, { status, changed }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output, changed }) => {
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual(["rust/crates/fresh/Cargo.toml", "rust/crates/fresh/src/lib.rs"]);
           expect(memberNames(workspace, "rust")).toContain("fresh");
         },
@@ -193,7 +194,7 @@ describe("the crate generators", () => {
         },
         [`${pluginName}:library`, "host/crates/part"],
         (workspace, { status, output }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain("Adding `part` as member of workspace");
           expect(read(workspace, "host/Cargo.toml")).toContain('members = ["crates/part"]');
           expect(memberNames(workspace, "host")).toEqual(["host", "part"]);
@@ -209,8 +210,8 @@ describe("the crate generators", () => {
         "subfolder-workspace",
         {},
         [`${pluginName}:binary`, "rust/tools/tool-dir", "--name", "my-tool", "--edition", "2021"],
-        (workspace, { status }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output }) => {
+          expectStatus({ status, output }, 0);
           expect(cargoNewCalls(workspace)[0].args).toEqual([
             "new",
             "--vcs",
@@ -237,8 +238,8 @@ describe("the crate generators", () => {
         "subfolder-workspace",
         { "rust/Cargo.toml": (manifest) => `${manifest}\n[workspace.package]\nedition = "2021"\n` },
         [`${pluginName}:library`, "rust/crates/inherits"],
-        (workspace, { status }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output }) => {
+          expectStatus({ status, output }, 0);
           expect(read(workspace, "rust/crates/inherits/Cargo.toml")).toContain(
             "edition.workspace = true",
           );
@@ -258,8 +259,8 @@ describe("the crate generators", () => {
         "subfolder-workspace",
         files,
         [`${pluginName}:library`, "rust/libs/inherits"],
-        (workspace, { status }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output }) => {
+          expectStatus({ status, output }, 0);
           const manifest = read(workspace, "rust/libs/inherits/Cargo.toml");
           expect(manifest).toContain("license.workspace = true");
           expect(manifest).toContain("rust-version.workspace = true");
@@ -287,8 +288,8 @@ describe("the crate generators", () => {
         "subfolder-workspace",
         {},
         [`${pluginName}:library`, "crates/from-rust"],
-        (workspace, { status, changed }) => {
-          expect(status).toBe(0);
+        (workspace, { status, output, changed }) => {
+          expectStatus({ status, output }, 0);
           expect(changed).toEqual([
             "rust/crates/from-rust/Cargo.toml",
             "rust/crates/from-rust/src/lib.rs",
@@ -310,7 +311,7 @@ describe("the crate generators", () => {
         {},
         [`${pluginName}:library`, "rust/crates/legacy/part"],
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             'nx-rust did not create a crate in rust/crates/legacy/part: rust/Cargo.toml lists "crates/legacy" under [workspace] exclude',
           );
@@ -342,7 +343,7 @@ describe("the crate generators", () => {
         files,
         [`${pluginName}:library`, "rust/nested/libs/deep"],
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).not.toContain("nx-rust did not create a crate");
           expect(cargoNewCalls(workspace)).toEqual([
             { cwd: ".", args: ["new", "--vcs", "none", "--lib", "rust/nested/libs/deep"] },
@@ -371,7 +372,7 @@ describe("the crate generators", () => {
         {},
         [`${pluginName}:binary`, "tools/cli"],
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain(
             "tools/cli lies outside every Cargo workspace, so the crate will be a standalone crate, with its own Cargo.lock and build directory.",
           );
@@ -396,7 +397,7 @@ describe("the crate generators", () => {
         {},
         [`${pluginName}:library`, "rust/crates/dry", "--name", "dry-run", "--dry-run"],
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(output).toContain(
             "Without --dry-run, nx-rust would run `cargo new --vcs none --lib --name dry-run rust/crates/dry` in the repository root.",
           );
@@ -416,7 +417,7 @@ describe("the crate generators", () => {
         {},
         [`${pluginName}:library`, "rust/crates/model"],
         (workspace, { status, output, changed }) => {
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             "`cargo new --vcs none --lib rust/crates/model` failed with status 101:",
           );

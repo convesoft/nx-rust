@@ -101,7 +101,7 @@ export function projectEdges(
     }
   }
   const roots = Object.values(projects).map((project) => project.root);
-  for (const use of redirectedUses(graph, roots)) {
+  for (const use of redirectedUses(graph, roots).projects) {
     if (use.edge && use.projectRoot !== undefined) {
       add(nameAt(dirname(use.member.manifest_path)), nameByRoot.get(use.projectRoot));
     }

@@ -204,13 +204,16 @@ export class FixtureWorkspace {
   }
 
   /**
-   * Every file of the repository with its content, by path relative to the
-   * root, apart from those in `node_modules` and in Nx's `.nx` folder.
+   * File contents by repository-relative path, excluding the root `.git`
+   * entry and the root `node_modules` and `.nx` folders.
    */
   files(folder = ""): Record<string, string> {
     const files: Record<string, string> = {};
     for (const entry of readdirSync(join(this.root, folder), { withFileTypes: true })) {
       const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
+      if (path === ".git") {
+        continue;
+      }
       if (entry.isDirectory()) {
         if (path !== "node_modules" && path !== ".nx") {
           Object.assign(files, this.files(path));
