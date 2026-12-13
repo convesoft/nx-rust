@@ -23,10 +23,12 @@ See `REQ-COMPATIBILITY`, `REQ-INFERRED-PROJECTS`, `REQ-TARGET-DEFAULT-GUARD`.
 
 ## Summary of Changes
 
-Nx 24 searches `.nx/installation` before the root. The overlap check and the target defaults guard now share that search order and compare resolved entry points. An alias keeps the name Nx gives it for `filter.plugin`. Each workspace uses its own entry when hashing warning causes. The plugin uses its version option if the root lockfile describes a different installation.
+Nx 24 searches `.nx/installation` before the root. The overlap check and the target defaults guard now share that search order and compare resolved entry points. An alias keeps the name Nx gives it for `filter.plugin`. Each workspace uses its own entry when hashing warning causes. A path that loads the root package keeps the root npm node as an input even when a separate installation exists.
 
-The first run of `installation.spec.ts` with all three regressions failed 5 of 11 tests. Root-only lookup let Nx merge overlapping entries, hashed warnings for the wrong entry and used the root npm node for a shadowed package. The final 11 passed. With plugin workers on and off, Nx's own `nxw.js` loaded the linked Nx and compiled plugin only under `.nx/installation`, inferred xtask and reused its build on the second run without a Cargo task call. No packages were published.
+Root-only alias lookup let Nx merge overlapping entries and hashed warnings for the wrong entry. Review showed that paths which select the root copy still need its npm input. A regression test failed at 17ff8ba until the original root identity check was restored. The final 11 passed. With plugin workers on and off, Nx's own `nxw.js` loaded the linked Nx and compiled plugin only under `.nx/installation`, inferred xtask and reused its build on the second run without a Cargo task call. No packages were published.
 
 - Passed `berth pnpm nx test nx-rust --testPathPatterns=<file> --skip-nx-cache --runInBand` serially for installation.spec.ts (11), nx-bridge.spec.ts (10), plugin-entries.spec.ts (12), caching.spec.ts (47) and target-defaults.spec.ts (118).
 - Passed `berth pnpm nx run-many -t build lint --parallel=1`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. The pull request's CI covers the full unit and end-to-end suites under the local memory constraint.
 - Mara links cover REQ-COMPATIBILITY, REQ-INFERRED-PROJECTS, REQ-MULTI-WORKSPACE, REQ-TARGET-DEFAULT-GUARD and REQ-INPUT-FILES.
+
+The wrapper and graph tests also check the dependencies Nx actually adds to fmt-check in both plugin modes. All 11 installation and 47 caching tests passed after review, as did build, lint, formatting, Mara validation and zban checks. The case where the graph and executor load different packages is tracked in nxr-224get.

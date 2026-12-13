@@ -64,6 +64,7 @@ describe.each([
         const shown = await runNx(workspace, ["show", "project", "xtask", "--json"], env);
         expectStatus(shown, 0);
         const project = JSON.parse(shown.output);
+        expect(project.targets["fmt-check"].dependsOn ?? []).not.toContain("^fmt-check");
         expect(project.namedInputs?.["nx-rust-warnings"]).toBeUndefined();
         expect(project).toMatchObject({
           root: "tools/xtask",
@@ -141,6 +142,7 @@ describe.each([
           },
         });
         const { projects } = await workspace.graph(env);
+        expect(projects.xtask.targets?.["fmt-check"].dependsOn).toContain("^fmt-check");
         expect(projects.api.namedInputs?.["nx-rust-warnings"]).toBeUndefined();
         expect(projects.xtask.namedInputs?.["nx-rust-warnings"]).toBeDefined();
       });
@@ -151,7 +153,7 @@ describe.each([
 
 // @mara verifies REQ-INPUT-FILES
 it(
-  "uses the version option when the installation shadows the root package loaded by path",
+  "keeps the root npm dependency when a path loads the root copy despite another installation",
   async () => {
     await inFixture(
       "standalone-crate",
@@ -174,7 +176,9 @@ it(
         );
         cpSync(pluginPackage(), installed, { recursive: true });
         const { projects } = await workspace.graph();
-        expect(projects.xtask.targets?.build.options.pluginVersion).toBe(version);
+        expect(projects.xtask.targets?.build.inputs).toContainEqual({
+          externalDependencies: [pluginPackageName],
+        });
       },
     );
   },

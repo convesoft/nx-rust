@@ -126,14 +126,10 @@ export function listsPackage(lockfile: string, contents: string, name: string): 
 // another.
 function runsFromInstalledPackage(workspaceRoot: string): boolean {
   try {
-    const manifest = `${pluginPackageName}/package.json`;
-    const installed = require.resolve(manifest, { paths: nxRequirePaths(workspaceRoot) });
-    // The root lockfile describes the root package. A separate .nx/installation
-    // can run a different version, so keep its version in the task options.
-    return (
-      installed === require.resolve(manifest, { paths: [workspaceRoot] }) &&
-      realpathSync(join(dirname(installed), "src")) === realpathSync(join(packageFolder, "src"))
+    const installed = dirname(
+      require.resolve(`${pluginPackageName}/package.json`, { paths: [workspaceRoot] }),
     );
+    return realpathSync(join(installed, "src")) === realpathSync(join(packageFolder, "src"));
   } catch {
     return false;
   }
