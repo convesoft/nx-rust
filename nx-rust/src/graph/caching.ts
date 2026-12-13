@@ -138,10 +138,10 @@ export async function cacheContext(
   strategies: ReadonlyMap<string, WorkspaceStrategy> = new Map(),
 ): Promise<CacheContext> {
   const { workspaceRoot } = discovery;
-  const uses = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
+  const redirections = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
   const [npm, folders] = await Promise.all([
     npmInputs(workspaceRoot, nxJson),
-    findCrateFolders(discovery, uses),
+    findCrateFolders(discovery, redirections),
   ]);
   const warnings = new Map<string, string[]>();
   const warn = (key: string, message: string) => {
@@ -162,6 +162,17 @@ export async function cacheContext(
   }
   const repositoryRoot = realPath(workspaceRoot);
   for (const workspace of discovery.workspaces) {
+    const unseen =
+      workspace.rootManifestHanded &&
+      strategies.get(workspace.root)?.featureUnification !== "hakari"
+        ? folders.unseenOutside.get(workspace)
+        : undefined;
+    for (const dependency of unseen?.values() ?? []) {
+      const message = unseenPathDependencyWarning(dependency, { workspace });
+      for (const manifest of workspaceManifests(workspace)) {
+        warn(manifest, message);
+      }
+    }
     for (const crate of workspace.members) {
       const dependencies = folders.withoutProject.get(crate.manifest_path) ?? [];
       const leftOut = folders.leftOutEdges.get(crate.manifest_path) ?? [];
@@ -174,23 +185,20 @@ export async function cacheContext(
         if (message !== undefined) {
           warn(crate.manifest_path, message);
         }
+        if (!dependency.seen && !unseen?.has(dependency.folder)) {
+          warn(
+            crate.manifest_path,
+            unseenPathDependencyWarning(dependency, {
+              crate: crate.name,
+              manifest: relative(workspaceRoot, crate.manifest_path),
+            }),
+          );
+        }
       }
       pathDependencyInputs.set(crate.manifest_path, [
         ...uniqueInputs(dependencies.flatMap(crateInputs)),
       ]);
       redirectedInputs.set(crate.manifest_path, [...uniqueInputs(leftOut.flatMap(crateInputs))]);
-      for (const dependency of [...dependencies, ...leftOut].filter(
-        (dependency) => !dependency.seen,
-      )) {
-        warn(
-          crate.manifest_path,
-          unseenPathDependencyWarning(
-            crate.name,
-            relative(workspaceRoot, crate.manifest_path),
-            dependency,
-          ),
-        );
-      }
     }
   }
   const compared: ReportedWorkspace[] = [

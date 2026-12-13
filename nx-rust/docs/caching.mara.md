@@ -32,6 +32,34 @@ The plugin includes entries from the `default` named input outside
 `{projectRoot}`, such as `sharedGlobals`. It includes the crate's whole folder
 regardless of your `default`.
 
+With `workspace-build` or `cargo`, even a member excluded from Nx can change
+the features Cargo enables for other members. Nx hashes local dependencies
+outside the Cargo workspace for every member's `build`, `check`, `lint`, `test`,
+`napi-build`, and `wasm-build`, and for the workspace's `doc`. This includes
+local overrides through `[patch]`, `[replace]`, and `paths`. A sibling's
+dependencies alone do not affect `fmt-check`.
+
+If Nx cannot see a dependency, move it into the repository or remove the
+ignore rule. If neither works, set `runtimeInputs` for the whole workspace.
+A command on one consumer misses unrelated members. This example covers a
+fork with two files, relative to the repository root.
+
+```toml
+[workspace.metadata.nx]
+runtimeInputs = ["cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs"]
+```
+
+This command affects every cached member target, including `fmt-check`.
+The workspace's `doc` target inherits it through the member projects.
+If there are no member projects, set the command directly on `doc` instead.
+
+```toml
+[workspace.metadata.nx.project.targets.doc]
+inputs = ["...", { runtime = "cksum vendor/fork/Cargo.toml vendor/fork/src/lib.rs" }]
+```
+
+Run `nx run-many` after a change that `nx affected` cannot see.
+
 Most [project warnings](setup.mara.md#error-messages-and-warnings) affect
 the keys of the crate and its dependents. When hashing a warning, the plugin
 uses relative paths inside the repository, so the checkout location makes
@@ -722,6 +750,13 @@ dev dependencies. Path dependencies and local replacements count even without an
 Nx project or graph edge. Generated outputs, ignored files without a declaration,
 and explicit exclusions do not count. [Lockfile inputs](#lockfile-changes) replace
 the workspace lockfile itself.
+
+With `workspace-build` or `cargo`, every cached target that reads lockfile
+digests also hashes the external path dependencies and local replacements
+of all Cargo members, including members ignored by Nx or excluded by the
+plugin entry. Include their declared inputs and follow normal and build
+path dependencies beyond the workspace. For crates Nx cannot see, include
+the variables and commands that Cargo reports.
 
 Each key covers the versions of nx-rust that infer the target and run its
 executor. If the plugin cannot determine either version, it disables caching
