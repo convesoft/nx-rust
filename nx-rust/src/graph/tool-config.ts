@@ -135,8 +135,8 @@ export function clippyConfigurationWarnings(
     (pkg) => uncovered(pkg.manifest_path),
     (subject) =>
       [
-        `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} without a nearer .clippy.toml or clippy.toml.`,
-        "Unless the task sets CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes.",
+        `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} unless the task sets CLIPPY_CONF_DIR or Clippy finds a nearer .clippy.toml or clippy.toml.`,
+        "Without CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes.",
         "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
       ].join("\n"),
   );

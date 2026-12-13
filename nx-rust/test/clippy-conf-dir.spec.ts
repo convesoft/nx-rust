@@ -25,6 +25,34 @@ describe("CLIPPY_CONF_DIR", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   it(
+    "qualifies the ancestor warning when only the lint task sets CLIPPY_CONF_DIR",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/crates/api/src/lib.rs": threeArguments,
+        "rust/crates/api/.env.lint": `CLIPPY_CONF_DIR=${conf}\n`,
+      });
+      try {
+        const file = join(dirname(workspace.root), "clippy.toml");
+        writeFileSync(file, threshold(2));
+        write("clippy.toml", threshold(5));
+        const lint = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
+        expect(lint.status).toBe(0);
+        const output = taskOutput(lint.output, "api:lint");
+        expect(output).toContain(`Clippy takes its configuration from ${file}`);
+        expect(output).toContain("unless the task sets CLIPPY_CONF_DIR");
+        write("clippy.toml", threshold(2));
+        const changed = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
+        expect(changed.status).toBe(1);
+        expect(changed.output).toContain("too many arguments");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
     "warns about the ancestor file Clippy reads past a symlink loop",
     async () => {
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
