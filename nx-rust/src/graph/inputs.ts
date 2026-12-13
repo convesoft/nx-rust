@@ -86,14 +86,11 @@ export const defaultInputSettings: InputSettings = {
   added: { envInputs: [], runtimeInputs: [], fileInputs: [] },
 };
 
-/**
- * How the plugin's own version reaches the key:
- * through the npm node that Nx has for its package, or through the target
- * option `pluginVersion`.
- */
+/** How Nx hashes the graph plugin and executor versions. */
 export type PluginInput =
   | { kind: "node"; packageName: string }
-  | { kind: "option"; version: string };
+  | { kind: "option"; version: string; packageName?: string }
+  | { kind: "uncached"; reason: string };
 
 /** What the inputs of a project's targets need to know about the project. */
 export interface InputSubject {
@@ -882,16 +879,18 @@ export function testModeCommand(workspaceRoot: string, script = testModeScript):
 }
 
 /**
- * The input that carries the plugin's own version into the key: the plugin's package,
- * where Nx has an npm node
- * for it, and no external node otherwise. Every inferred target has it. On
+ * The root executor's npm node, where Nx has one, or an empty list.
+ * Every inferred target has this input. On
  * an uncached target it only decides what `nx affected` selects: an upgrade
  * of the plugin selects the target, and a change to the JS lockfile outside
  * the plugin's package does not, as it would without an
  * `externalDependencies` input.
  */
 export function pluginVersionInput(plugin: PluginInput): InputDefinition {
-  return { externalDependencies: plugin.kind === "node" ? [plugin.packageName] : [] };
+  return {
+    externalDependencies:
+      plugin.kind !== "uncached" && plugin.packageName ? [plugin.packageName] : [],
+  };
 }
 
 /** The workspace's root folder relative to the repository root, `.` for the root itself. */
