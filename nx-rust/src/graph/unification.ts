@@ -110,11 +110,12 @@ export interface StrategyContext {
  * The feature-unification strategy of a workspace: `cargo` and `workspace-build` where
  * the settings choose them, unchecked; otherwise `hakari` where the
  * workspace has a configuration that cargo-hakari reads, which parses and
- * whose `hakari-package` names a member, and passes the four checks, made
+ * whose `hakari-package` names a member, and passes the checks, made
  * in their order:
  *
  * 1. no member asks a feature of another member, in any form, and no
- *    member's dev-dependency on itself has features;
+ *    member's dev-dependency on itself has features. Members that declare
+ *    the hack crate must require it on every platform;
  * 2. `platforms` lists the host's triple, as `rustc -vV` names it in the
  *    workspace root;
  * 3. no crate outside the workspace reaches a member through normal or build
@@ -184,6 +185,30 @@ export function workspaceStrategy(
   const members1 = memberCheck(members, repositoryRoot);
   if (members1 !== undefined) {
     return fallback(workspace, "a member asks a feature of another member", members1);
+  }
+  // manage-deps catches missing dependencies, but accepts optional and target-specific ones.
+  const hackFolder = realPath(dirname(hack.manifest_path));
+  for (const member of members) {
+    if (member === hack) {
+      continue;
+    }
+    const declarations = member.dependencies.filter(
+      (dep) =>
+        dep.name === hack.name && dep.path !== undefined && realPath(dep.path) === hackFolder,
+    );
+    if (
+      declarations.length > 0 &&
+      !declarations.some(
+        (dep) => dep.kind === null && dep.optional === false && dep.target === null,
+      )
+    ) {
+      const manifest = posixPath(relative(repositoryRoot, member.manifest_path));
+      return fallback(
+        workspace,
+        "a member can build without the hack crate",
+        `the member ${member.name} in ${manifest} does not always depend on ${hack.name}. Declare ${hack.name} in [dependencies] without optional = true or a target condition`,
+      );
+    }
   }
   const platforms = config.platforms ?? [];
   if (!Array.isArray(platforms) || !platforms.every((entry) => typeof entry === "string")) {
