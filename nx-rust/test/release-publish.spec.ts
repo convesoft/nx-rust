@@ -216,17 +216,17 @@ describe("nx release publish", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-RELEASE
   it(
     "gives each task of a failed dry-run call the result that cargo's output shows for its crate",
     async () => {
       const files = { "rust/crates/core/src/lib.rs": "pub fn core() -> u32 {\n    missing\n}\n" };
       await withPublishCopy({ files }, async (copy) => {
-        const { status, output } = await nxRelease(copy, [
-          "publish",
-          "--dry-run",
-          "--projects",
-          "pub-base,pub-core",
-        ]);
+        const { status, output } = await nxRelease(
+          copy,
+          ["publish", "--dry-run", "--projects", "pub-base,pub-core"],
+          { CARGO_TERM_COLOR: "always", CARGO_TERM_HYPERLINKS: "true" },
+        );
 
         expect({ status, output }).toMatchObject({ status: 1 });
         expect(publishCalls(copy)).toEqual([

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CargoInvocation } from "../executors/cargo-invocation";
+import { plainLine } from "../executors/cargo-output";
 
 /**
  * A registry that cargo publishes to or looks a version up in: crates.io, or
@@ -131,7 +132,7 @@ export type ShownRegistry =
 export function shownRegistry(stderr: string): ShownRegistry {
   const line = stderr
     .split("\n")
-    .map((candidate) => candidate.trim())
+    .map((candidate) => plainLine(candidate).trim())
     .find((candidate) => /^Updating\b/.test(candidate));
   if (line === undefined) {
     return { kind: "none" };
@@ -239,7 +240,7 @@ export function readLookup(
     if (registry.kind === "named") {
       const line = run.stdout
         .split("\n")
-        .map((candidate) => candidate.trim())
+        .map((candidate) => plainLine(candidate).trim())
         .find((candidate) => candidate.startsWith("version:"));
       const from = line === undefined ? null : /\(from registry `([^`]+)`\)/.exec(line);
       if (from === null || from[1] !== registry.name) {
@@ -345,7 +346,7 @@ export function crateKey(name: string, version: string): string {
 /** The crates whose upload cargo's output shows, ``Uploaded <name> v<version> to …``, by {@link crateKey}. */
 export function uploadedCrates(output: string): Set<string> {
   const uploaded = new Set<string>();
-  for (const match of output.matchAll(/^\s*Uploaded (\S+) v(\S+) to /gm)) {
+  for (const match of plainLine(output).matchAll(/^\s*Uploaded (\S+) v(\S+) to /gm)) {
     uploaded.add(crateKey(match[1], match[2]));
   }
   return uploaded;
@@ -364,7 +365,8 @@ export function uploadedCrates(output: string): Set<string> {
 export function verifiedCrates(output: string): Set<string> {
   const verified = new Set<string>();
   let current: string | undefined;
-  for (const line of output.split("\n")) {
+  for (const raw of output.split("\n")) {
+    const line = plainLine(raw);
     const verifying = /^\s*Verifying (\S+) v(\S+)/.exec(line);
     if (verifying !== null) {
       current = crateKey(verifying[1], verifying[2]);

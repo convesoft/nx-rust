@@ -7,6 +7,7 @@ import { ConfigFile, readRedirections, Redirection } from "../cargo/redirections
 import { configuredTriples, PickedTriples, pickedTriples } from "../cargo/target-triples";
 import { CargoError } from "../cargo/run-cargo";
 import { UnsupportedCargoError } from "../compatibility/cargo-version";
+import { plainLine } from "../executors/cargo-output";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports } from "./computation-reports";
 import { realPath } from "./real-path";
@@ -772,10 +773,11 @@ async function requestWorkspace(
  *   names where it cannot read that manifest itself.
  */
 function isUnreportedPathDependency(error: CargoError, manifest: string): boolean {
-  if (error.stderr.includes("current package believes it's in a workspace when it's not")) {
+  const stderr = plainLine(error.stderr);
+  if (stderr.includes("current package believes it's in a workspace when it's not")) {
     return true;
   }
-  const failure = /^error: (.*)$/m.exec(error.stderr)?.[1].trim() ?? "";
+  const failure = /^error: (.*)$/m.exec(stderr)?.[1].trim() ?? "";
   if (failure.startsWith("root of a workspace inferred but wasn't a root: ")) {
     return true;
   }

@@ -14,7 +14,7 @@ import {
 } from "../tools/napi-cli";
 import { missingToolMessage, optionalTools } from "../tools/optional-tools";
 import { cargoEnvironment } from "./cargo-invocation";
-import { describeList, reportedCdylibFiles } from "./cargo-output";
+import { describeList, plainLine, reportedCdylibFiles } from "./cargo-output";
 import { type GroupMember, type LiveOutput, type MemberResult, runGroup } from "./group-run";
 
 /** What a `napi-build` task needs beyond a `build` task, from its checks before cargo. */
@@ -361,7 +361,7 @@ function cargoTree(
   const roots = new Set<string>();
   const stack: string[] = [];
   for (const line of run.stdout.split("\n")) {
-    const match = /^(\d+)(\S+) (v\S+)(.*)$/.exec(line);
+    const match = /^(\d+)(\S+) (v\S+)(.*)$/.exec(plainLine(line));
     if (match === null) {
       continue;
     }

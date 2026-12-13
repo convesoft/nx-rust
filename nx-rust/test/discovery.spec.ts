@@ -278,6 +278,8 @@ describe("failed discovery", () => {
       ),
     );
 
+    // @mara verifies REQ-DEPENDENCY-EDGES
+    // @mara verifies REQ-DIAGNOSTICS
     it.each(cases)(
       "goes on with a warning and does not follow the crates behind it, %s, with %s",
       async (_reason, _toolchain, files, message) => {
@@ -285,7 +287,10 @@ describe("failed discovery", () => {
         try {
           const graph = await workspace.graph();
           const calls = workspace.cargoCalls();
-          const shown = await workspace.nx(["show", "projects"]);
+          const shown = await workspace.nx(["show", "projects"], {
+            CARGO_TERM_COLOR: "always",
+            CARGO_TERM_HYPERLINKS: "true",
+          });
 
           expect(Object.keys(graph.projects).sort()).toEqual(["backend", "server"]);
           expect(calls).toEqual([
