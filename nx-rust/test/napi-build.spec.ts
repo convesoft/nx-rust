@@ -223,6 +223,90 @@ describe("napi-build in a stage", () => {
 // @mara verifies REQ-ARTIFACT-TARGETS
 // @mara verifies REQ-ARTIFACT-CACHE
 describe("napi-build", () => {
+  // @mara verifies REQ-ARTIFACT-CACHE
+  it(
+    "hashes the CLI's locked dependencies without invalidating ordinary builds",
+    async () => {
+      const version = JSON.parse(readFileSync(join(napiCli, "package.json"), "utf8")).version;
+      const root = {
+        name: "repo",
+        devDependencies: {
+          "@napi-rs/cli": version,
+          "@convesoft/nx-rust": "0.0.1",
+          "left-pad": "^1",
+        },
+      };
+      const lockfile = (toolkit: string, unrelated: string) =>
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            "": root,
+            "node_modules/@convesoft/nx-rust": { version: "0.0.1" },
+            "node_modules/@napi-rs/cli": { version, dependencies: { "es-toolkit": "^1.53.1" } },
+            "node_modules/es-toolkit": { version: toolkit },
+            "node_modules/left-pad": { version: unrelated },
+          },
+        });
+      const workspace = create({
+        "package.json": JSON.stringify(root),
+        "package-lock.json": lockfile("1.53.1", "1.2.0"),
+      });
+      try {
+        const tasks = ["addon-a:napi-build", "addon-a:build"];
+        const file = join(workspace.root, "package-lock.json");
+        const before = await workspace.hashTasks(tasks);
+        writeFileSync(file, lockfile("1.53.2", "1.2.0"));
+        const after = await workspace.hashTasks(tasks);
+        expect(after["addon-a:napi-build"].value).not.toBe(before["addon-a:napi-build"].value);
+        expect(after["addon-a:build"].value).toBe(before["addon-a:build"].value);
+        writeFileSync(file, lockfile("1.53.2", "1.3.0"));
+        const unrelated = await workspace.hashTasks(tasks);
+        expect(unrelated["addon-a:napi-build"].value).toBe(after["addon-a:napi-build"].value);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-ARTIFACT-CACHE
+  it(
+    "hashes the dependency versions of the crate's own CLI without an npm node",
+    async () => {
+      const modules = `${addonA}/node_modules`;
+      const leaf = `${modules}/formatter/node_modules/parser/package.json`;
+      const parser = (version: string) =>
+        JSON.stringify({ name: "parser", version, peerDependencies: { formatter: "1" } });
+      const workspace = create({
+        [`${modules}/@napi-rs/cli/package.json`]: JSON.stringify({
+          name: "@napi-rs/cli",
+          version: "3.10.12",
+          dependencies: { formatter: "1" },
+        }),
+        [`${modules}/formatter/package.json`]: JSON.stringify({
+          name: "formatter",
+          version: "1.0.0",
+          dependencies: { parser: "1" },
+        }),
+        [leaf]: parser("1.0.0"),
+      });
+      try {
+        const tasks = ["addon-a:napi-build", "addon-b:napi-build"];
+        const before = await workspace.hashTasks(tasks);
+        writeFileSync(join(workspace.root, leaf), parser("1.0.1"));
+        const after = await workspace.hashTasks(tasks);
+        expect(after["addon-a:napi-build"].value).not.toBe(before["addon-a:napi-build"].value);
+        expect(after["addon-b:napi-build"].value).toBe(before["addon-b:napi-build"].value);
+        writeFileSync(join(workspace.root, leaf), parser("1.0.0"));
+        const restored = await workspace.hashTasks(tasks);
+        expect(restored["addon-a:napi-build"].value).toBe(before["addon-a:napi-build"].value);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "exists on the addon crates only, unless artifacts says otherwise, with the addon's files as outputs and no inputs, and can be renamed",
     async () => {

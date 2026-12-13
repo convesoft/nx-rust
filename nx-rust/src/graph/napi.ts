@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { hostTriple } from "../cargo/host-triple";
 import { type ArtifactSubject, producesArtifact } from "./artifact-kinds";
 import type { CargoWorkspace } from "./discovery";
+import type { InputDefinition } from "./inputs";
 import { scriptInputCommand } from "./script-input";
 
 /** The npm package of the napi CLI, whose exported functions post-process an addon. */
@@ -191,10 +192,10 @@ const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
 /**
  * The inputs that `napi-build` has beside those of `build` (`REQ-ARTIFACT-CACHE`):
  *
- * - a `runtime` input whose command runs the plugin's own script in the
- *   repository root with the crate's folder as its argument, which prints the
- *   version of the `@napi-rs/cli` that Node resolves from that folder, the one
- *   that the task post-processes with. The command names Node, the script and
+ * - `externalDependencies` for the CLI when Nx has its npm node;
+ * - a `runtime` input that prints the version of `@napi-rs/cli` resolved from
+ *   the crate and a hash of its installed dependency versions. The crate can
+ *   resolve a different copy from the one in the graph. The command names Node, the script and
  *   the folder by paths that reach no key, as the artifact folder input of
  *   `build` does. Where the script cannot run, as for a plugin that Nx loads
  *   from its TypeScript source, it prints a line that says so and a random
@@ -216,14 +217,11 @@ const napiCliScript = join(__dirname, "..", "tools", "print-napi-cli.js");
  * @param root The crate's folder, relative to the repository root.
  */
 // @mara implements REQ-ARTIFACT-CACHE
-export function napiInputs(
-  root: string,
-  header?: string,
-  script = napiCliScript,
-): ({ runtime: string } | { env: string } | { fileset: string; includeIgnored: true })[] {
+export function napiInputs(root: string, napiCliNode: boolean, header?: string): InputDefinition[] {
   return [
+    ...(napiCliNode ? [{ externalDependencies: [napiCliPackage] }] : []),
     { env: "npm_new_version" },
-    { runtime: scriptInputCommand(script, root) },
+    { runtime: scriptInputCommand(napiCliScript, root) },
     ...(header === undefined || isAbsolute(header)
       ? []
       : [{ fileset: `{workspaceRoot}/${header}`, includeIgnored: true as const }]),
