@@ -34,25 +34,31 @@ describe("unhashed rustfmt configuration", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it(
-    "stays quiet when Nx hashes a rustfmt symlink to a file outside the repository",
-    async () => {
+  it.each(["true", "false"])(
+    "reruns fmt-check after an edit behind a visible link to an external file with NX_DAEMON=%s",
+    async (daemon) => {
       const workspace = FixtureWorkspace.create("subfolder-workspace");
-      const env = environment();
+      const env = { ...environment(), NX_DAEMON: daemon };
       const task = "model:fmt-check";
-      const key = async () => (await workspace.hashTasks([task], { env }))[task].value;
+      const check = () => runNx(workspace, ["run", task], env);
       try {
         const target = join(home, "format.toml");
         writeFileSync(target, "tab_spaces = 4\n");
         symlinkSync(target, join(workspace.root, "rust/crates/model/rustfmt.toml"));
-        const before = await key();
+        expect((await check()).status).toBe(0);
+        const calls = taskCalls(workspace).length;
+        expect((await check()).status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(workspace.daemonLog() !== "").toBe(daemon === "true");
         writeFileSync(target, "tab_spaces = 2\n");
-        expect(await key()).not.toBe(before);
-        const result = await runNx(workspace, ["run", task], env);
+        const result = await check();
         expect(result.status).toBe(1);
         expect(taskOutput(result.output, task)).toContain("Diff in");
         expect(result.output).not.toContain("rustfmt takes its configuration");
       } finally {
+        if (daemon === "true") {
+          await workspace.nx(["daemon", "--stop"], env);
+        }
         workspace.remove();
       }
     },
@@ -247,9 +253,9 @@ describe("unhashed rustfmt configuration", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it(
-    "warns the outer crate but skips the nested owner and its dependent",
-    async () => {
+  it.each(["file", "link"])(
+    "warns the outer crate but skips the nested owner and its dependent for a user %s",
+    async (kind) => {
       const folder = "rust/crates/model/inner";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         "rust/Cargo.toml":
@@ -260,14 +266,20 @@ describe("unhashed rustfmt configuration", () => {
           '[package]\nname = "inner"\nversion = "0.1.0"\nedition = "2024"\n',
         [`${folder}/src/lib.rs`]: "pub fn inner() {}\n",
       });
-      const env = { ...environment(), HOME: join(workspace.root, folder) };
+      const env = { ...environment(), HOME: kind === "file" ? join(workspace.root, folder) : home };
+      const file = join(env.HOME, ".rustfmt.toml");
+      const target = kind === "file" ? file : join(workspace.root, folder, "format.toml");
       const outer = "model:fmt-check";
       const inner = "inner:fmt-check";
       const consumer = "api:fmt-check";
       const tasks = [outer, inner, consumer];
       try {
+        if (kind === "link") {
+          writeFileSync(target, "tab_spaces = 4\n");
+          symlinkSync(target, file);
+        }
         const before = await workspace.hashTasks(tasks, { env });
-        writeFileSync(join(env.HOME, ".rustfmt.toml"), "tab_spaces = 2\n");
+        writeFileSync(target, "tab_spaces = 2\n");
         const after = await workspace.hashTasks(tasks, { env });
         expect(after[inner].value).not.toBe(before[inner].value);
         expect(after[consumer].value).not.toBe(before[consumer].value);
@@ -276,7 +288,7 @@ describe("unhashed rustfmt configuration", () => {
         expect(model.status).toBe(1);
         const nested = await runNx(workspace, ["run", inner], env);
         expect(nested.status).toBe(0);
-        const message = warning(`${folder}/.rustfmt.toml`);
+        const message = warning(kind === "file" ? `${folder}/.rustfmt.toml` : file);
         const api = await runNx(workspace, ["run", consumer], env);
         expect(api.status).toBe(1);
         expect(taskOutput(api.output, consumer)).not.toContain(message);

@@ -23,13 +23,56 @@ describe("CLIPPY_CONF_DIR", () => {
   const threeArguments = (source: string | undefined) =>
     `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`;
 
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "reruns cached lint after a change behind a visible Clippy link with the daemon running",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/crates/api/src/lib.rs": threeArguments,
+        "config/threshold.toml": threshold(5),
+      });
+      const env = { NX_DAEMON: "true", CLIPPY_CONF_DIR: undefined };
+      const task = "api:lint";
+      const lint = () => runNx(workspace, ["run", task], env);
+      try {
+        const file = join(workspace.root, "config/threshold.toml");
+        symlinkSync(file, join(workspace.root, "rust/crates/api/.clippy.toml"));
+        expect((await lint()).status).toBe(0);
+        const calls = taskCalls(workspace).length;
+        expect((await lint()).status).toBe(0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(workspace.daemonLog()).not.toBe("");
+        writeFileSync(file, threshold(2));
+        const result = await lint();
+        expect(result.status).toBe(1);
+        expect(taskOutput(result.output, task)).toContain("too many arguments");
+        expect(result.output).not.toContain("Clippy takes its configuration");
+        const affected = await runNx(
+          workspace,
+          ["show", "projects", "--affected", "--files=config/threshold.toml"],
+          env,
+        );
+        expect(affected.status).toBe(0);
+        expect(affected.output.split("\n")).toContain("api");
+      } finally {
+        await workspace.nx(["daemon", "--stop"], env);
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each(["link", "target"])(
-    "follows the lint key when Git ignores the Clippy configuration %s",
-    async (ignored) => {
+  it.each([
+    { ignored: "link", target: "config/threshold.toml", warned: true },
+    { ignored: "target", target: "config/threshold.toml", warned: false },
+    { ignored: "link", target: "rust/crates/api/threshold.toml", warned: false },
+    { ignored: "link", target: "rust/crates/model/threshold.toml", warned: false },
+  ])(
+    "matches the lint key with $ignored ignored and $target as the destination",
+    async ({ ignored, target, warned }) => {
       const link = "rust/crates/api/.clippy.toml";
-      const target = "config/threshold.toml";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         ".gitignore": `target/\n${ignored === "link" ? link : target}\n`,
         "rust/crates/api/src/lib.rs": threeArguments,
@@ -43,15 +86,13 @@ describe("CLIPPY_CONF_DIR", () => {
         symlinkSync(file, join(workspace.root, link));
         const before = await key();
         writeFileSync(file, threshold(2));
-        expect((await key()) === before).toBe(ignored === "link");
+        expect((await key()) === before).toBe(warned);
         const result = await runNx(workspace, ["run", task], env);
         expect(result.status).toBe(1);
         const output = taskOutput(result.output, task);
         expect(output).toContain("too many arguments");
-        expect(result.output.includes("Clippy takes its configuration")).toBe(ignored === "link");
-        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(
-          ignored === "link",
-        );
+        expect(result.output.includes("Clippy takes its configuration")).toBe(warned);
+        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(warned);
       } finally {
         workspace.remove();
       }
