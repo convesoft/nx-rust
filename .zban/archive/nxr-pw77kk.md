@@ -30,3 +30,5 @@ With Nx 24.0.6 the regression tests deleted each library and record. A local cac
 Passed `berth pnpm nx test nx-rust --testPathPatterns=<file> --skip-nx-cache --runInBand` separately for wasm-build-outputs.spec.ts, shared-executables.spec.ts, wasm-build.spec.ts, caching.spec.ts and kept-files.spec.ts. 113 tests passed. Six package tests skipped because wasm-bindgen 0.2.130 was unavailable. Passed `pnpm nx run-many -t build lint`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. PR CI covers the full unit and end-to-end suites.
 
 Filed nxr-r4dc7m for the separate case of a wasm binary's own cache outputs.
+
+After review, the cache guide now names the stored wasm library, explains why a binary and library sharing a wasm path disable both ordinary builds' caches even on native targets, and distinguishes the separate wasm-build stage. Formatting, Mara schema and project validation, and zban checks passed again.

@@ -453,9 +453,10 @@ the warning, so a `fmt-check` hit can replay an
 | `fmt`, `bench`, `run`, `audit`, `deny`, `update`, `nx-release-publish` | No     | Nothing                                                           |
 
 A cache hit on `test` means "these tests passed for exactly these inputs", and
-nothing is copied. A cache hit on `build` restores the binary. It does not
-restore `rlib` files or anything else Cargo would need to continue compiling;
-the next real compile uses whatever is in the build directory.
+nothing is copied. A cache hit on `build` restores the declared final files.
+For example, building a `cdylib` named `core_lib` for `wasm32-unknown-unknown`
+stores `core_lib.wasm`. Nx leaves Cargo's dependency records (`.d` files),
+`rlib` files and other intermediate files untouched.
 
 `cargo test` writes binaries too: for a crate with a binary and an integration
 test, it builds the binary with the dev-dependencies' features and puts it
@@ -489,6 +490,14 @@ for one file. Their other targets stay cached. A crate that another
 installation of the plugin creates, registered in `nx.json` under another
 name, is not seen when Nx creates the graph; a cached build or test that
 would share such a file then fails when it starts, naming the other project.
+
+On wasm, a binary and a `cdylib` named `cli` both write `cli.wasm` and
+`cli.d`. If they belong to different crates that share an artifact directory,
+the plugin leaves both `build` targets uncached, even for native builds.
+The plugin sets the cache policy when it creates the graph, before Nx applies
+a command-line target triple. The separate `wasm-build` target compiles the
+library in its own staging directory, so this collision does not affect it.
+
 `cargo doc` refuses a workspace whose binaries share a name, and so does its
 `doc` target, until one binary is renamed or gets `doc = false`. Rename one
 of the binaries, or
