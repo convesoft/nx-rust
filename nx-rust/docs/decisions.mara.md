@@ -214,7 +214,7 @@ We rejected resolving only affected crates because selection could change a shar
 
 Stage final files for workspace-wide builds and addon or wasm compilation. Publish only the files each task owns. Keep Cargo intermediates shared.
 
-Refuse builds of the same crate in one command when their resolved Nx outputs overlap. Check the crate's final files and literal paths. For custom outputs, also guard shared directories, identical globs and globs inside a declared directory, even when Cargo does not list the files. Include uncached builds with resolved outputs because Cargo can still overwrite a file that Nx restores or stores for another build. Builds without outputs do not participate. Test and bench batches put back only files that a cached build stores.
+Refuse builds of the same crate in one command when their resolved Nx outputs overlap. Check the crate's final files and literal paths. For custom outputs, also guard shared directories, identical globs and globs inside a declared directory. Check for intersections between simple `*` patterns in folder and file names, even when Cargo does not list the files. Apply both builds' exclusions to candidate paths. Include uncached builds with resolved outputs because Cargo can still overwrite a file that Nx restores or stores for another build. Builds without outputs do not participate. Test and bench batches put back only files that a cached build stores.
 
 We rejected linking directly into the shared output directory because one build can overwrite a sibling's restored executable.
 

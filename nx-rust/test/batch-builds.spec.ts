@@ -824,6 +824,60 @@ describe("the reviewer's reproductions", () => {
   );
 
   // @mara verifies ADR-STAGED-BUILDS
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it.each([
+    ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
+    ["dist/*.d", "dist/pa.*", "dist/pa.d"],
+  ])(
+    "protects a cached %s from a build declaring %s",
+    async (first, second, file) => {
+      const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"), {
+        "rust/crates/pa/build.rs": `fn main() {
+    std::fs::create_dir_all("../../../dist").unwrap();
+    std::fs::write("../../../dist/pa.d", if cfg!(feature = "extra") { "extra" } else { "plain" }).unwrap();
+}
+`,
+        "rust/crates/pa/src/main.rs": '#[cfg(feature = "extra")] mod extra;\nfn main() {}\n',
+        "rust/crates/pa/src/extra.rs": "",
+      });
+      try {
+        const shown = await workspace.nx(["show", "project", "pa", "--json"]);
+        expect(shown.status).toBe(0);
+        const build = JSON.parse(shown.output.slice(shown.output.indexOf("{"))).targets.build;
+        const targets = {
+          build: { outputs: [`{workspaceRoot}/${first}`] },
+          "build-alt": {
+            ...build,
+            outputs: [`{workspaceRoot}/${second}`],
+            options: { ...build.options, allFeatures: true },
+          },
+        };
+        writeFileSync(
+          join(workspace.root, "rust/crates/pa/project.json"),
+          JSON.stringify({ targets }),
+        );
+        const path = join(workspace.root, file);
+        const plain = await runNx(workspace, ["run", "pa:build"]);
+        expect(plain.status).toBe(0);
+        const contents = readFileSync(path, "utf8");
+        rmSync(path);
+        workspace.cargo.clear();
+        const run = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expect(run.output).toMatch(/nx run pa:build\s+\[local cache\]/);
+        expect(readFileSync(path, "utf8")).toBe(contents);
+        expect(taskCalls(workspace)).toEqual([]);
+        expect(run.status).toBe(1);
+        expect(run.output).toContain(
+          "pa:build-alt: pa:build of this command builds the same crate",
+        );
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies ADR-STAGED-BUILDS
   it(
     "stops an uncached writer from replacing a restored executable",
     async () => {

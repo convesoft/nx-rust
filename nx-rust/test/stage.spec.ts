@@ -380,6 +380,11 @@ describe("sharedBuildFolders", () => {
       ["rust/target/debug", "!rust/target/debug/pa"],
     ],
     [["rust/target/debug/*.d"], ["rust/target/debug/*.d"]],
+    [["rust/target/*/*.d"], ["rust/target/debug"]],
+    [["rust/target/*/*.d", "!rust/target/release/**"], ["rust/target/debug"]],
+    [["dist/*.d"], ["dist/pa.*"]],
+    [["dist/*.d", "!dist/pa.d"], ["dist/pa.*"]],
+    [["dist/*/pa.*"], ["dist/debug/*.d"]],
     [["dist/**/*.node"], ["dist"]],
     [["dist/[ab].node"], ["dist/[ab].node"]],
     [["dist/*.d", "!dist/*.d/**"], ["dist/*.d"]],
@@ -397,6 +402,12 @@ describe("sharedBuildFolders", () => {
     [["dist", "!dist/**/*.node"], ["dist/**/*.node"]],
     [["dist", "!dist/out/**"], ["dist/out/*.node"]],
     [["dist/*.d"], ["dist/*.node"]],
+    [["rust/target/*/*.d", "!rust/target/debug/**"], ["rust/target/debug"]],
+    [["rust/target/*/*.d"], ["rust/target/debug", "!rust/target/debug/*.d"]],
+    [["rust/target/de*/*.d"], ["rust/target/release"]],
+    [["dist/*.d", "!dist/pa.*"], ["dist/pa.*"]],
+    [["dist/*.d"], ["dist/pa.*", "!dist/*.d"]],
+    [["dist/debug/*.d"], ["dist/release/pa.*"]],
     [["rust/target/debug", "!rust/target/debug/*"], ["rust/target/debug"]],
     [["rust/target/debug", "!rust/target/debug/**/*"], ["rust/target/debug"]],
     [["dist/*.d", "!dist/*"], ["dist/*.d"]],
@@ -411,6 +422,16 @@ describe("sharedBuildFolders", () => {
   it("names the declared directory when the other build uses a recursive glob", () => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], ["dist/**/*.node"]), graphTask(ids[1], ["dist"])];
+    const refused = sharedBuildFolders(ids, context(tasks));
+    for (const id of ids) {
+      expect(refused.get(id)).toContain("artifact directory, dist,");
+    }
+  });
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it("names the folder above the first wildcard in a shared glob", () => {
+    const ids = ["pa:build", "pa:build-alt"];
+    const tasks = ids.map((id) => graphTask(id, ["dist/**/*.node"]));
     const refused = sharedBuildFolders(ids, context(tasks));
     for (const id of ids) {
       expect(refused.get(id)).toContain("artifact directory, dist,");
