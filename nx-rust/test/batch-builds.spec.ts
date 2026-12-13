@@ -825,20 +825,34 @@ describe("the reviewer's reproductions", () => {
 
   // @mara verifies ADR-STAGED-BUILDS
   // @mara verifies REQ-CACHE-OUTPUTS
-  it.each([
-    ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
-    ["dist/*.d", "dist/pa.*", "dist/pa.d"],
-    ["dist/a*/b/pa.d", "dist/*/b/pa.?", "dist/abc/b/pa.d"],
-    ["dist/*/b/pa.?", "dist/a*/b/pa.d", "dist/abc/b/pa.d"],
-  ])(
+  it.each(
+    [
+      ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
+      ["dist/*.d", "dist/pa.*", "dist/pa.d"],
+      ["dist/a*/b/pa.d", "dist/*/b/pa.?", "dist/abc/b/pa.d"],
+      ["dist/*", "dist/*pa*", "dist/pa.d"],
+      ["dist/**/*.d", "dist/a/b", "dist/a/b/pa.d"],
+      ["dist/**/*.d", "dist/a/b/pa.*", "dist/a/b/pa.d"],
+      ["dist/*.{d,node}", "dist/pa.*", "dist/pa.d"],
+      ["dist/pa.?", "dist/*.d", "dist/pa.d"],
+      ["dist/*/pa.?", "dist/abc/*.d", "dist/abc/pa.d"],
+      ["dist/pa.[de]", "dist/*.d", "dist/pa.d"],
+      ["dist/?a.d", "dist/p*.d", "dist/pa.d"],
+      ["dist/pa.?", "dist/pa.[de]", "dist/pa.d"],
+    ].flatMap(([a, b, file]) => [
+      [a, b, file],
+      [b, a, file],
+    ]),
+  )(
     "protects a cached %s from a build declaring %s",
     async (first, second, file) => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"), {
         "rust/crates/pa/build.rs": `fn main() {
-    std::fs::create_dir_all("../../../dist/abc/b").unwrap();
     let value = if cfg!(feature = "extra") { "extra" } else { "plain" };
-    std::fs::write("../../../dist/pa.d", value).unwrap();
-    std::fs::write("../../../dist/abc/b/pa.d", value).unwrap();
+    for dir in ["dist", "dist/abc", "dist/abc/b", "dist/a/b"] {
+        std::fs::create_dir_all(format!("../../../{dir}")).unwrap();
+        std::fs::write(format!("../../../{dir}/pa.d"), value).unwrap();
+    }
 }
 `,
         "rust/crates/pa/src/main.rs": '#[cfg(feature = "extra")] mod extra;\nfn main() {}\n',
@@ -935,7 +949,7 @@ describe("the reviewer's reproductions", () => {
   );
 
   it(
-    "fail a build that runs beside a build of its crate into its folder that Nx restores, and restore that one",
+    "refuses a running peer but leaves two cache hits to Nx",
     async () => {
       // Where Nx restores every such task, none runs and none fails; where one runs, the restored
       // peer is still in the command's task graph.
@@ -951,6 +965,16 @@ describe("the reviewer's reproductions", () => {
           "pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust/target/debug,",
         );
         expect(taskCalls(workspace)).toEqual([]);
+
+        expect((await runNx(workspace, ["run", "pa:build"])).status).toBe(0);
+        rmSync(join(workspace.root, "rust", "target", "debug", "pa"));
+        workspace.cargo.clear();
+        const hits = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
+        expect(hits.status).toBe(0);
+        expect(hits.output).toMatch(/nx run pa:build\s+\[local cache\]/);
+        expect(hits.output).toMatch(/nx run pa:build-alt\s+\[local cache\]/);
+        expect(taskCalls(workspace)).toEqual([]);
+        expect(["plain", "extra"]).toContain(prints(workspace, "pa"));
       } finally {
         workspace.remove();
       }
