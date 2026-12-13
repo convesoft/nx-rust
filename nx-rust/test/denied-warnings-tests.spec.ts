@@ -263,6 +263,13 @@ function honoursWarnings(workspace: FixtureWorkspace): boolean {
   return Number(version[1]) >= 97;
 }
 
+const progress = {
+  CARGO_TERM_PROGRESS_WHEN: "always",
+  CARGO_TERM_PROGRESS_WIDTH: "80",
+};
+
+const testGroup = ["run-many", "-t", "test", "-p", "a,b", "--skip-nx-cache"];
+
 describe("test under workspace-build with warnings denied, through Nx", () => {
   it(
     "fails every test task where a warning stops the build step, with a message that names the crate and what denies warnings",
@@ -271,17 +278,12 @@ describe("test under workspace-build with warnings denied, through Nx", () => {
       const workspace = FixtureWorkspace.create("workspace-tests", warningIn("d"));
       try {
         const honours = honoursWarnings(workspace);
-        const run = await runNx(
-          workspace,
-          ["run-many", "-t", "test", "-p", "a,b", "--skip-nx-cache"],
-          {
-            CARGO_BUILD_WARNINGS: "deny",
-            // Cargo then writes progress text before its lines.
-            CARGO_TERM_PROGRESS_WHEN: "always",
-            CARGO_TERM_PROGRESS_WIDTH: "80",
-            CARGO_TERM_COLOR: "always",
-          },
-        );
+        const run = await runNx(workspace, testGroup, {
+          CARGO_BUILD_WARNINGS: "deny",
+          // Cargo then writes progress text before its lines.
+          ...progress,
+          CARGO_TERM_COLOR: "always",
+        });
         expect(run.status).toBe(honours ? 1 : 0);
         for (const task of ["a:test", "b:test"]) {
           const output = taskOutput(run.output, task);
@@ -318,5 +320,90 @@ describe("test under workspace-build with warnings denied, through Nx", () => {
       }
     },
     2 * HARNESS_TIMEOUT,
+  );
+});
+
+describe("Cargo test diagnostics through Nx", () => {
+  // @mara verifies REQ-BATCHING
+  it(
+    "names a failed build script outside the group after Cargo's progress bars",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        "rust/crates/d/build.rs": 'fn main() { panic!("broken d"); }',
+      });
+      try {
+        const run = await runNx(workspace, testGroup, { ...progress, CARGO_BUILD_JOBS: "1" });
+        expect(run.status).toBe(1);
+        for (const task of ["a:test", "b:test"]) {
+          const output = taskOutput(run.output, task);
+          expect(output).toContain("broken d");
+          expect(output).toContain("Building [");
+          expect(output).toContain(`because ${outsideD} did not compile`);
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-BATCHING
+  it(
+    "keeps a test's carriage return and imitation Running line with the failing test",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        "rust/crates/a/tests/it.rs": `#[test]
+fn prints_progress() {
+    println!("Download 50%\\r     Running unittests src/lib.rs (target/debug/deps/b-0000000000000000)");
+    panic!("only a printed this");
+}`,
+      });
+      try {
+        const run = await runNx(workspace, testGroup, progress);
+        expect(run.status).toBe(1);
+        expect(taskOutput(run.output, "a:test")).toContain("only a printed this");
+        expect(taskOutput(run.output, "b:test")).not.toContain("only a printed this");
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-BATCHING
+  // @mara verifies REQ-DOCTESTS
+  it(
+    "reports a warning first compiled by the whole-workspace doctest step when Cargo denies it",
+    async () => {
+      // Introduce the warning after the build and test binaries have compiled.
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        "rust/crates/a/tests/it.rs": `#[test]
+fn change_d_before_doctests() {
+    std::fs::write("../d/src/lib.rs", "pub fn d() -> u32 { let unused = 1; 4 }").unwrap();
+}`,
+      });
+      try {
+        const honours = honoursWarnings(workspace);
+        const run = await runNx(workspace, testGroup, {
+          ...progress,
+          CARGO_BUILD_WARNINGS: "deny",
+        });
+        expect(run.status).toBe(honours ? 1 : 0);
+        for (const task of ["a:test", "b:test"]) {
+          const output = taskOutput(run.output, task);
+          expect(output).toContain(`${task[0]}_unit_test ... ok`);
+          expect(output.includes(`Doc-tests ${task[0]}`)).toBe(!honours);
+          expect(output.includes("unused variable: `unused`")).toBe(honours);
+          expect(
+            output.includes(
+              `cargo test --doc stopped, because cargo reported warnings in ${outsideD}, and warnings are denied: CARGO_BUILD_WARNINGS is deny.`,
+            ),
+          ).toBe(honours);
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
   );
 });
