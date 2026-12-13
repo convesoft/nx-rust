@@ -35,3 +35,5 @@ Updated REQ-BATCHING and REQ-RELEASE. Verified REQ-BASELINE, REQ-DIAGNOSTICS, RE
 Passed one file at a time with `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT -u CODEX_THREAD_ID CI=true GITHUB_ACTIONS=true berth pnpm nx test nx-rust --testPathPatterns=<file>.spec.ts --skip-nx-cache --runInBand` for dotenv-runs, dotenv-check, dotenv-equivalence, task-dotenv-layer, nx-bridge, compatibility, batch-runs, release-publish-dry-run and release-publish. Cargo 1.91 used a private rustup home. Publish tests used only the local fixture registry.
 
 Passed `berth pnpm nx run-many -t build lint`, `pnpm nx format:check --all`, `pnpm mara --no-daemon schema validate`, `pnpm mara --no-daemon project validate` and `pnpm zban check`. Pull request CI covers the full unit and end-to-end suites.
+
+Review confirmed the guard runs before the batch expands task definitions. An additional command override containing an escaped dollar exposed a conservative batch-only refusal outside the seeded cases. Filed nxr-655hz6 with the exact input and required controls.
