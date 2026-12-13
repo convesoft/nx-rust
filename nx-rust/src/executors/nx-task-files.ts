@@ -18,8 +18,7 @@ export interface NxTaskFiles {
    * none that `.gitignore`, `.nxignore` or Nx's fixed exclusions leave out,
    * and none below a symbolic link to a folder. The repository is listed on
    * the first call alone, so an instance serves one check and is made after
-   * the cargo call whose build it judges, and after
-   * {@link resetNxWorkspaceContext} has cleared the context of this process.
+   * the cargo call whose build it judges, in the group's private process.
    *
    * @param folder A path relative to the repository root, `""` for the root.
    */
@@ -54,31 +53,19 @@ export interface NxTaskFileParts {
   Inspector: new (...args: unknown[]) => NxHashPlanInspector;
   /** `globWithWorkspaceContextSync` of `nx/src/utils/workspace-context`. */
   glob: (workspaceRoot: string, globs: string[]) => unknown;
-  /** `resetWorkspaceContext` of `nx/src/utils/workspace-context`. */
+  /** Only affected-test selection needs a reset in its long-lived batch process. */
   reset: () => void;
 }
 
-/**
- * Loads the parts of the installed Nx through which the check matches a
- * build's files with its inputs, which are not public API
- * (`RISK-UPSTREAM-CHANGES`): `HashPlanInspector`, which expands a task's
- * hash plan into the files it reads with Nx's own matching, and the glob and
- * the reset of the workspace context that it reads the files from. Without
- * the reset the check could judge a build by a list older than its cargo
- * call, so it is as necessary as the other two.
- *
- * @throws {NxTaskFilesError} When the installed Nx lacks one of them, naming it.
- */
+/** Load Nx's own task matcher and directory listing for the build check. */
 // @mara implements REQ-BUILD-INPUT-CHECK
 export function nxTaskFileParts(workspaceRoot: string): NxTaskFileParts {
   try {
     const { HashPlanInspector: Inspector } = loadHashPlanInspector(workspaceRoot);
-    const { globWithWorkspaceContextSync: glob, resetWorkspaceContext: reset } =
-      loadWorkspaceContext(workspaceRoot, [
-        "globWithWorkspaceContextSync",
-        "resetWorkspaceContext",
-      ]);
-    return { Inspector, glob, reset };
+    const { globWithWorkspaceContextSync: glob } = loadWorkspaceContext(workspaceRoot, [
+      "globWithWorkspaceContextSync",
+    ]);
+    return { Inspector, glob, reset: () => resetNxWorkspaceContext(workspaceRoot) };
   } catch (error) {
     if (error instanceof NxBridgeError) {
       throw toTaskFilesError(error);
@@ -87,30 +74,16 @@ export function nxTaskFileParts(workspaceRoot: string): NxTaskFileParts {
   }
 }
 
-/**
- * Clears Nx's workspace context in this process, from which
- * `HashPlanInspector` and the glob read the repository's files: Nx makes it
- * on first use and keeps it for the life of the process, so that in a batch
- * process a later group's check would read the files as they were when an
- * earlier group's check first listed them. Cleared after a cargo call, the
- * next read lists the files as the call left them. Called once after the cargo calls of a
- * group and before any of
- * its checks, which run at the same time, never between two of them.
- *
- * Where the installed Nx lacks a part of the check, nothing is cleared: each
- * check then fails to load the parts and warns that it did not run.
- */
+/** Load the reset only when requested. A private build scan never needs it. */
 export function resetNxWorkspaceContext(workspaceRoot: string): void {
-  let parts: NxTaskFileParts;
   try {
-    parts = nxTaskFileParts(workspaceRoot);
+    loadWorkspaceContext(workspaceRoot, ["resetWorkspaceContext"]).resetWorkspaceContext();
   } catch (error) {
-    if (error instanceof NxTaskFilesError) {
-      return;
+    if (error instanceof NxBridgeError) {
+      throw toTaskFilesError(error);
     }
     throw error;
   }
-  parts.reset();
 }
 
 /**
@@ -123,7 +96,15 @@ export function resetNxWorkspaceContext(workspaceRoot: string): void {
  */
 export async function nxTaskFiles(
   { Inspector, glob }: NxTaskFileParts,
-  context: ExecutorContext,
+  context: Pick<
+    ExecutorContext,
+    | "root"
+    | "projectGraph"
+    | "nxJsonConfiguration"
+    | "projectName"
+    | "targetName"
+    | "configurationName"
+  >,
 ): Promise<NxTaskFiles> {
   const project = context.projectName ?? "";
   const target = context.targetName ?? "";
@@ -157,13 +138,7 @@ export async function nxTaskFiles(
       `the inputs that HashPlanInspector of the installed Nx gives for ${id} hold no list of files`,
     );
   }
-  // The repository's files as Nx sees them, listed once on first use and
-  // kept for the instance's lifetime. The check makes an instance after the
-  // task's cargo call and after the workspace context was cleared
-  // (resetNxWorkspaceContext), and drops it when that task's comparison
-  // ends, with no write of files in between, so
-  // neither this list nor the inspector's files can be older than the build
-  // it judges.
+  // List only when Cargo records a directory, once for all directories of this task.
   let repositoryFiles: string[] | undefined;
   return {
     inputFiles: new Set(files),
@@ -184,11 +159,7 @@ export async function nxTaskFiles(
   };
 }
 
-/**
- * The one warning line of a task whose check did not run because the
- * installed Nx lacks, or has changed, a part that it needs. Only an Nx that the plugin does not support can,
- * which `NX_RUST_ALLOW_UNSUPPORTED_NX` lets the plugin run with.
- */
+/** For users who explicitly enabled an unsupported newer Nx major. */
 // @mara implements REQ-DIAGNOSTICS
 export function skippedCheckWarning(task: string, error: NxTaskFilesError): string {
   return `nx-rust: ${task}: the build input check did not run, because ${error.message}, so Nx caches the result without it. Use an Nx version that @convesoft/nx-rust supports, or a version of @convesoft/nx-rust that supports the installed one.`;

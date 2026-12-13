@@ -889,12 +889,13 @@ describe("the check of a build's dependency files", () => {
   );
 
   it(
-    "skips the check with one warning line where the installed Nx lacks HashPlanInspector, and caches the result",
+    "warns when an explicitly enabled newer Nx lacks HashPlanInspector",
     async () => {
       await inFixture("undeclared-files", undefined, async (workspace) => {
         // A copy of this repository's Nx whose module of the class exports
         // nothing; nx run itself does not load it.
-        workspace.useNx(nxVersion);
+        workspace.useNx(`${Number(nxVersion.split(".")[0]) + 1}.0.0`);
+        const allowed = { NX_RUST_ALLOW_UNSUPPORTED_NX: "true" };
         const copy = realpathSync(join(workspace.root, "node_modules", "nx"));
         const module = join(copy, "dist", "src", "hasher", "hash-plan-inspector.js");
         // The file is a hard link to the real one: replace it, never write through it.
@@ -906,18 +907,22 @@ describe("the check of a build's dependency files", () => {
         const skipped =
           "nx-rust: reader:build: the build input check did not run, because the installed Nx lacks HashPlanInspector in nx/src/hasher/hash-plan-inspector, so Nx caches the result without it. Use an Nx version that @convesoft/nx-rust supports, or a version of @convesoft/nx-rust that supports the installed one.";
         // In a batch, the line is in the task's own output too.
-        const inBatch = await nx(workspace, ["run", "reader:build", "--batch", "--skip-nx-cache"]);
+        const inBatch = await nx(
+          workspace,
+          ["run", "reader:build", "--batch", "--skip-nx-cache"],
+          allowed,
+        );
         expect(inBatch.status).toBe(0);
         expect(
           linesWith(inBatch.output, "the build input check did not run").map((line) => line.trim()),
         ).toEqual([skipped]);
-        const first = await nx(workspace, ["run", "reader:build"]);
+        const first = await nx(workspace, ["run", "reader:build"], allowed);
         expect(first.output).not.toContain(failure);
         expect(first.status).toBe(0);
         expect(
           linesWith(first.output, "the build input check did not run").map((line) => line.trim()),
         ).toEqual([skipped]);
-        const next = await nx(workspace, ["run", "reader:build"]);
+        const next = await nx(workspace, ["run", "reader:build"], allowed);
         expect(next.status).toBe(0);
         expect(restored(next.output, "reader:build")).toBe(true);
         expect(cargoCalls(workspace)).toEqual([]);

@@ -46,7 +46,6 @@ import {
 } from "./nextest";
 import { deniedWarnings, denyingSetting } from "../cargo/warnings-setting";
 import { type StepWarnings, withDeniedWarnings } from "./denied-warnings";
-import { resetNxWorkspaceContext } from "./nx-task-files";
 import { checksAfterCargo, type GroupInvocation, type PreparedTask } from "./task";
 import { packagesVariable, type RecordEntry, recordVariable } from "./test-runner";
 import {
@@ -291,35 +290,23 @@ export async function runGroup(
       }
     }
   }
-  // The build input checks read the repository's files from Nx's workspace
-  // context, which this process keeps from its first use, also across the
-  // groups of a batch. Cleared once here, after the group's cargo calls and
-  // before any member's check, it is listed again from the files as these
-  // calls left them. The members' checks
-  // run at the same time, so none clears it for itself.
-  if (
-    members.some(
-      (member, index) => !state[index].failed && member.invocation.inputCheck !== undefined,
-    )
-  ) {
-    resetNxWorkspaceContext(first.context.root);
-  }
-  return Promise.all(
-    members.map(async (member, index) => {
-      const { failed, lines } = state[index];
-      if (failed) {
-        return { success: false, output: lines.join("\n") };
-      }
-      const { failures, warnings } = await checksAfterCargo(
-        members.length > 1 ? sharedCommandChecks(member.invocation) : member.invocation,
-        member.context,
-      );
-      return {
-        success: failures.length === 0,
-        output: [...lines, ...warnings, ...failures].join("\n"),
-      };
-    }),
+  const checks = await checksAfterCargo(
+    members.map(({ context, invocation }, index) => ({
+      context,
+      invocation: state[index].failed
+        ? {}
+        : members.length > 1
+          ? sharedCommandChecks(invocation)
+          : invocation,
+    })),
   );
+  return state.map(({ failed, lines }, index) => {
+    const { failures, warnings } = checks[index];
+    return {
+      success: !failed && failures.length === 0,
+      output: [...lines, ...warnings, ...failures].join("\n"),
+    };
+  });
 }
 
 /**

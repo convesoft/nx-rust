@@ -541,9 +541,11 @@ entry holds the other crate's file, the plugin runs the `build` of those
 crates uncached, and their `test` too where integration tests run the binary,
 and says so when Nx creates the graph and at the start of those crates'
 tasks. Names that differ only in case count as one, because macOS takes them
-for one file. Their other targets stay cached. A crate that another
-installation of the plugin creates, registered in `nx.json` under another
-name, is not seen when Nx creates the graph; a cached build or test that
+for one file. Their other targets stay cached.
+
+The plugin recognizes aliases that resolve directly to separate installed
+copies of nx-rust. A wrapper that loads another copy can hide its projects
+during graph creation. If it does, a cached build or test that
 would share such a file then fails when it starts, naming the other project.
 
 On wasm, a binary and a `cdylib` named `cli` both write `cli.wasm` and
@@ -922,7 +924,13 @@ project, and pattern to add.
 | Enforcement    | behavioral                                                       |
 | Contributes to | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7) |
 
-After Cargo succeeds, `build` fails only the crates whose identifiable library or
-binary dependency files reveal uncovered repository inputs. It reports each path
-and the declaration to add, even after a no-op build. The check follows symlinks
-and skips Cargo outputs and ignored files inside directory records.
+After Cargo succeeds, check each crate's identifiable library and binary
+dependency files against the task's inputs, even after a no-op build.
+Match inputs and list recorded directories from a scan that starts after
+the group's Cargo calls, even when another Nx process is scanning.
+Follow symlinks and skip Cargo outputs and ignored files inside directory records.
+
+Fail each task with uncovered repository files. Report the paths and the
+declaration to add. If inspection fails, fail the tasks without a result.
+On an explicitly enabled newer Nx major, warn if the required Nx APIs
+are unavailable.
