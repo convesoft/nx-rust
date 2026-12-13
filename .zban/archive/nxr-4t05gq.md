@@ -19,7 +19,7 @@ See `RISK-BASELINE-DRIFT`, `REQ-BASELINE`.
 
 ## Measurement
 
-Keep `fullCollectThreshold = 100` for now. At 100 and 101 commits the same 16 tests ran for the edit, but the default refresh jumped from 13 tests to 35. At 200 commits a threshold of 200 saved 10 test executions on refresh. The wall times overlapped. This controlled history gives no evidence that a different default would save time on users' repositories.
+Keep `fullCollectThreshold = 100` for now. At 100 and 101 commits the same 16 tests ran for the edit, but the default refresh jumped from 13 tests to 35. Each refresh started from a full collection with no intervening updates. After a gap of 200 commits, raising the threshold to 200 saved 10 test executions on that single refresh. Repeated incremental updates can leave unchanged tests tied to older commits. The cost of that pipeline remains open in nxr-66mdej. The wall times overlapped. This controlled history gives no evidence that a different default would save time on users' repositories.
 
 | Commits behind HEAD | Selected | Extra | Missed | Refresh | Test seconds | Refresh seconds |
 | ---: | ---: | ---: | ---: | --- | --- | --- |
@@ -31,9 +31,9 @@ Keep `fullCollectThreshold = 100` for now. At 100 and 101 commits the same 16 te
 | 101 | 16 | 13 | 0 | full 35 | 1.42 (1.39 to 1.73) | 0.84 (0.78 to 0.97) |
 | 200 | 28 | 25 | 0 | full 35 | 1.39 (1.33 to 1.49) | 0.86 (0.78 to 0.87) |
 
-The extra and missed columns compare nextest binary and test names against the fresh run. The fresh set was `basics tests::triple_works`, `runner::cli prints_four` and `consumer tests::ready_works`. The plugin includes the latter two because they can start the runner binary. Every extra test was `basics zone_N::heaviest_parcel` for a zone changed since collection. Seven unrelated tests stayed out even at 200 commits.
+The extra and missed columns compare nextest binary and test names against the fresh run. The intervening commits kept test names, manifests, the lockfile and coverage of `math.rs` stable. Zero misses here checks that the original tests stayed selected under those conditions. The fresh set was `basics tests::triple_works`, `runner::cli prints_four` and `consumer tests::ready_works`. The plugin includes the latter two because they can start the runner binary. Every extra test was `basics zone_N::heaviest_parcel` for a zone changed since collection. Seven unrelated tests stayed out even at 200 commits.
 
-Five serial passes per command alternated ascending and descending ages. All 35 selection runs and 40 refreshes succeeded with the same test sets for each case. Times are median and range for the whole pnpm command on a shared Linux host with warm Cargo builds and the Nx cache disabled. Nextest reported at most 17 ms for the selected tests and 43 ms for the refresh tests. Most time was outside test execution. At 200 commits, `--fullCollectThreshold=200` refreshed 25 tests with `--diff` in 0.82 s (0.75 to 0.85). These small tests cannot predict a production speedup or the cost of repeated incremental updates.
+Five serial passes per command alternated ascending and descending ages. All 35 selection runs and 40 refreshes succeeded with the same test sets for each case. Times are median and range for the whole pnpm command on a shared Linux host with warm Cargo builds and the Nx cache disabled. Nextest reported at most 17 ms for the selected tests and 43 ms for the refresh tests. Most time was outside test execution. At 200 commits, `--fullCollectThreshold=200` refreshed 25 tests with `--diff` in 0.82 s (0.75 to 0.85). These small tests cannot predict a production speedup.
 
 ### Reproduce the comparison
 
