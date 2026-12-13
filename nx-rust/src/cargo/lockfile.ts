@@ -174,7 +174,7 @@ function resolveReference(
   let candidates = (byName.get(name) ?? []).filter(
     (entry) =>
       (version === undefined || entry.version === version) &&
-      (source === undefined || entry.source === source),
+      (source === undefined || matchesSource(source, entry.source)),
   );
   if (candidates.length > 1 && version !== undefined && source === undefined) {
     candidates = candidates.filter((entry) => entry.source === undefined);
@@ -185,6 +185,14 @@ function resolveReference(
     );
   }
   return candidates[0];
+}
+
+// Cargo can omit the commit from a Git reference. Keep the full source on
+// the entry for hashing, and match an explicit commit only by exact equality.
+function matchesSource(reference: string, source: string | undefined): boolean {
+  return (
+    source === reference || (reference.startsWith("git+") && source?.split("#", 1)[0] === reference)
+  );
 }
 
 // The strings sorted by their UTF-8 bytes.

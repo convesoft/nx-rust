@@ -2,7 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  commitAll,
+  compareCacheKeys,
   describeCacheKeyMatrix,
   FileChanges,
   applyFileChanges,
@@ -11,6 +14,7 @@ import {
   hakariSetup,
   LocalRegistry,
   testEnvironment,
+  thirdPartyRepository,
   WorkspaceState,
 } from "./harness";
 
@@ -430,6 +434,53 @@ describeCacheKeyMatrix(
       },
     },
   ],
+);
+
+// @mara verifies REQ-EXTERNAL-DEPS
+it.each(["model", "testkit"] as const)(
+  "under hakari, updating %s's Git dependency x changes only its consumers' keys",
+  async (changed) => {
+    const model = thirdPartyRepository();
+    const testkit = thirdPartyRepository();
+    try {
+      const outcomes = await compareCacheKeys({
+        change: `a new commit of ${changed}'s x 0.1.0`,
+        fixture: "subfolder-workspace",
+        lockfileTask: true,
+        base: {
+          files: {
+            ...hakariSetup("rust"),
+            "rust/crates/model/Cargo.toml": dependencies(`x = { git = "${model.url}" }`),
+            "rust/crates/testkit/Cargo.toml": dependencies(
+              `g = { package = "x", git = "${testkit.url}" }`,
+            ),
+          },
+          env,
+        },
+        before: { prepare: newest("rust") },
+        after: {
+          prepare: (workspace, stateEnv) => {
+            const repository = changed === "model" ? model : testkit;
+            commitAll(fileURLToPath(repository.url), "Advance x");
+            return newest("rust")(workspace, stateEnv);
+          },
+        },
+        keys: {
+          "model:test": changed === "model" ? "must differ" : "must not differ",
+          "testkit:test": changed === "testkit" ? "must differ" : "must not differ",
+          "api:test": "must differ",
+          "codegen:test": "must not differ",
+        },
+      });
+      for (const { task, holds } of outcomes) {
+        expect({ task, holds }).toEqual({ task, holds: true });
+      }
+    } finally {
+      model.remove();
+      testkit.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
 );
 
 // Under hakari, a crate's key holds its own digest, which the hack crate

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { LockfileError, memberDigest, parseLockfile } from "../src/cargo/lockfile";
 import {
   checkDigests,
@@ -24,6 +26,7 @@ import {
   postTasksExecution,
 } from "../src/executors/nx-command";
 import { digestFolder, lockfileDependency } from "../src/graph/lockfile-task";
+import { commitAll, testEnvironment, thirdPartyRepository } from "./harness";
 
 // Checks the lockfile digest on lockfiles written here, the
 // folder names of the digests, and how the preTasksExecution hook reads a
@@ -77,6 +80,69 @@ const base = [
 ];
 
 describe("a member's digest", () => {
+  // @mara verifies REQ-EXTERNAL-DEPS
+  it("hashes both commits when Cargo names two Git packages x 0.1.0 by repository", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-git-lock-")));
+    const x = thirdPartyRepository();
+    const g = thirdPartyRepository();
+    const generate = () => {
+      execFileSync("cargo", ["generate-lockfile"], {
+        cwd: root,
+        env: testEnvironment({ CARGO_HOME: join(root, "cargo-home") }),
+        stdio: "pipe",
+      });
+      return digest(readFileSync(join(root, "Cargo.lock"), "utf8"));
+    };
+    try {
+      writeFileSync(join(root, "lib.rs"), "");
+      writeFileSync(
+        join(root, "Cargo.toml"),
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          'edition = "2021"',
+          "[lib]",
+          'path = "lib.rs"',
+          "[dependencies]",
+          `x = { git = "${x.url}" }`,
+          `g = { package = "x", git = "${g.url}" }`,
+        ].join("\n"),
+      );
+
+      const original = generate();
+      commitAll(fileURLToPath(x.url), "Advance x");
+      const updated = generate();
+      expect(updated).not.toBe(original);
+      commitAll(fileURLToPath(g.url), "Advance g");
+      expect(generate()).not.toBe(updated);
+    } finally {
+      x.remove();
+      g.remove();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps Git queries and explicit commits distinct and rejects ambiguous references", () => {
+    const source = "git+https://example.com/x?branch=stable";
+    const resolve = (reference: string, ...sources: string[]) =>
+      digest(
+        lockfile(
+          entry({ ...member, dependencies: [`x 0.1.0 (${reference})`] }),
+          ...sources.map((source) => entry({ name: "x", version: "0.1.0", source })),
+        ),
+      );
+    const first = `${source}#abc`;
+    const second = `${source}#def`;
+    expect(resolve(source, first, "git+https://example.com/x?branch=other#def")).toBe(
+      resolve(source, first),
+    );
+    expect(resolve(first, first, second)).toBe(resolve(first, first));
+    expect(() => resolve(first, second)).toThrow(/matches no entry/);
+    expect(() => resolve(source, first, second)).toThrow(/matches several entries/);
+    expect(() => resolve(crates, `${crates}#abc`)).toThrow(/matches no entry/);
+  });
+
   it("changes with the version, the checksum or the source of an entry the member reaches, also through a path package", () => {
     const original = digest(lockfile(...base));
     for (const changed of [
