@@ -64,7 +64,7 @@ With the fix, both undeclared builds report `gen/value` and fail. The second run
 
 ## Follow-up
 
-Affected-test selection still resets its in-process Nx context as in nxr-k1ahsd. A concurrent scan could also leave that selection with stale file ownership. This run did not establish a skipped test across processes. Check that case separately against REQ-SELECTION-SAFETY.
+Affected-test selection still resets its in-process Nx context as in nxr-k1ahsd. A concurrent scan could also leave that selection with stale file ownership. This run did not establish a skipped test across processes. The follow-up nxr-dgv6zp covers concurrent selection and writes between inspection and the Git change list under REQ-SELECTION-SAFETY.
 
 ## Summary of Changes
 
