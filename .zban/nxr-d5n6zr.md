@@ -1,6 +1,6 @@
 ---
-title: Key napi-build on the packages that @napi-rs/cli depends on
-status: todo
+title: Check whether napi CLI dependencies affect cached artifacts
+status: draft
 type: task
 priority: deferred
 tags:
@@ -9,7 +9,9 @@ discovered_from: nxr-tv3r95
 created_at: 2026-11-16T17:05:24Z
 ---
 
-The key of `napi-build` holds the version of the `@napi-rs/cli` that Node resolves from the crate's folder, through a runtime input (`DES-NAPI`, `DES-INPUTS`, "napi CLI"), but not the packages that the CLI depends on, which its semver ranges let a JS lockfile change without a new CLI version. A change there that changes what `generateTypeDef` or `writeJsBinding` write would let Nx restore files that the task would now write otherwise. Low priority: the CLI bundles its own code, and its dependencies are tooling (TypeScript, YAML, prompts).
+The runtime input tracks the CLI version resolved from the crate. A JS lockfile can change a CLI dependency without changing that version.
 
-- [ ] Decide whether to hash the CLI's package and its dependencies with an `externalDependencies` input where Nx has an npm node for `@napi-rs/cli`, as the plugin's own version does (`DES-INPUTS`, "Plugin"), keeping the runtime input otherwise
-- [ ] Record the decision in `DES-NAPI` and `DES-INPUTS`, and check it with a row of `VER-CACHE-KEYS`
+- [ ] Hold `@napi-rs/cli` fixed and vary a transitive dependency. Compare the generated types, bindings and real Nx hashes.
+- [ ] Decide whether to use `externalDependencies` when Nx has the package node. Check the fallback where it does not. Record the evidence and any change to the contract.
+
+See `REQ-ARTIFACT-CACHE`, `RISK-NAPI-TOOLING`.

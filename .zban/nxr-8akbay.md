@@ -1,19 +1,21 @@
 ---
-title: Warn about a clippy.toml above the repository that clippy takes
-status: todo
+title: Warn when Clippy or rustfmt reads configuration Nx cannot see
+status: draft
 type: task
 priority: deferred
 tags:
   - deferred
   - backlog
+related:
+  - nxr-d5d0w5
 discovered_from: nxr-rpcfg4
 created_at: 2026-11-22T11:54:12Z
 ---
 
-Cites: `RISK-HOST-ENVIRONMENT`, `DES-DIAGNOSTICS`, `EVD-CLIPPY-RUSTFMT-CONFIG-LOOKUP`.
+The maintainer approved the Clippy warning after rc.2, tagged at 3e7964d. A rustfmt file under a crate can also be invisible to Nx when an ignore rule hides the user configuration folder.
 
-Where `CLIPPY_CONF_DIR` is unset, clippy looks for `.clippy.toml` and `clippy.toml` from the crate's folder up to the file system's root (`EVD-CLIPPY-RUSTFMT-CONFIG-LOOKUP`). If no folder of the repository holds one, it takes a file in a folder above the repository, such as the home folder when the repository lies below it. Nx does not hash that file and the plugin does not warn about it; `RISK-HOST-ENVIRONMENT` accepts it silently (nxr-rpcfg4 recorded this).
+- [ ] With `CLIPPY_CONF_DIR` unset, test both Clippy filenames above the repository. Respect nearer configuration and explicit overrides.
+- [ ] Set `HOME` or `XDG_CONFIG_HOME` inside an ignored crate folder. Check visibility before suppressing the rustfmt warning. Test visible files too.
+- [ ] Name the selected file and explain the cache risk accurately for both locations. Verify warning replay and the key behavior in nxr-q03kc7.
 
-Clippy has no per-user configuration folder, so this case is rarer than rustfmt's. On 22 Nov 2026 the maintainer chose, word for word: "Warn, after rc.2: same rule as for Cargo and rustfmt ("keep the risk, warn clearly"), but it stays in the backlog until rc.2 is out." `RISK-HOST-ENVIRONMENT` records the answer. This issue stays deferred in the backlog until rc.2 is out.
-
-- [ ] After rc.2 is out, update `DES-DIAGNOSTICS` and `RISK-HOST-ENVIRONMENT` and implement the warning beside `rustfmtConfigurationWarnings` in `nx-rust/src/graph/rustfmt-config.ts`
+See `REQ-DIAGNOSTICS`, `REQ-INPUT-FILES`, `RISK-HOST-ENVIRONMENT`.

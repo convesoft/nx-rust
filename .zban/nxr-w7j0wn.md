@@ -1,6 +1,6 @@
 ---
-title: Check how napi crates link under cargo test
-status: todo
+title: Check Linux nextest linking for napi crates
+status: draft
 type: task
 priority: deferred
 tags:
@@ -9,11 +9,9 @@ tags:
 created_at: 2026-11-12T18:20:01Z
 ---
 
-Goal: answer the second question in `RISK-NAPI-TOOLING` (`nx-rust/docs/decisions.mara.md`): whether napi crates need a special feature to link under `cargo test`.
+The Linux Cargo tests at c48a27ef used the `napi-addons` fixture with napi 3.16.2 and napi-sys 3.4.1. Both the workspace and addon-a passed with default `dyn-symbols`. The macOS comparison belongs to nxr-wfzc23.
 
-- [ ] Run `cargo test` and nextest on a napi crate on Linux; the macOS run moved to nxr-wfzc23 (`ADR-CI-LINUX-ONLY`)
-- [ ] If a feature or flag is needed: say whether the plugin should set it for the `test` target
-- [ ] Record the finding as an evidence item (`EVD-`) in `nx-rust/docs/decisions.mara.md` that supports or contradicts the items above
-- [ ] Update the risk (likelihood, consequence, or retire it) and every design or decision the finding changes
+- [ ] Run nextest against the same napi fixture on Linux. Record versions, features and any difference from `cargo test`.
+- [ ] If linking needs a flag, decide whether the plugin should supply it. Record the result here and revise the risk as needed.
 
-Done when: the evidence item is accepted in Mara, and `mara project validate` reports `valid: true`.
+See `RISK-NAPI-TOOLING`, `ADR-CI-LINUX-ONLY`.

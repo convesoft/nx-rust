@@ -1,6 +1,6 @@
 ---
-title: Hide the warnings that build.warnings = allow hides in shared commands with JSON messages
-status: todo
+title: Decide whether shared Cargo commands should hide allowed warnings
+status: draft
 type: bug
 priority: deferred
 tags:
@@ -10,11 +10,9 @@ discovered_from: nxr-tjxcvx
 created_at: 2026-11-22T11:50:24Z
 ---
 
-Cites: `DES-BATCH`, `EVD-CARGO-TARGET-COMMANDS`.
+With `CARGO_BUILD_WARNINGS=allow` or `build.warnings` set to `allow`, Cargo 1.97+ can suppress human warnings while retaining them in JSON. Shared commands render those messages. Only the displayed output differs.
 
-Found while working on nxr-tjxcvx: with `CARGO_BUILD_WARNINGS=allow` (or `build.warnings = "allow"`), plain cargo prints no warnings, while under `--message-format=json` cargo still reports them as `compiler-message`s (recorded in `EVD-CARGO-TARGET-COMMANDS`). A command shared by several crates prints each crate's rendered diagnostics from those messages, so its tasks show warnings that `cargo check -p <crate>` would hide. Only the output differs; no result does.
+- [ ] Compare plain `cargo check -p` with a shared command for both settings. Include Cargo 1.91, which ignores the policy.
+- [ ] Record the intended output. If it changes, test with real Cargo and confirm errors and task results stay intact.
 
-- [ ] Decide whether shared commands should leave out warnings where `build.warnings` is `allow` (the setting is read by `configuredWarnings` in `nx-rust/src/cargo/warnings-setting.ts`), and record it in `DES-BATCH`
-- [ ] Implement and test it if so
-
-Done when: the decision is recorded and, if it changes the output, a test with a real cargo shows it; the local checks of `AGENTS.md` pass.
+See `REQ-BATCHING`.

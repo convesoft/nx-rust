@@ -1,20 +1,21 @@
 ---
-title: Recognise an aliased entry of the plugin where it is installed only under .nx/installation
-status: todo
+title: Recognize plugin aliases in a real .nx/installation workspace
+status: draft
 type: bug
 priority: deferred
 tags:
   - deferred
   - backlog
+related:
+  - nxr-e32xh4
 discovered_from: nxr-gtxq18
 created_at: 2026-11-20T13:24:33Z
 ---
 
-Goal: the plugin recognises its own entries in `nx.json` by any specifier that resolves to it, also where it is installed only under `.nx/installation` (`DES-DISCOVERY`, `DES-TARGET-DEFAULT-GUARD`).
+The bridge loads Nx from `.nx/installation`, but some plugin identity checks resolve aliases from the root only. Stand-in packages cannot exercise the Nx wrapper, graph worker and hasher together.
 
-Context: found by the review of nxr-gtxq18, and older than that change. Three lookups resolve the plugin's own package with `require.resolve(<specifier>, { paths: [workspaceRoot] })`, without `.nx/installation`: `nx-rust/src/graph/entries.ts` (the overlap guard between entries), `nx-rust/src/graph/target-defaults.ts` (the identity check of the target-default guard) and `nx-rust/src/graph/plugin-package.ts` (the package version, which falls back safely to its version option). Reproduction of the reviewer: install the plugin only under `.nx/installation`, register it as `@convesoft/nx-rust` and as `@convesoft/nx-rust/src/index.js` with `include` patterns that split one Cargo workspace. Nx loads both entries, and the overlap guard misses the alias; with the same installation also reachable through the root `node_modules`, the overlap error appears. Exotic: it needs one plugin registered under two different specifiers in a repository that uses Nx's `installation` layout.
+- [ ] Resolve aliases from the installation first and fall back to the repository root. Check overlap detection, target defaults and plugin package identity.
+- [ ] Create a fixture with real Nx and the plugin installed only under `.nx/installation`. Run the wrapper, create the graph and verify a repeated build hits the cache.
+- [ ] Cover aliases in both plugin modes and retain the root-installation cases.
 
-- [ ] Resolve the plugin's own specifiers through the repository resolution of `nx-rust/src/compatibility/nx-bridge.ts` (`.nx/installation` first, then the repository root), or say in the design items why not
-- [ ] Add a check with a real Nx in a `.nx/installation` layout under `$TMPDIR` for the overlap guard and the target-default identity check
-
-Done when: both guards recognise the aliased entry in a `.nx/installation` layout, and `pnpm nx run-many -t build lint test` and `pnpm nx format:check --all` pass.
+See `REQ-COMPATIBILITY`, `REQ-INFERRED-PROJECTS`, `REQ-TARGET-DEFAULT-GUARD`.

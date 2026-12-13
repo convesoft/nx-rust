@@ -1,5 +1,5 @@
 ---
-title: "1.0: Close the open assumptions and stabilise"
+title: Release 1.0 after real-repository validation
 status: todo
 type: epic
 priority: low
@@ -26,9 +26,10 @@ blocked_by:
 created_at: 2026-11-12T18:20:01Z
 ---
 
-1.0 is released once the assumptions the design rests on are checked and the plugin has been validated on a real repository; the decision whether and when to publish the package to npm is taken here (`ADR-PUBLISHING-AT-1-0`). The assumptions are the risks in `nx-rust/docs/decisions.mara.md` whose text says "To check", "To measure" or "To track"; the spikes for them sit in the milestone that needs each answer.
+The risk audit landed in c00ce0b. Candidates ship under `next`. Stable publication still depends on the real-repository results in nxr-pt464b.
 
-- [ ] All child issues are closed
-- [ ] No draft item is left in `nx-rust/docs/`, or each remaining one is explicitly moved past 1.0
-- [ ] `VAL-MIXED-REPO`, `VAL-CARGO-PARITY` and `VAL-CACHE-TRUST` have recorded results
-- [ ] 1.0 is published to npm
+- [ ] Review the 20 pull requests, developer workflow and 30-day cache comparison. Resolve release blockers and close the remaining child.
+- [ ] Review any outstanding Mara drafts and explicitly defer work outside 1.0.
+- [ ] Confirm the stable release with the maintainer. Record the published npm version and verify the `latest` tag.
+
+See `ADR-PUBLISHING-AT-1-0`, `ADR-V1-SCOPE`.
