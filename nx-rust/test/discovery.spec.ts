@@ -1,6 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { CreateDependenciesContext, CreateNodesContext } from "@nx/devkit";
 import plugin = require("../src");
 import { registrationOf } from "../src/graph/registration";
@@ -29,6 +29,44 @@ import {
 // graph in graph.spec.ts.
 
 describe("workspace discovery through Nx", () => {
+  // @mara verifies REQ-MULTI-WORKSPACE
+  it(
+    "uses the workspace Cargo reports for each manifest across CARGO_HOME",
+    async () => {
+      const workspace = FixtureWorkspace.create("two-workspaces", {
+        "Cargo.toml": (text) => text.replace('"crates/*"', '"crates/*", "home/*"'),
+        "home/crate/Cargo.toml": crateManifest("inside"),
+        "home/crate/src/lib.rs": "",
+        "home/linked/Cargo.toml": `${crateManifest("linked")}workspace = "../.."\n`,
+        "home/linked/src/lib.rs": "",
+      });
+      try {
+        const env = { CARGO_HOME: join(workspace.root, "home") };
+        const graph = await workspace.graph(env);
+        expect(graph.projects.inside).toBeDefined();
+        expect(graph.projects.linked).toBeDefined();
+        for (const project of Object.values(graph.projects)) {
+          const output = execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
+            cwd: join(workspace.root, project.root),
+            env: testEnvironment(env),
+            encoding: "utf8",
+          });
+          const root = JSON.parse(output).workspace_root;
+          expect(project.metadata.cargo.workspaceManifest).toBe(
+            relative(workspace.root, join(root, "Cargo.toml")),
+          );
+        }
+        const metadata = workspace.cargoCalls().filter((call) => call.args[0] === "metadata");
+        expect(sortedByJson(metadata)).toEqual(
+          sortedByJson([workspaceCall("."), workspaceCall("tools"), workspaceCall("home/crate")]),
+        );
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "reads a workspace at the root, one in a subfolder and a standalone crate with one call each",
     async () => {
