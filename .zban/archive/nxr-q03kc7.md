@@ -18,6 +18,6 @@ See `REQ-DIAGNOSTICS`, `GOAL-TRUSTED-CACHE`.
 
 Explained how the daemon refreshes graph warnings and how a cache hit can replay an obsolete warning or omit a new one. Contrasted the external Cargo artifact path with untracked Cargo and rustfmt settings. Corrected the rerun claim for target defaults. Checked the other guides, PLUGIN.md and both READMEs. No runtime or contract changes.
 
-For review, REQ-INPUT-FILES covers applicable tool configuration broadly, while external rustfmt settings can change a result without changing its key. The guidance documents that existing limitation.
+Filed nxr-9sn595 to reconcile REQ-INPUT-FILES and RISK-HOST-ENVIRONMENT with the decision in nxr-rpcfg4. External Cargo and rustfmt settings can change a result without changing its key.
 
 Passed `pnpm nx test nx-rust` with `--skip-nx-cache` and separate `--testPathPatterns` for warnings.spec.ts (33 tests, also under CI settings) and rustfmt-config.spec.ts (5 tests), using Nx 24.0.6, Cargo 1.100.1 and rustfmt 1.11.0. Passed `pnpm nx run-many -t build lint`, `pnpm nx format:check --all`, Mara schema and project validation, `pnpm zban check` and link checks. Full Jest and end-to-end coverage runs in PR CI.
