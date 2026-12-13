@@ -39,12 +39,9 @@ export interface ProjectCargoMetadata {
    * the project's tasks and which, unlike {@link warnings}, no key holds; absent without any.
    */
   configurationWarnings?: string[];
-  /**
-   * The warning about a rustfmt configuration file outside the repository
-   * that rustfmt takes for the crate, which the executor prints at the
-   * start of its `fmt-check` and `fmt` tasks and which no key holds; absent without one.
-   */
+  /** Unhashed warnings for `fmt-check` and `fmt`, or for `lint`, respectively. */
   formattingWarnings?: string[];
+  lintWarnings?: string[];
   /**
    * The warnings that `createDependencies` found for targets of the project,
    * which `createMetadata` adds, so that the executor prints each at the

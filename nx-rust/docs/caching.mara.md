@@ -39,8 +39,9 @@ no difference to the warning's hash. If Cargo's artifact directory lies
 outside the repository, the plugin hashes its absolute path in the warning.
 Switching between two such directories changes even the `fmt-check` key.
 
-Warnings about [Cargo configuration that Nx does not hash](#cargo-configuration-that-nx-does-not-hash)
-and [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository)
+Warnings about [unhashed Cargo settings](#cargo-configuration-that-nx-does-not-hash),
+[Clippy configuration above the repository](#clippy-configuration-above-the-repository),
+and [unhashed rustfmt settings](#rustfmt-configuration-outside-the-repository)
 stay out of the key. For example, a `fmt-check` cache hit can replay a
 warning about `~/.rustfmt.toml` after you remove it, or omit the warning
 if you added the file after the cached run.
@@ -422,24 +423,43 @@ Cargo homes can share cached results. On a hit, Nx replays the
   restarts it. Redirections in the root `Cargo.toml` or in a
   `.cargo/config.toml` that Nx reads are followed at once.
 
+### Clippy configuration above the repository
+
+Unless you set `CLIPPY_CONF_DIR` in the environment or Cargo's `[env]`,
+Clippy searches from the crate's folder up to the file system's root.
+It stops at the first folder with `.clippy.toml` or `clippy.toml` and uses
+`.clippy.toml` if both exist.
+
+If that folder lies above the repository, graph creation and the crate's
+`lint` task warn about the file. Changing it can leave a passing result
+in the cache. A hit can [replay an old warning](setup.mara.md#error-messages-and-warnings).
+Put a `clippy.toml` in the repository root or set
+[`CLIPPY_CONF_DIR`](#environment-variables) so the key includes the settings.
+Otherwise, run `nx reset` after each change.
+
+The warning uses the environment at graph creation. If only a task's
+dotenv file sets `CLIPPY_CONF_DIR`, the warning can name a different file.
+The `lint` key still includes the configuration the task selects.
+
 ### Rustfmt configuration outside the repository
 
-rustfmt looks for `rustfmt.toml` or `.rustfmt.toml` from the folder of each
-file it formats up to the file system's root. Where no folder between a
-crate's source files and the repository root holds one, it takes one from a
-folder above the repository, from your home folder (`~/.rustfmt.toml` or
-`~/rustfmt.toml`) or from `$XDG_CONFIG_HOME/rustfmt/` (by default
-`~/.config/rustfmt/`). When `fmt-check` or `fmt` runs, it warns about the
-file rustfmt uses outside the repository. Nx hashes neither the file nor
-the warning, so a `fmt-check` hit can replay an
-[outdated warning](setup.mara.md#error-messages-and-warnings).
+rustfmt searches from each source file's folder up to the file system's
+root. It prefers `.rustfmt.toml` to `rustfmt.toml` in the same folder.
+If it finds neither, it checks your home folder, then
+`$XDG_CONFIG_HOME/rustfmt/` (by default `~/.config/rustfmt/`). On macOS,
+it checks `~/Library/Application Support/rustfmt/` after your home folder.
 
-- A `fmt-check` result that Nx cached before you change the file can be
-  restored afterwards. Run `nx reset` after changing it; `--skip-nx-cache`
-  makes one command run its tasks without storing their results.
-- A `rustfmt.toml` at the repository root, even an empty one, makes rustfmt
-  ignore the per-user files, formats the code alike on every machine and is
-  hashed like the other configuration files.
+Graph creation, `fmt-check` and `fmt` warn when rustfmt selects a file above
+the repository or a user file outside the crate. If `HOME` or
+`XDG_CONFIG_HOME` puts the user file inside the crate, the plugin checks
+whether Nx sees it. A visible file counts toward that crate's key. If
+`.gitignore` or `.nxignore` hides the file, the crate gets the warning too.
+
+Changing an unhashed file can leave a stale `fmt-check` result in the cache.
+A hit can [replay an outdated warning](setup.mara.md#error-messages-and-warnings).
+Put a `rustfmt.toml` in the repository root to stop the search there. Even
+an empty file works. Otherwise, run `nx reset` after each change.
+`--skip-nx-cache` bypasses the cache for one command.
 
 ## What is stored
 
@@ -700,7 +720,11 @@ for the target.
 
 When creating the graph, the plugin warns about build or check settings in
 [external or ignored Cargo configuration](#cargo-configuration-that-nx-does-not-hash).
-It also warns when a crate uses [rustfmt configuration outside the repository](#rustfmt-configuration-outside-the-repository).
+It also warns when a crate uses [Clippy configuration above the repository](#clippy-configuration-above-the-repository)
+without `CLIPPY_CONF_DIR`, or [rustfmt configuration](#rustfmt-configuration-outside-the-repository)
+from above the repository or a user file outside the crate or hidden from Nx.
+The affected crates repeat the warning on `lint` for Clippy and on
+`fmt-check` and `fmt` for rustfmt.
 By default, Nx hashes neither these files nor their warnings, an
 [accepted cache risk](decisions.mara.md#01M78FHG7F36BVH0EP3K2REH3E).
 A `[patch]` in `$CARGO_HOME/config.toml` can still change a crate's key
