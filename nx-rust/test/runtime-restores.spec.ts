@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FixtureWorkspace, HARNESS_TIMEOUT, runNx } from "./harness";
+import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, withTargetDefaults } from "./harness";
 
 function buildFixture(probe: string, profile = "custom") {
   const workspace = FixtureWorkspace.create("subfolder-workspace", {
@@ -32,10 +32,10 @@ exec /bin/sh "$@"
     { mode: 0o755 },
   );
   const binary = join(workspace.root, "rust/target", profile, "api");
-  async function build(level: string, name = profile) {
+  async function build(level: string, name = profile, args: string[] = []) {
     rmSync(binary, { force: true });
     rmSync(join(bin, "sh.seen"), { force: true });
-    const result = await runNx(workspace, ["run", "api:build", `--profile=${profile}`], {
+    const result = await runNx(workspace, ["run", "api:build", `--profile=${profile}`, ...args], {
       [`CARGO_PROFILE_${name.toUpperCase()}_OPT_LEVEL`]: level,
     });
     expect(existsSync(join(bin, "sh.seen"))).toBe(true);
@@ -118,6 +118,52 @@ it.each(["dév", "custom"])(
       const renamed = await restored("3", "tést");
       expect(renamed.level).toBe("0");
       expect(renamed.hash).not.toBe(next.hash);
+    } finally {
+      workspace.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-TOOLCHAIN-KEY
+it(
+  "cannot restore a stale binary when the shell dies on a deferred batch rehash",
+  async () => {
+    const { workspace, restored, build, binary } = buildFixture(`
+    if [ "$API_PROBE" = yes ]; then
+      if [ "$CARGO_PROFILE_CUSTOM_OPT_LEVEL" = 3 ] || [ -e "$0.$NX_RUST_COMMAND_ID" ]; then
+        kill -KILL "$$"
+      fi
+      touch "$0.$NX_RUST_COMMAND_ID"
+    fi`);
+    try {
+      const config = join(workspace.root, "nx.json");
+      writeFileSync(
+        config,
+        withTargetDefaults({ build: { dependsOn: ["...", "^build"] } })(
+          readFileSync(config, "utf8"),
+        ),
+      );
+      writeFileSync(join(workspace.root, "rust/crates/api/.env"), "API_PROBE=yes\n");
+      const first = await restored("2");
+      expect(first.level).toBe("2");
+      const deps = await runNx(
+        workspace,
+        ["run-many", "-t", "build", "-p", "model", "testkit", "codegen"],
+        {
+          CARGO_PROFILE_CUSTOM_OPT_LEVEL: "3",
+        },
+      );
+      if (deps.status !== 0) throw new Error(deps.output);
+      const next = await build("3");
+      expect(next.status).toBe(1);
+      expect(next.output).toContain("api:build: a runtime input did not finish");
+      expect(existsSync(binary)).toBe(false);
+      const skipped = await build("3", "custom", ["--skip-nx-cache"]);
+      if (skipped.status !== 0) throw new Error(skipped.output);
+      expect(execFileSync(binary, { encoding: "utf8" }).trim()).toBe("3");
+      expect((await build("3")).status).toBe(1);
+      expect(await restored("2")).toEqual({ ...first, cache: "local-cache-hit" });
     } finally {
       workspace.remove();
     }
