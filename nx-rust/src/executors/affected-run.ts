@@ -37,7 +37,7 @@ import {
 } from "./baseline-context";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import { describeList } from "./cargo-output";
-import { NxTaskFilesError } from "./nx-task-files";
+import { nxTaskFileParts, NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
 import { hashedModeProblem, recordSubset, type TestMode, testModeText } from "./test-mode";
 
@@ -110,6 +110,9 @@ export async function affectedSelection(
     });
   let placement: InputPlacement;
   try {
+    // The inspector and the glob share Nx's process-wide file list. An
+    // earlier group in this batch may have written a new test input.
+    nxTaskFileParts(root).reset();
     placement = await inputPlacement(
       root,
       graph,

@@ -109,6 +109,47 @@ class AffectedFixture {
 const basicsChange = (text: string) => text.replace("x * 2", "x + x");
 
 describeWithNextest("affected runs with a report in hand", () => {
+  // @mara verifies REQ-SELECTION-SAFETY
+  it(
+    "runs every test of the second group when the first group's doctests write a new input",
+    async () => {
+      // Different environments split the batch. Whichever group runs first
+      // writes a file that both crates have among their test inputs.
+      const generate = (source: string | undefined) =>
+        [
+          source,
+          "/// ```",
+          '/// std::fs::write("../basics/generated.txt", "built").unwrap();',
+          "/// ```",
+          "pub fn generate() {}",
+        ].join("\n");
+      const fixture = new AffectedFixture({
+        "rust/crates/basics/.env.test": "FIXTURE_GROUP=basics\n",
+        "rust/crates/basics/src/lib.rs": generate,
+        "rust/crates/app/src/lib.rs": generate,
+      });
+      try {
+        await fixture.baseline();
+        const path = "crates/basics/generated.txt";
+        fixture.report([{ path, tracked: false }], []);
+        const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
+
+        expect(run.status).toBe(0);
+        expect(run.output).toContain(`because rust/${path} changed, which is no Rust source`);
+        expect(fixture.testCalls().map((args) => args.slice(0, 2))).toEqual([
+          ["affected", "status"],
+          ["test", "--workspace"],
+          ["affected", "status"],
+          ["nextest", "run"],
+          ["test", "--workspace"],
+        ]);
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "runs the selected tests in one nextest run, says what each task runs, and passes a crate with none selected",
     async () => {
