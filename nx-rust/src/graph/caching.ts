@@ -45,6 +45,7 @@ import {
 } from "./targets";
 import type { WorkspaceStrategy } from "./unification";
 import { unignoredDirectoryWarnings } from "./unignored-directories";
+import { filesNxSees } from "./visibility";
 
 /** What the caching of every project of one graph computation shares. */
 export interface CacheContext extends InputContext {
@@ -140,9 +141,12 @@ export async function cacheContext(
 ): Promise<CacheContext> {
   const { workspaceRoot } = discovery;
   const redirections = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
-  const [npm, folders] = await Promise.all([
+  const usesWorkspaceFeatures = (workspace: CargoWorkspace) =>
+    workspace.rootManifestHanded && strategies.get(workspace.root)?.featureUnification !== "hakari";
+  const [npm, folders, ignored] = await Promise.all([
     npmInputs(workspaceRoot, nxJson),
     findCrateFolders(discovery, redirections),
+    ignoredMemberManifests(discovery.workspaces.filter(usesWorkspaceFeatures), workspaceRoot),
   ]);
   const warnings = new Map<string, string[]>();
   const warn = (key: string, message: string) => {
@@ -166,10 +170,22 @@ export async function cacheContext(
   const failureOf = (folder: string) =>
     discovery.unreportedPathDependencies.get(resolve(repositoryRoot, folder));
   for (const workspace of discovery.workspaces) {
-    const shared =
-      workspace.rootManifestHanded &&
-      strategies.get(workspace.root)?.featureUnification !== "hakari";
     const unseen = new Set<string>();
+    for (const file of ignored.get(workspace) ?? []) {
+      const folder = dirname(file);
+      unseen.add(folder);
+      const message = [
+        `nx-rust: Nx cannot see the member manifest ${file} of ${describeWorkspace(workspace)}.`,
+        "Changes to the features it requests can leave stale results for any member or the workspace's doc target.",
+        "Edits to its source files can also leave stale results for crates that depend on it and for workspace docs.",
+        workspace.members.length === 0
+          ? `Stop ignoring ${folder}, or add a runtime input to the workspace's doc target in ${workspace.rootManifest} that changes with the member's files.`
+          : `Stop ignoring ${folder}, or add a command whose output changes with the member's files to runtimeInputs in [workspace.metadata.nx] of ${workspace.rootManifest}.`,
+      ].join(" ");
+      for (const manifest of workspaceManifests(workspace)) {
+        warn(manifest, message);
+      }
+    }
     for (const dependency of folders.allOutside.get(workspace) ?? []) {
       const failure = failureOf(dependency.folder);
       let message: string;
@@ -182,7 +198,7 @@ export async function cacheContext(
           "Use `nx run-many` because `nx affected` can miss changes behind this dependency.",
           failure.message,
         ].join("\n");
-      } else if (shared && !dependency.seen) {
+      } else if (usesWorkspaceFeatures(workspace) && !dependency.seen) {
         unseen.add(dependency.folder);
         message = unseenPathDependencyWarning(dependency, { workspace });
       } else {
@@ -296,6 +312,35 @@ export async function cacheContext(
     sharedArtifactNames: sharedNames,
     strategies,
   };
+}
+
+// A plugin exclusion leaves the manifest in Nx's file map. Only an ignore
+// rule removes it from the workspace-wide feature inputs.
+// @mara implements REQ-DIAGNOSTICS
+async function ignoredMemberManifests(workspaces: CargoWorkspace[], root: string) {
+  const candidates = new Map<CargoWorkspace, string[]>();
+  for (const workspace of workspaces) {
+    if (workspace.members.length === workspace.report.workspace_members.length) {
+      continue;
+    }
+    const ids = new Set(workspace.report.workspace_members);
+    for (const member of workspace.members) {
+      ids.delete(member.id);
+    }
+    const files = workspace.report.packages
+      .filter((pkg) => ids.has(pkg.id))
+      .map((pkg) => relative(root, pkg.manifest_path))
+      .filter((file) => !leavesFolder(file));
+    candidates.set(workspace, files);
+  }
+  const seen = await filesNxSees(root, [...candidates.values()].flat());
+  for (const [workspace, files] of candidates) {
+    candidates.set(
+      workspace,
+      files.filter((file) => !seen.has(file)),
+    );
+  }
+  return candidates;
 }
 
 // The inputs once each, in order: a declared fileset of a workspace's table

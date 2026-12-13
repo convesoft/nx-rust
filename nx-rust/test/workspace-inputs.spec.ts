@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  applyFileChanges,
   CacheKeyRow,
   describeCacheKeyMatrix,
   expectStatus,
@@ -12,6 +13,8 @@ import {
   inFixture,
   loadFixtureGraph,
   runNx,
+  taskCalls,
+  taskOutput,
   testEnvironment,
   withoutColours,
 } from "./harness";
@@ -30,6 +33,9 @@ const hiddenMembers = {
   ignored: { ".nxignore": "rust/crates/lib/\n" },
 } satisfies Record<string, FileChanges>;
 
+const appArtifacts =
+  '[lib]\ncrate-type = ["cdylib"]\n\n[package.metadata.nx]\nartifacts = ["napi", "wasm"]\n';
+
 // Only lib uses parser. app and other have no registry or git dependencies
 // that could make them possible consumers of a redirection.
 function workspace(
@@ -46,11 +52,7 @@ function workspace(
     ...(route === "paths" ? { "rust/.cargo/config.toml": 'paths = ["../vendor/parser"]\n' } : {}),
     "rust/crates/lib/Cargo.toml": (text) =>
       route === "direct" ? text : text.replace(/parser = .*/, 'parser = "0.1"'),
-    "rust/crates/app/Cargo.toml": (text) =>
-      text.replace(
-        /\[dependencies\][\s\S]*/,
-        '[lib]\ncrate-type = ["cdylib"]\n\n[package.metadata.nx]\nartifacts = ["napi", "wasm"]\n',
-      ),
+    "rust/crates/app/Cargo.toml": (text) => text.replace(/\[dependencies\][\s\S]*/, appArtifacts),
     "rust/crates/app/src/lib.rs": "",
     "rust/crates/other/Cargo.toml":
       '[package]\nname = "other"\nversion = "0.1.0"\nedition = "2024"\n',
@@ -100,6 +102,67 @@ function row(
 }
 
 const source = { "vendor/parser/src/lib.rs": "// changed\n" };
+
+const memberManifest = "rust/crates/lib/Cargo.toml";
+const changeFeature: FileChanges = {
+  [memberManifest]: (text) => text.replace('"small"', '"large"'),
+};
+
+function sharedFork(
+  strategy: string,
+  visibility: keyof typeof hiddenMembers,
+  command?: string,
+): FileChanges {
+  return {
+    ...workspace(strategy, "[patch]", visibility, command),
+    [memberManifest]: (text) =>
+      text.replace(/parser = .*/, 'parser = { version = "0.1", features = ["small"] }'),
+    "vendor/parser/Cargo.toml": (text) => `${text}\n[features]\nsmall = []\nlarge = []\n`,
+    "rust/crates/app/Cargo.toml": (text) =>
+      text.replace(/lib = .*/, 'parser = "0.1"') + "\n" + appArtifacts,
+  };
+}
+
+// @mara verifies REQ-INPUT-FILES
+// @mara verifies REQ-DIAGNOSTICS
+// @mara verifies ADR-WORKSPACE-FEATURES
+it(
+  "rebuilds the sibling executable with a declared ignored manifest and replays its warning",
+  () =>
+    inFixture(
+      "vendored-crate",
+      {
+        ...sharedFork("workspace-build", "ignored", `cksum ${memberManifest}`),
+        "rust/crates/app/Cargo.toml": (text) => text.replace(/lib = .*/, 'parser = "0.1"'),
+        "rust/crates/app/src/lib.rs": null,
+        "rust/crates/app/src/main.rs": 'fn main() { println!("{}", parser::name()); }\n',
+        "vendor/parser/src/lib.rs": `pub fn name() -> &'static str {
+        if cfg!(feature = "large") { "large" } else if cfg!(feature = "small") { "small" } else { "none" }
+      }`,
+      },
+      async (fixture) => {
+        const binary = join(fixture.root, "rust/target/debug/app");
+        async function build() {
+          rmSync(binary, { force: true });
+          const calls = taskCalls(fixture).length;
+          const result = await runNx(fixture, ["run", "app:build"], { CARGO_NET_OFFLINE: "true" });
+          expectStatus(result, 0);
+          expect(taskOutput(result.output, "app:build")).toContain(
+            "runtimeInputs in [workspace.metadata.nx]",
+          );
+          return {
+            ran: taskCalls(fixture).length > calls,
+            feature: execFileSync(binary, { encoding: "utf8" }).trim(),
+          };
+        }
+        expect(await build()).toEqual({ ran: true, feature: "small" });
+        applyFileChanges(fixture.root, changeFeature);
+        expect(await build()).toEqual({ ran: true, feature: "large" });
+        expect(await build()).toEqual({ ran: false, feature: "large" });
+      },
+    ),
+  HARNESS_TIMEOUT,
+);
 
 // Cargo builds parser and its dependency lexer for lib, but parser's own
 // metadata request also loads a missing member of its workspace.
@@ -277,9 +340,79 @@ it(
   HARNESS_TIMEOUT,
 );
 
+// @mara verifies REQ-DIAGNOSTICS
+it.each([memberManifest, "rust/crates/lib/"])(
+  "groups source and feature risks for a path dependency when Nx ignores %s",
+  (ignored) =>
+    inFixture("vendored-crate", { ".nxignore": ignored + "\n" }, async (fixture) => {
+      const {
+        graph: { projects },
+        output,
+      } = await fixture.graphWithOutput();
+      const warnings = projects.app.metadata.cargo.warnings;
+      expect(warnings).toEqual([expect.stringContaining(memberManifest)]);
+      expect(warnings[0]).toContain("features");
+      expect(warnings[0]).toContain("source files");
+      expect(warnings[0]).toContain("Stop ignoring rust/crates/lib,");
+      expect(projects.rust.metadata.cargo.warnings).toEqual(warnings);
+      expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
+    }),
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-DIAGNOSTICS
+it(
+  "leaves an ignored member to the Hakari drift check",
+  async () => {
+    const { projects } = await loadFixtureGraph("vendored-crate", {
+      files: { ...sharedFork("hakari", "ignored"), ...hakariSetup("rust") },
+    });
+    expect(projects.app.metadata.cargo.featureUnification).toBe("hakari");
+    for (const project of Object.values(projects)) {
+      expect(project.metadata.cargo.warnings ?? []).toEqual([]);
+    }
+  },
+  HARNESS_TIMEOUT,
+);
+
 // @mara verifies REQ-INPUT-FILES
 // @mara verifies ADR-WORKSPACE-FEATURES
 describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strategy) => {
+  describeCacheKeyMatrix("a member requests another feature of a shared fork", [
+    row("excluded but visible", sharedFork(strategy, "excluded"), changeFeature, "all"),
+    row("ignored without a declaration", sharedFork(strategy, "ignored"), changeFeature, "none"),
+    row(
+      "covered by a workspace command",
+      sharedFork(strategy, "ignored", `cksum ${memberManifest}`),
+      changeFeature,
+      "all",
+    ),
+  ]);
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "warns every project once about an ignored member manifest",
+    () =>
+      inFixture("vendored-crate", sharedFork(strategy, "ignored"), async (fixture) => {
+        const {
+          graph: { projects },
+          output,
+        } = await fixture.graphWithOutput();
+        expect(Object.keys(projects).sort()).toEqual(["app", "other", "rust"]);
+        const warnings: string[] = projects.rust.metadata.cargo.warnings;
+        expect(warnings).toEqual([expect.stringContaining(memberManifest)]);
+        expect(warnings[0]).toContain("features");
+        expect(warnings[0]).toContain(
+          "runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml",
+        );
+        for (const project of Object.values(projects)) {
+          expect(project.metadata.cargo.warnings).toEqual(warnings);
+        }
+        expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
+      }),
+    HARNESS_TIMEOUT,
+  );
+
   describeCacheKeyMatrix("only a member without a project uses parser", [
     ...(["excluded", "ignored"] as const).flatMap((hidden) =>
       (["[patch]", "[replace]", "paths", "direct"] as const).map((route) =>
@@ -338,6 +471,24 @@ describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strate
 
   // @mara verifies REQ-DIAGNOSTICS
   describeCacheKeyMatrix("files Nx cannot see", [
+    ...[false, true].map((includeSource): CacheKeyRow => ({
+      change: includeSource
+        ? "the command covers the member's source too"
+        : "the command covers only the member manifest",
+      fixture: "vendored-crate",
+      base: {
+        files: {
+          ...hiddenMembers.ignored,
+          "rust/Cargo.toml": (text) =>
+            `${text}\n[workspace.metadata.nx]\nfeatureUnification = "${strategy}"\nruntimeInputs = ["cksum ${memberManifest}${includeSource ? " rust/crates/lib/src/lib.rs" : ""}"]\n`,
+        },
+      },
+      after: { files: { "rust/crates/lib/src/lib.rs": "// changed\n" } },
+      keys: {
+        "app:build": includeSource ? "must differ" : "must not differ",
+        "app:test": includeSource ? "must differ" : "must not differ",
+      },
+    })),
     row(
       "the ignored fork alone",
       { ...workspace(strategy, "[patch]", "excluded"), ...ignored },
@@ -387,6 +538,11 @@ it(
       expect(Object.keys(projects)).toEqual(["rust"]);
       expect(projects.rust.metadata.cargo.warnings).toContainEqual(
         expect.stringContaining(
+          "Stop ignoring rust/crates/lib, or add a runtime input to the workspace's doc target",
+        ),
+      );
+      expect(projects.rust.metadata.cargo.warnings).toContainEqual(
+        expect.stringContaining(
           "Stop ignoring vendor/parser, or add a runtime input to the workspace's doc target",
         ),
       );
@@ -398,6 +554,20 @@ it(
 );
 
 describeCacheKeyMatrix("workspace input controls", [
+  {
+    change: "the doc command covers an ignored member when no member has a project",
+    fixture: "vendored-crate",
+    base: {
+      files: {
+        ...sharedFork("workspace-build", "ignored"),
+        ".nxignore": "rust/crates/\n",
+        "rust/Cargo.toml": (text) =>
+          `${text}${routes["[patch]"]}\n[workspace.metadata.nx.project.targets.doc]\ninputs = ["...", { runtime = "cksum ${memberManifest}" }]\n`,
+      },
+    },
+    after: { files: changeFeature },
+    keys: { "rust:doc": "must differ" },
+  },
   {
     change: "the doc command covers an ignored dependency when no member has a project",
     fixture: "vendored-crate",
