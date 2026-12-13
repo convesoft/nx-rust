@@ -48,6 +48,11 @@ export class NxBridgeError extends Error {
   }
 }
 
+/** Nx 24's `getNxRequirePaths` for packages supplied by the workspace. */
+export function nxRequirePaths(workspaceRoot: string): string[] {
+  return [join(workspaceRoot, ".nx", "installation"), workspaceRoot];
+}
+
 /**
  * Resolves `specifier` from the repository at `workspaceRoot`, matching Nx's
  * own resolution order (`getNxRequirePaths` in
@@ -66,7 +71,7 @@ export function resolveFromRepository(specifier: string, workspaceRoot?: string)
   if (workspaceRoot === undefined) {
     return require.resolve(specifier);
   }
-  const paths = [join(workspaceRoot, ".nx", "installation"), workspaceRoot];
+  const paths = nxRequirePaths(workspaceRoot);
   try {
     return require.resolve(specifier, { paths });
   } catch (error) {

@@ -4,8 +4,6 @@ import type {
   ProjectConfiguration,
   TargetConfiguration,
 } from "@nx/devkit";
-import { realpathSync } from "node:fs";
-import { extname, join } from "node:path";
 import {
   loadDevkitInternals,
   loadPackageJsonPlugin,
@@ -14,7 +12,7 @@ import {
   NxBridgeError,
   readNxPackageVersion,
 } from "../compatibility/nx-bridge";
-import { pluginPackageName } from "./plugin-package";
+import { isThisPlugin, pluginPackageName } from "./plugin-package";
 import { type CargoProject, projectNodes } from "./projects";
 import { targetCargoMetadataKey } from "./targets";
 
@@ -173,9 +171,7 @@ export function otherSourcePlugins(
   nxJson: NxJsonConfiguration,
   workspaceRoot: string,
 ): string[] {
-  const listsOther = (nxJson.plugins ?? []).some(
-    (entry) => !isThisPlugin(typeof entry === "string" ? entry : entry.plugin, workspaceRoot),
-  );
+  const listsOther = (nxJson.plugins ?? []).some((entry) => !isThisPlugin(entry, workspaceRoot));
   if (!listsOther) {
     return [];
   }
@@ -340,46 +336,21 @@ export function rebuild(
 }
 
 /**
- * The name under which Nx knows the plugin's entry in `nx.json`, which
- * `filter.plugin` of a `targetDefaults` entry compares with, as Nx 24
- * derives it (`getPluginPathAndName` in `project-graph/plugins/resolve-plugin.js`):
- * the entry's `plugin` itself where it names a `.js` or `.ts` file, and
- * otherwise the name of the package it resolves to. The first entry that
- * resolves to this plugin decides; the package's name where none does.
+ * Nx 24 uses the configured specifier for a plugin resolved to a file
+ * (`getPluginPathAndName`). Each alias can have its own `filter.plugin`.
+ * With a single entry, `checkEntries` leaves the index unset.
  */
 export function pluginEntryNameIn(
   nxJson: NxJsonConfiguration | undefined,
   workspaceRoot: string,
+  entryIndex: number | undefined,
 ): string {
-  for (const entry of nxJson?.plugins ?? []) {
-    const plugin = typeof entry === "string" ? entry : entry.plugin;
-    if (plugin === pluginPackageName) {
-      return plugin;
-    }
-    if (isThisPlugin(plugin, workspaceRoot)) {
-      return [".js", ".ts"].includes(extname(plugin)) ? plugin : pluginPackageName;
-    }
-  }
-  return pluginPackageName;
-}
-
-/**
- * Whether an entry of `nx.json`'s `plugins` loads this plugin: it names its
- * package, or it resolves to this module's entry point. An entry that does
- * not resolve counts as another plugin.
- */
-function isThisPlugin(plugin: string, workspaceRoot: string): boolean {
-  if (plugin === pluginPackageName) {
-    return true;
-  }
-  try {
-    return (
-      realpathSync(require.resolve(plugin, { paths: [workspaceRoot] })) ===
-      realpathSync(join(__dirname, "..", `index${extname(__filename)}`))
-    );
-  } catch {
-    return false;
-  }
+  const entries = nxJson?.plugins ?? [];
+  const entry =
+    entryIndex === undefined
+      ? entries.find((candidate) => isThisPlugin(candidate, workspaceRoot))
+      : entries[entryIndex];
+  return typeof entry === "string" ? entry : (entry?.plugin ?? pluginPackageName);
 }
 
 /**

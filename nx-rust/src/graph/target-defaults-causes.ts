@@ -54,6 +54,7 @@ export async function targetDefaultCauses(
   projects: readonly CargoProject[],
   nxJson: NxJsonConfiguration | undefined,
   workspaceRoot: string,
+  entryIndex: number | undefined,
   loadInternals: () => TargetDefaultsInternals = () => loadTargetDefaultsInternals(workspaceRoot),
 ): Promise<Map<string, string[]>> {
   const causes = new Map<string, string[]>();
@@ -86,7 +87,7 @@ export async function targetDefaultCauses(
     workspaceRoot,
     fileMap: { projectFileMap: {}, nonProjectFiles: files.map((file) => ({ file, hash: "" })) },
   };
-  const plugin = pluginEntryNameIn(nxJson, workspaceRoot);
+  const plugin = pluginEntryNameIn(nxJson, workspaceRoot, entryIndex);
   const layers = await rebuildLayers(nx, projects, plugin, context, roots, {
     otherSources: otherSourcePlugins(targetDefaults, plugin, nxJson ?? {}, workspaceRoot),
   });

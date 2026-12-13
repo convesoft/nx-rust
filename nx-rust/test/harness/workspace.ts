@@ -324,7 +324,9 @@ export class FixtureWorkspace {
     env: Record<string, string | undefined> = {},
     cwd = ".",
   ): Promise<{ status: number | null; output: string }> {
-    return run(process.execPath, [join(this.root, "node_modules", "nx", nxBin), ...args], {
+    const wrapper = join(this.root, ".nx", "nxw.js");
+    const cli = existsSync(wrapper) ? wrapper : join(this.root, "node_modules", "nx", nxBin);
+    return run(process.execPath, [cli, ...args], {
       cwd: join(this.root, cwd),
       // INIT_CWD, which the package manager of an outer run sets, would
       // override the folder for Nx's generators.
