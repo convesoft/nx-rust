@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { clippyConfigurationCommand, configuredClippyFolders } from "../src/graph/clippy-input";
@@ -20,6 +20,31 @@ describe("CLIPPY_CONF_DIR", () => {
 
   const write = (file: string, text: string) => writeFileSync(join(conf, file), text);
   const threshold = (value: number) => `too-many-arguments-threshold = ${value}\n`;
+  const threeArguments = (source: string | undefined) =>
+    `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`;
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "warns about the ancestor file Clippy reads past a symlink loop",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/crates/api/src/lib.rs": threeArguments,
+      });
+      try {
+        const file = join(dirname(workspace.root), "clippy.toml");
+        writeFileSync(file, threshold(2));
+        symlinkSync("clippy.toml", join(workspace.root, "rust/crates/api/clippy.toml"));
+        const lint = await runNx(workspace, ["run", "api:lint"], { CLIPPY_CONF_DIR: undefined });
+        expect(lint.status).toBe(1);
+        const output = taskOutput(lint.output, "api:lint");
+        expect(output).toContain("too many arguments");
+        expect(output).toContain(`nx-rust: Clippy takes its configuration from ${file} for`);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
@@ -307,8 +332,7 @@ describe("CLIPPY_CONF_DIR", () => {
     "with %s, runs a lint that passed before the threshold in its clippy.toml was lowered, and fails it",
     async (_case, files, inside) => {
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        "rust/crates/api/src/lib.rs": (source) =>
-          `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`,
+        "rust/crates/api/src/lib.rs": threeArguments,
         ...Object.fromEntries(
           Object.entries(files ?? {}).map(([path, text]) => [
             path,

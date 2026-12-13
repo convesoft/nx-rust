@@ -6,20 +6,25 @@ import { CargoWorkspace, describeWorkspaces } from "./discovery";
 import { leavesFolder, realPath } from "./real-path";
 import { filesNxSees } from "./visibility";
 
-const rustfmtNames = [".rustfmt.toml", "rustfmt.toml"];
-const clippyNames = [".clippy.toml", "clippy.toml"];
+const names = {
+  rustfmt: [".rustfmt.toml", "rustfmt.toml"],
+  clippy: [".clippy.toml", "clippy.toml"],
+};
+type Tool = keyof typeof names;
 
-// Both tools prefer the dot file in the nearest folder. A lookup error
-// stops the search rather than selecting a file farther up the tree.
-function lookIn(folder: string, names: string[]): string | undefined {
-  for (const name of names) {
+// Both tools prefer the dot file in the nearest folder.
+function lookIn(folder: string, tool: Tool): string | undefined {
+  for (const name of names[tool]) {
     const path = join(folder, name);
     try {
       if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
         return path;
       }
     } catch {
-      return "stop";
+      // Clippy skips a failed lookup (e.g. a symlink loop). rustfmt stops.
+      if (tool === "rustfmt") {
+        return "stop";
+      }
     }
   }
   return undefined;
@@ -34,9 +39,9 @@ function foldersAbove(root: string): string[] {
   return folders;
 }
 
-function firstConfiguration(folders: string[], names: string[]): string | undefined {
+function firstConfiguration(folders: string[], tool: Tool): string | undefined {
   for (const folder of folders) {
-    const found = lookIn(folder, names);
+    const found = lookIn(folder, tool);
     if (found !== undefined) {
       return found === "stop" ? undefined : found;
     }
@@ -46,7 +51,7 @@ function firstConfiguration(folders: string[], names: string[]): string | undefi
 
 // Check shared ancestors once per tool. Only an uncovered source or crate
 // inside the repository can reach the fallback file.
-function reachesFallback(root: string, names: string[]) {
+function reachesFallback(root: string, tool: Tool) {
   const known = new Map<string, boolean>();
   function uncovered(folder: string): boolean {
     const previous = known.get(folder);
@@ -54,7 +59,7 @@ function reachesFallback(root: string, names: string[]) {
       return previous;
     }
     const result =
-      lookIn(folder, names) === undefined && (folder === root || uncovered(dirname(folder)));
+      lookIn(folder, tool) === undefined && (folder === root || uncovered(dirname(folder)));
     known.set(folder, result);
     return result;
   }
@@ -119,11 +124,11 @@ export function clippyConfigurationWarnings(
     return [];
   }
   const root = realPath(repositoryRoot);
-  const file = firstConfiguration(foldersAbove(root), clippyNames);
+  const file = firstConfiguration(foldersAbove(root), "clippy");
   if (file === undefined) {
     return [];
   }
-  const uncovered = reachesFallback(root, clippyNames);
+  const uncovered = reachesFallback(root, "clippy");
   return warnCrates(
     workspaces.filter((workspace) => !workspace.clippyFolders?.length),
     "lintWarnings",
@@ -131,7 +136,7 @@ export function clippyConfigurationWarnings(
     (subject) =>
       [
         `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} without a nearer .clippy.toml or clippy.toml.`,
-        "Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes.",
+        "Unless the task sets CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes.",
         "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
       ].join("\n"),
   );
@@ -146,7 +151,7 @@ export async function rustfmtConfigurationWarnings(
   const root = realPath(repositoryRoot);
   const file = firstConfiguration(
     [...foldersAbove(root), ...rustfmtUserFolders(process.env)],
-    rustfmtNames,
+    "rustfmt",
   );
   if (file === undefined) {
     return [];
@@ -155,7 +160,7 @@ export async function rustfmtConfigurationWarnings(
   const inside = relative(root, real);
   const shown = leavesFolder(inside) ? undefined : inside;
   const visible = shown !== undefined && (await filesNxSees(repositoryRoot, [shown])).has(shown);
-  const uncovered = reachesFallback(root, rustfmtNames);
+  const uncovered = reachesFallback(root, "rustfmt");
   return warnCrates(
     workspaces,
     "formattingWarnings",
