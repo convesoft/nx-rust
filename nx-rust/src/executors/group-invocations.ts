@@ -7,6 +7,7 @@ import {
 } from "../cargo/directories";
 import type { CargoPackage } from "../cargo/metadata";
 import { memberPackages, PackageSpecReportError } from "../cargo/package-specs";
+import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { physicalPath, repositoryFolder } from "../graph/real-path";
 import type { TargetCargoMetadata } from "../graph/targets";
 import { wasmTriple } from "../graph/wasm";
@@ -118,10 +119,22 @@ export function groupInvocations(
   )
     ? directoryReport(cwd, env)
     : undefined;
-  const specs: SpecReport | undefined =
-    selectsBySpecification(target) && tasks.some((task) => task.crate !== undefined)
-      ? specReport(cwd, env)
-      : undefined;
+  let specs: SpecReport | undefined;
+  try {
+    if (selectsBySpecification(target) && tasks.some((task) => task.crate !== undefined)) {
+      specs = memberPackages(cwd, env);
+    } else {
+      checkTaskCargo(cwd, env);
+    }
+  } catch (error) {
+    if (error instanceof UnsupportedCargoError) {
+      return tasks.map(({ task }) => `${task}: ${error.messageFor("this workspace")}`);
+    }
+    if (!(error instanceof PackageSpecReportError)) {
+      throw error;
+    }
+    specs = error;
+  }
   const finished = tasks.map(
     (
       task,
@@ -247,19 +260,6 @@ export function groupInvocations(
  */
 type SpecReport = Map<string, CargoPackage> | PackageSpecReportError;
 
-// The members in the workspace root with the group's environment, as the
-// group's command starts, from one report for the group.
-function specReport(cwd: string, env: NodeJS.ProcessEnv): SpecReport {
-  try {
-    return memberPackages(cwd, env);
-  } catch (error) {
-    if (error instanceof PackageSpecReportError) {
-      return error;
-    }
-    throw error;
-  }
-}
-
 // Cargo's directories in the workspace root with the group's environment,
 // as physical paths, or why cargo could not report them.
 function directoryReport(
@@ -282,7 +282,7 @@ function directoryReport(
 // starts in the workspace root with the task's environment, as the command
 // does. It holds the absolute path of the crate's folder
 // and goes into the command only, into no input, output or option. A group
-// asks cargo once for all its crates ({@link specReport}).
+// asks cargo once for all its crates ({@link memberPackages}).
 // @mara implements REQ-DIAGNOSTICS
 function packageSpec(
   task: string,

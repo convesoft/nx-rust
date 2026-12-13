@@ -5,6 +5,7 @@ import { parse } from "smol-toml";
 import type { CargoDependency } from "../cargo/metadata";
 import { PackageSpecReportError, workspaceReport } from "../cargo/package-specs";
 import { configFiles } from "../cargo/redirections";
+import { UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataKey, ProjectCargoMetadata } from "../graph/collisions";
 import { realPath } from "../graph/real-path";
 import { isTable, ReleaseError } from "./manifests";
@@ -250,6 +251,9 @@ function reportOf(root: string, rootManifest: string) {
   try {
     return workspaceReport(dirname(join(root, rootManifest)), process.env);
   } catch (error) {
+    if (error instanceof UnsupportedCargoError) {
+      throw new ReleaseError(error.messageFor(rootManifest));
+    }
     if (!(error instanceof PackageSpecReportError)) {
       throw error;
     }
