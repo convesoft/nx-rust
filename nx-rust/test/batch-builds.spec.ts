@@ -1003,11 +1003,11 @@ describe("the reviewer's reproductions", () => {
         );
         expect(taskCalls(workspace)).toEqual([]);
 
-        expect((await runNx(workspace, ["run", "pa:build"])).status).toBe(0);
+        expectStatus(await runNx(workspace, ["run", "pa:build"]), 0);
         rmSync(join(workspace.root, "rust", "target", "debug", "pa"));
         workspace.cargo.clear();
         const hits = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
-        expect(hits.status).toBe(0);
+        expectStatus(hits, 0);
         expect(hits.output).toMatch(/nx run pa:build\s+\[local cache\]/);
         expect(hits.output).toMatch(/nx run pa:build-alt\s+\[local cache\]/);
         expect(taskCalls(workspace)).toEqual([]);
