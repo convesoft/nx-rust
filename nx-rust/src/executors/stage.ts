@@ -592,17 +592,19 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
   if (shared === undefined) {
     // A profile may still contain dep-info and other files after a build
     // excludes its binary. Custom globs can also name files Cargo never lists.
-    for (const build of [a, b]) {
-      for (const output of build.outputs) {
-        if (output.startsWith("!") || paths.includes(output)) {
-          continue;
-        }
-        const directory = build.literals.includes(output);
-        const candidate = directory ? join(output, "**") : output;
-        if (coversOutput(a, candidate) && coversOutput(b, candidate)) {
-          return dirname(candidate);
-        }
+    const literals = [...a.literals, ...b.literals];
+    for (const output of [...a.outputs, ...b.outputs]) {
+      if (output.startsWith("!") || paths.includes(output)) {
+        continue;
       }
+      const directory = literals.includes(output);
+      const candidate = directory ? join(output, "**") : output;
+      if (!coversOutput(a, candidate) || !coversOutput(b, candidate)) {
+        continue;
+      }
+      return directory
+        ? output
+        : (literals.find((dir) => belowOutput(output, dir)) ?? dirname(output));
     }
     return undefined;
   }
@@ -621,13 +623,20 @@ function coversOutput(build: BuildOutputs, output: string): boolean {
       continue;
     }
     const excluded = pattern.slice(1);
+    // Nx includes descendants of matched directories, so excluding every
+    // direct child also removes every file further down the tree.
+    const subtree = excluded.replace(/\/(?:\*\*\/\*|\*\*|\*)$/, "");
     if (
-      excluded === "**" ||
+      ["*", "**", "**/*"].includes(excluded) ||
       excluded === output ||
-      belowOutput(output, excluded.replace(/\/\*\*$/, ""))
+      belowOutput(output, subtree)
     ) {
       return false;
     }
   }
-  return build.outputs.includes(output) || build.literals.some((dir) => belowOutput(output, dir));
+  return (
+    build.outputs.includes("**") ||
+    build.outputs.includes(output) ||
+    build.literals.some((dir) => belowOutput(output, dir))
+  );
 }

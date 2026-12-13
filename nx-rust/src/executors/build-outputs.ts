@@ -59,7 +59,8 @@ export function buildOutputs(
   const patterns = [...globs, ...globs.map((glob) => `${glob}/**`)];
   return {
     owner,
-    outputs,
+    // Nx supplies this inclusion implicitly. The declaration check needs it too.
+    outputs: outputs.every(isExclusion) ? ["**", ...outputs] : outputs,
     literals,
     artifacts,
     matches(paths) {

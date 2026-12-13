@@ -382,6 +382,9 @@ describe("sharedBuildFolders", () => {
     [["dist/**/*.node"], ["dist"]],
     [["dist/[ab].node"], ["dist/[ab].node"]],
     [["dist/*.d", "!dist/*.d/**"], ["dist/*.d"]],
+    [["!rust/target/debug/pa"], ["!rust/target/debug/pa"]],
+    [["!rust/target/debug/pa"], ["rust/target/debug", "!rust/target/debug/pa"]],
+    [["!rust/target/debug/pa"], ["dist/*.node"]],
   ])("refuses shared outputs beyond the declared binary in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
@@ -393,10 +396,24 @@ describe("sharedBuildFolders", () => {
     [["dist", "!dist/**/*.node"], ["dist/**/*.node"]],
     [["dist", "!dist/out/**"], ["dist/out/*.node"]],
     [["dist/*.d"], ["dist/*.node"]],
+    [["rust/target/debug", "!rust/target/debug/*"], ["rust/target/debug"]],
+    [["rust/target/debug", "!rust/target/debug/**/*"], ["rust/target/debug"]],
+    [["dist/*.d", "!dist/*"], ["dist/*.d"]],
+    [["!dist/**"], ["dist/*.node"]],
+    [["!**/*"], ["!rust/target/debug/pa"]],
   ])("allows disjoint outputs in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
     expect(sharedBuildFolders(ids, context(tasks))).toEqual(new Map());
+  });
+
+  it("names the declared directory when the other build uses a recursive glob", () => {
+    const ids = ["pa:build", "pa:build-alt"];
+    const tasks = [graphTask(ids[0], ["dist/**/*.node"]), graphTask(ids[1], ["dist"])];
+    const refused = sharedBuildFolders(ids, context(tasks));
+    for (const id of ids) {
+      expect(refused.get(id)).toContain("artifact directory, dist,");
+    }
   });
 
   // @mara verifies REQ-DIAGNOSTICS
