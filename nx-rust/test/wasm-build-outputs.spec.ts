@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { nameRecords } from "../src/executors/build-records";
 import {
   expectStatus,
+  type FileChanges,
   HARNESS_TIMEOUT,
   inFixture,
   runNx,
@@ -44,7 +45,7 @@ describe("ordinary build of a cdylib", () => {
           expectStatus(hit, 0);
           expect(taskCalls(workspace)).toEqual([]);
           expect(readFileSync(library).equals(before)).toBe(true);
-          expect(hit.output).toMatch(/nx run core-lib:build\s+\[local cache\]/);
+          expect(hit.output).toMatch(/nx run core-lib:build.*\s+\[local cache\]/);
           expect(existsSync(join(folder, record))).toBe(false);
         },
       );
@@ -52,37 +53,63 @@ describe("ordinary build of a cdylib", () => {
     HARNESS_TIMEOUT,
   );
 
+  const collision: FileChanges = {
+    "shared/input.txt": "undeclared",
+    "rust/crates/cli/src/main.rs":
+      'fn main() { println!("{}", include_str!("../../../../shared/input.txt")); }',
+    "rust/crates/internal/Cargo.toml": (manifest) =>
+      `${manifest}\n[lib]\nname = "cli"\ncrate-type = ["cdylib", "rlib"]\n\n[package.metadata.nx]\nartifacts = ["wasm"]\n`,
+  };
+
   // @mara verifies REQ-BUILD-INPUT-CHECK
   // @mara verifies REQ-CACHE-OUTPUTS
   it(
     "skips only the wasm record shared with another crate's binary",
     async () => {
-      await inFixture(
-        "crate-shapes",
-        {
-          "rust/crates/internal/Cargo.toml": (manifest) =>
-            `${manifest}\n[lib]\nname = "cli"\ncrate-type = ["cdylib", "rlib"]\n\n[package.metadata.nx]\nartifacts = ["wasm"]\n`,
-        },
-        async (workspace) => {
-          const { projects } = await workspace.graph();
-          const records = (crate: string, targetTriple?: string) => {
-            const source = projects[crate].targets.build.metadata.cargo.records;
-            return nameRecords(source, crate, { targetTriple }, {}, "target", workspace.root).map(
-              ({ path }) => path,
-            );
-          };
-          expect(records("internal", wasm)).toEqual([`target/${wasm}/debug/libcli.d`]);
-          expect(records("cli", wasm)).toEqual([]);
-          expect(records("internal")).toEqual(["target/debug/libcli.d"]);
-          expect(records("cli")).toEqual(["target/debug/cli.d"]);
-          const targets = projects.internal.targets;
-          expect(targets.build.cache).toBe(false);
-          expect(targets.build.metadata.cargo.uncached).toContain("cli.wasm");
-          expect(targets["wasm-build"].cache).toBe(true);
-          expect(targets["wasm-build"].metadata.cargo.sharedLibrary).toBeUndefined();
-        },
-      );
+      await inFixture("crate-shapes", collision, async (workspace) => {
+        const { projects } = await workspace.graph();
+        const records = (crate: string, targetTriple?: string, target = "build") => {
+          const source = projects[crate].targets[target].metadata.cargo.records;
+          return nameRecords(source, crate, { targetTriple }, {}, "target", workspace.root).map(
+            ({ path }) => path,
+          );
+        };
+        expect(records("internal", wasm)).toEqual([`target/${wasm}/debug/libcli.d`]);
+        expect(records("cli", wasm)).toEqual([]);
+        expect(records("internal", wasm, "wasm-build")).toEqual([
+          `target/${wasm}/debug/cli.d`,
+          `target/${wasm}/debug/libcli.d`,
+        ]);
+        expect(records("internal")).toEqual(["target/debug/libcli.d"]);
+        expect(records("cli")).toEqual(["target/debug/cli.d"]);
+        const targets = projects.internal.targets;
+        expect(targets.build.cache).toBe(false);
+        expect(projects.cli.targets.build.cache).toBe(false);
+        expect(targets.build.metadata.cargo.uncached).toContain("cli.wasm");
+        expect(targets["wasm-build"].cache).toBe(true);
+        expect(targets["wasm-build"].metadata.cargo.sharedLibrary).toBeUndefined();
+
+        const native = await runNx(workspace, ["run", "cli:build"]);
+        expectStatus(native, 1);
+        expect(native.output).toContain("The crate cli read:");
+        expect(native.output).toContain("shared/input.txt");
+      });
     },
     HARNESS_TIMEOUT,
   );
+
+  if (wasmTargetInstalled()) {
+    // @mara verifies REQ-BUILD-INPUT-CHECK
+    it(
+      "leaves the shared cli.d unread after Cargo writes it for wasm",
+      async () => {
+        await inFixture("crate-shapes", collision, async (workspace) => {
+          const built = await runNx(workspace, ["run", "cli:build", `--targetTriple=${wasm}`]);
+          expectStatus(built, 0);
+          expect(existsSync(join(workspace.root, "rust/target", wasm, "debug/cli.d"))).toBe(true);
+        });
+      },
+      HARNESS_TIMEOUT,
+    );
+  }
 });

@@ -1,6 +1,7 @@
 import type { CargoPackage, CargoTarget } from "../cargo/metadata";
 import { directoryGroups } from "./artifact-names";
 import type { ReportedWorkspace } from "./discovery";
+import { wasmTriple } from "./wasm";
 
 /**
  * What the executor of `build` needs to name the dependency files that
@@ -42,29 +43,47 @@ export interface BuildRecordSource {
    * it built last.
    */
   shared: string[];
+  /** Ordinary builds on wasm use these names instead, since a cdylib loses its lib prefix. */
+  sharedWasm?: string[];
 }
 
 /** The `kind` values of a library target in the `cargo metadata` report. */
 const libraryKinds = new Set(["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"]);
 
-/** The name of the record that cargo exports for a library: `lib<name>.d`, with `-` as `_`. */
-export function libraryRecordName(name: string): string {
-  return `lib${name.replace(/-/g, "_")}.d`;
+export function isWasmTriple(triple: string | undefined): boolean {
+  return triple !== undefined && /^wasm(32|64)-/.test(triple);
 }
 
 /**
- * The name of the record that cargo exports for a library's `cdylib` built
- * for a triple whose dynamic libraries have no `lib` prefix, such as
- * `wasm32-unknown-unknown`, where the library is `<name>.wasm`:
- * `<name>.d`, with `-` as `_`.
+ * The records that cargo exports for a library with these crate types built
+ * for `triple`, `undefined` for the host:
+ * `lib<name>.d`, and for a `cdylib` built for a wasm triple, whose file is
+ * `<name>.wasm` without the `lib` prefix, `<name>.d` in its place, beside
+ * `lib<name>.d` where the library has another crate type as well, as cargo
+ * 1.100.0 writes them for `wasm32-unknown-unknown`.
+ * A graph that recorded no crate types names `lib<name>.d`.
  */
-export function unprefixedLibraryRecordName(name: string): string {
-  return `${name.replace(/-/g, "_")}.d`;
+export function libraryRecordNames(
+  name: string,
+  crateTypes: readonly string[] | undefined,
+  triple: string | undefined,
+): string[] {
+  const stem = name.replace(/-/g, "_");
+  const prefixed = `lib${stem}.d`;
+  if (!isWasmTriple(triple) || !crateTypes?.includes("cdylib")) {
+    return [prefixed];
+  }
+  return [`${stem}.d`, ...(crateTypes.some((type) => type !== "cdylib") ? [prefixed] : [])];
 }
 
 /** The name of the record that cargo exports for a binary: `<name>.d`. */
 export function binaryRecordName(name: string): string {
   return `${name}.d`;
+}
+
+interface SharedRecords {
+  native: string[];
+  wasm: string[];
 }
 
 /**
@@ -79,26 +98,33 @@ export function binaryRecordName(name: string): string {
 export function sharedRecordNames(
   workspaces: readonly ReportedWorkspace[],
   sharers: ReadonlyMap<ReportedWorkspace, readonly ReportedWorkspace[]>,
-): Map<string, string[]> {
-  const result = new Map<string, string[]>();
+): ReadonlyMap<string, SharedRecords> {
+  const result = new Map<string, SharedRecords>();
   for (const group of directoryGroups(workspaces, sharers)) {
-    const counts = new Map<string, number>();
-    for (const workspace of group) {
-      for (const pkg of workspace.report.packages) {
-        for (const name of recordNames(pkg)) {
-          counts.set(name, (counts.get(name) ?? 0) + 1);
-        }
-      }
-    }
-    const shared = [...counts]
-      .filter(([, count]) => count > 1)
-      .map(([name]) => name)
-      .sort();
+    const packages = group.flatMap((workspace) => workspace.report.packages);
+    const shared = {
+      native: sharedNames(packages, undefined),
+      wasm: sharedNames(packages, wasmTriple),
+    };
     for (const workspace of group) {
       result.set(workspace.root, shared);
     }
   }
   return result;
+}
+
+function sharedNames(packages: readonly CargoPackage[], triple: string | undefined): string[] {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const pkg of packages) {
+    for (const name of recordNames(pkg, triple)) {
+      if (seen.has(name)) {
+        shared.add(name);
+      }
+      seen.add(name);
+    }
+  }
+  return [...shared].sort();
 }
 
 /**
@@ -107,9 +133,15 @@ export function sharedRecordNames(
  * @param shared The record names that targets of several crates with the
  *   crate's artifact directory give ({@link sharedRecordNames}).
  */
-export function buildRecordSource(pkg: CargoPackage, shared: readonly string[]): BuildRecordSource {
+export function buildRecordSource(
+  pkg: CargoPackage,
+  shared: SharedRecords | undefined,
+  target: "build" | "napi-build" | "wasm-build",
+): BuildRecordSource {
   const library = pkg.targets.find(isLibrary);
-  const own = new Set(recordNames(pkg));
+  const native = recordNames(pkg, undefined);
+  // wasm-build stages --lib alone, so a binary cannot replace its record.
+  const wasm = target === "build" ? recordNames(pkg, wasmTriple) : undefined;
   return {
     ...(library === undefined
       ? {}
@@ -136,18 +168,23 @@ export function buildRecordSource(pkg: CargoPackage, shared: readonly string[]):
           .map((dependency) => dependency.rename ?? dependency.name),
       ),
     ].sort(),
-    shared: shared.filter((name) => own.has(name)),
+    shared: shared?.native.filter((name) => native.has(name)) ?? [],
+    ...(wasm === undefined
+      ? {}
+      : { sharedWasm: shared?.wasm.filter((name) => wasm.has(name)) ?? [] }),
   };
 }
 
-// The names of the records that a package's library and binaries give.
-function recordNames(pkg: CargoPackage): string[] {
-  return pkg.targets.flatMap((target) =>
-    isLibrary(target)
-      ? [libraryRecordName(target.name)]
-      : target.kind.includes("bin")
-        ? [binaryRecordName(target.name)]
-        : [],
+// Count a name only once per crate, even if its own binary and cdylib share it.
+function recordNames(pkg: CargoPackage, triple: string | undefined): Set<string> {
+  return new Set(
+    pkg.targets.flatMap((target) =>
+      isLibrary(target)
+        ? libraryRecordNames(target.name, target.kind, triple)
+        : target.kind.includes("bin")
+          ? [binaryRecordName(target.name)]
+          : [],
+    ),
   );
 }
 

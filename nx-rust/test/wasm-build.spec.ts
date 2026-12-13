@@ -8,10 +8,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, join } from "node:path";
-import { libraryRecordNames } from "../src/executors/build-records";
 import { cargoArguments } from "../src/executors/command";
 import { groupSelection } from "../src/executors/groups";
 import type { PreparedTask } from "../src/executors/task";
+import { libraryRecordNames } from "../src/graph/build-records";
 import {
   backdateSources,
   buildFreshness,
