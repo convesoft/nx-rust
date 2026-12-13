@@ -350,20 +350,24 @@ it(
 );
 
 // @mara verifies REQ-DIAGNOSTICS
-it(
-  "names TMPDIR when Nx rejects the private scan directory",
-  async () => {
+it.each(["TMPDIR", "a parent of TMPDIR"])(
+  "explains how to fix scan permissions when Nx rejects %s",
+  async (unsafe) => {
     await inFixture("batch-groups", undefined, async (workspace) => {
       // Only the child of the fixture's private directory is shared.
-      const temp = join(workspace.root, "..", "shared");
-      mkdirSync(temp);
-      chmodSync(temp, 0o777);
+      const shared = join(workspace.root, "..", "shared");
+      const temp = unsafe === "TMPDIR" ? shared : join(shared, "private");
+      mkdirSync(temp, { recursive: true, mode: 0o700 });
+      chmodSync(shared, 0o777);
       const build = () => runNx(workspace, ["run", "base:build"], { TMPDIR: temp });
       const rejected = await build();
       expect(rejected.status).toBe(1);
       expect(rejected.output).toContain("Set TMPDIR to a private directory you own");
+      expect(rejected.output).toContain(
+        "check the ownership and permissions of its parent directories",
+      );
       expect(rejected.output).not.toContain("NX_ALLOW_INSECURE_DIRECTORIES");
-      chmodSync(temp, 0o700);
+      chmodSync(shared, 0o700);
       const retry = await build();
       expect(retry.status).toBe(0);
       expect(retry.output).not.toMatch(/base:build\s+\[local cache\]/);

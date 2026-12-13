@@ -43,7 +43,7 @@ async function inspect({ tasks, ...workspace }: Scan): Promise<Result[]> {
         if (directory && error instanceof Error && error.message.includes(directory)) {
           return failed(
             check,
-            `Nx could not use the private scan directory under ${tmpdir()}. Set TMPDIR to a private directory you own outside the repository`,
+            `Nx could not use the private scan directory under ${tmpdir()}. Set TMPDIR to a private directory you own outside the repository and check the ownership and permissions of its parent directories`,
           );
         }
         if (
