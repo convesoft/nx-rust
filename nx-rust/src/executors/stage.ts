@@ -558,7 +558,7 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
   const artifacts = [...a.artifacts, ...b.artifacts];
   const files = [...new Set([...artifacts, ...artifacts.map(recordBeside)])];
   const literals = [...a.literals, ...b.literals];
-  const paths = [...new Set([...files, ...literals, ...globCandidates(a, b, files)])].filter(
+  const paths = [...new Set([...files, ...literals])].filter(
     (path) => !files.some((file) => belowOutput(file, path)),
   );
   const left = a.matches(paths);
@@ -570,118 +570,142 @@ function sharedOutput(a: BuildOutputs, b: BuildOutputs): string | { problem: str
     return right;
   }
   const shared = paths.find((_, index) => left[index] && right[index]);
-  if (shared === undefined) {
-    // A profile may still contain dep-info and other files after a build
-    // excludes its binary. Custom globs can also name files Cargo never lists.
-    for (const output of [...a.outputs, ...b.outputs]) {
-      const directory = literals.includes(output);
-      if (output.startsWith("!") || (directory && paths.includes(output))) {
-        continue;
-      }
-      const candidate = directory ? join(output, "**") : output;
-      if (!coversOutput(a, candidate) || !coversOutput(b, candidate)) {
-        continue;
-      }
-      return directory
-        ? output
-        : (literals.find((dir) => belowOutput(output, dir)) ?? globFolder(output));
+  if (shared !== undefined) {
+    if (!files.includes(shared)) {
+      return shared;
     }
-    return undefined;
+    const folder = a.literals.find(
+      (path) => b.literals.includes(path) && belowOutput(shared, path),
+    );
+    return folder ?? dirname(shared);
   }
-  if (!files.includes(shared)) {
-    return literals.includes(shared) ? shared : globFolder(shared);
-  }
-  const folder = a.literals.find((path) => b.literals.includes(path) && belowOutput(shared, path));
-  return folder ?? dirname(shared);
-}
 
-// Combine the fixed parts of two declarations, then let Nx check the
-// resulting path against both complete output lists, including exclusions.
-// A remaining * is a character in the candidate name, not a pattern.
-function* globCandidates(a: BuildOutputs, b: BuildOutputs, files: string[]): Iterable<string> {
-  const inclusions = (build: BuildOutputs) =>
-    build.outputs.filter((path) => !path.startsWith("!") && !files.includes(path));
-  const peers = inclusions(b);
-  for (const left of inclusions(a)) {
-    for (const right of peers) {
-      if (left === right || (!left.includes("*") && !right.includes("*"))) {
-        continue;
+  // A profile may still contain dep-info and other files after a build
+  // excludes its binary. Custom globs can also name files Cargo never lists.
+  const excluded = new Set([...knownExclusions(a), ...knownExclusions(b)]);
+  const checked = new Set(paths);
+  const declarations = (build: BuildOutputs) =>
+    build.outputs
+      .filter((path) => !path.startsWith("!") && !files.includes(path) && !excluded.has(path))
+      .map((path) => outputPattern(path, checked.has(path)));
+  const exclusions = [...excluded].map(outputSegments);
+  const peers = declarations(b);
+  for (const first of declarations(a)) {
+    for (const second of peers) {
+      if (mayOverlap(first, second, exclusions)) {
+        return first.folder.length >= second.folder.length ? first.folder : second.folder;
       }
-      const first = left.split("/");
-      const second = right.split("/");
-      const [long, short] = first.length >= second.length ? [first, second] : [second, first];
-      const parts = long.map((part, i) => commonName(part, short[i] ?? part));
-      yield parts.join("/");
-      yield parts.map(shortName).join("/");
     }
   }
+  return undefined;
 }
 
-// For example, *.d and pa.* both match pa.*.d. A literal on either
-// side fixes the name, as in rust/target/*/*.d against rust/target/debug.
-function commonName(a: string, b: string): string {
-  const literal = literalSegment(a) ?? literalSegment(b);
-  if (literal !== undefined) {
-    return literal;
-  }
-  if (a === b || !a.includes("*")) {
-    return a;
-  }
-  if (!b.includes("*")) {
-    return b;
-  }
-  const prefixA = a.slice(0, a.indexOf("*"));
-  const prefixB = b.slice(0, b.indexOf("*"));
-  const suffixA = a.slice(a.lastIndexOf("*") + 1);
-  const suffixB = b.slice(b.lastIndexOf("*") + 1);
-  const prefix = prefixA.length >= prefixB.length ? prefixA : prefixB;
-  const suffix = suffixA.length >= suffixB.length ? suffixA : suffixB;
-  return `${prefix}*${suffix}`;
+// Nx can store files under a folder rejected by !(...). In an exclusion
+// the group can even re-include files removed by another exclusion.
+function knownExclusions(build: BuildOutputs): string[] {
+  const exclusions = build.outputs.filter((path) => path.startsWith("!"));
+  return exclusions.some((path) => path.includes("!("))
+    ? []
+    : exclusions.map((path) => path.slice(1));
 }
 
-// In pa.* and *.d the dot can be the same character. Excluding pa.*.d
-// still leaves pa.d, and excluding pa.d still leaves longer names.
-function shortName(part: string): string {
-  const [prefix, suffix] = part.split("*");
-  if (!prefix || !suffix) {
-    return part;
+// Nx includes descendants of matched directories, so matching every
+// direct child also covers every file further down the tree. A trailing
+// ** therefore needs no search below a literal that Nx already checked.
+function outputSegments(path: string): string[] {
+  return path === "." ? [] : path.replace(/(^|\/)(?:\*\*\/\*|\*\*)$/, "$1*").split("/");
+}
+
+// A slash inside an alternative can disappear from a match. Count nested
+// groups too: the first segment of {a,{b}/c} still has an open brace.
+function losesAlignment(part: string): boolean {
+  if (part === "**" || /[!?*]\(/.test(part)) {
+    return true;
   }
-  for (let n = Math.min(prefix.length, suffix.length); n > 0; n--) {
-    if (prefix.endsWith(suffix.slice(0, n))) {
-      return prefix + suffix.slice(n);
+  if (!/[{(]/.test(part)) {
+    return false;
+  }
+  // A class or escape can hide a closing delimiter inside an open group.
+  if (part.includes("[") || part.includes("\\")) {
+    return true;
+  }
+  let braces = 0;
+  let parentheses = 0;
+  for (const character of part) {
+    if (character === "{") braces++;
+    if (character === "}") braces--;
+    if (character === "(") parentheses++;
+    if (character === ")") parentheses--;
+    if (braces < 0 || parentheses < 0) return true;
+  }
+  return braces !== 0 || parentheses !== 0;
+}
+
+function outputPattern(path: string, checked: boolean) {
+  const segments = outputSegments(path);
+  const wildcard = segments.findIndex((part) => literalSegment(part) !== part);
+  const folder = wildcard === -1 ? path : segments.slice(0, wildcard).join("/") || ".";
+  // Only descendants remain after the literal itself has been checked.
+  if (wildcard === -1) {
+    segments.push("*");
+  }
+  // After ** or an alternative spanning folders, the same index can
+  // refer to different parts of a shared path.
+  const unaligned = segments.findIndex(losesAlignment);
+  if (unaligned !== -1) {
+    segments.splice(unaligned, segments.length, "*");
+  }
+  const parts = segments.map((pattern) => {
+    const literal = literalSegment(pattern);
+    if (literal !== undefined) {
+      return { pattern, prefix: literal, suffix: literal, literal };
     }
+    const ends = /[()\\]/.test(pattern) ? [""] : pattern.split(/[*?{}[\]]/);
+    return { pattern, prefix: ends[0], suffix: ends[ends.length - 1], literal };
+  });
+  return { parts, folder, unaligned: unaligned !== -1, checked };
+}
+
+function mayOverlap(
+  a: ReturnType<typeof outputPattern>,
+  b: ReturnType<typeof outputPattern>,
+  exclusions: string[][],
+): boolean {
+  // Nx already checked the literal and all its ancestors. Only a pattern
+  // reaching further down the tree could match a descendant alone.
+  if (
+    (a.checked && !b.unaligned && a.parts.length > b.parts.length) ||
+    (b.checked && !a.unaligned && b.parts.length > a.parts.length)
+  ) {
+    return false;
   }
-  return prefix + suffix;
-}
-
-function globFolder(output: string): string {
-  const parts = output.split("/");
-  const wildcard = parts.findIndex((part) => literalSegment(part) === undefined);
-  return parts.slice(0, wildcard).join("/") || ".";
-}
-
-// Compare declarations only when there is no concrete file to match. An
-// exclusion of one file leaves the rest of a shared directory at risk.
-function coversOutput(build: BuildOutputs, output: string): boolean {
-  for (const pattern of build.outputs) {
-    if (!pattern.startsWith("!")) {
+  for (let i = 0; i < Math.min(a.parts.length, b.parts.length); i++) {
+    const left = a.parts[i];
+    const right = b.parts[i];
+    if (left.pattern === right.pattern) {
       continue;
     }
-    const excluded = pattern.slice(1);
-    // Nx includes descendants of matched directories, so excluding every
-    // direct child also removes every file further down the tree.
-    const subtree = excluded.replace(/\/(?:\*\*\/\*|\*\*|\*)$/, "");
     if (
-      ["*", "**", "**/*"].includes(excluded) ||
-      excluded === output ||
-      belowOutput(output, subtree)
+      left.literal !== undefined &&
+      right.literal !== undefined &&
+      left.literal !== right.literal
     ) {
       return false;
     }
+    if (!left.prefix.startsWith(right.prefix) && !right.prefix.startsWith(left.prefix)) {
+      return false;
+    }
+    if (!left.suffix.endsWith(right.suffix) && !right.suffix.endsWith(left.suffix)) {
+      return false;
+    }
   }
-  return (
-    build.outputs.includes("**") ||
-    build.outputs.includes(output) ||
-    build.literals.some((dir) => belowOutput(output, dir))
+  // A shared path must satisfy both patterns. For */pa.? and abc/*.d,
+  // an exclusion of abc/pa.? therefore covers the entire intersection.
+  const depth = Math.max(a.parts.length, b.parts.length);
+  return !exclusions.some((parts) =>
+    parts.every(
+      (part, i) =>
+        (part === "*" && i < depth) || part === a.parts[i]?.pattern || part === b.parts[i]?.pattern,
+    ),
   );
 }
