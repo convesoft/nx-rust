@@ -680,7 +680,9 @@ configuration can leave a stale result in the cache. The plugin warns when
 external or ignored Cargo settings can affect a build or check. It also
 warns about Clippy and rustfmt files above the repository or hidden from Nx,
 and about rustfmt user files outside a crate's inputs. A nested crate can
-own such a file even inside the outer crate's folder. These warnings stay
+own such a file even inside the outer crate's folder. When a symlink points
+to a visible file in the crate or a dependency, the plugin reads through
+the link on each cache lookup and skips the warning. These warnings stay
 out of the key. An explicit `CLIPPY_CONF_DIR` includes the selected
 configuration in the `lint` key and suppresses the warning at graph creation.
 

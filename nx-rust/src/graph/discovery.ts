@@ -12,7 +12,11 @@ import { shellQuote } from "./artifact-kinds";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports, crossesCargoHome } from "./computation-reports";
 import { realPath } from "./real-path";
-import { clippyConfigurationWarnings, rustfmtConfigurationWarnings } from "./tool-config";
+import {
+  collectClippyConfiguration,
+  type LinkedToolConfig,
+  collectRustfmtConfiguration,
+} from "./tool-config";
 import { filesNxSees } from "./visibility";
 
 /** A Cargo workspace, which may be a standalone crate: a workspace of one. */
@@ -107,6 +111,8 @@ export interface CargoWorkspace {
   /** Unhashed tool warnings by crate manifest. Only the affected tasks repeat them. */
   formattingWarnings: Map<string, string>;
   lintWarnings: Map<string, string>;
+  /** Configuration links to read through when Nx hashes the task, by crate manifest. */
+  linkedToolConfigs: Map<string, LinkedToolConfig[]>;
   /**
    * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the Cargo
    * configuration that cargo reads in the workspace root, which the runtime
@@ -216,6 +222,7 @@ export async function discoverWorkspaces(
       configurationWarnings: [],
       formattingWarnings: new Map(),
       lintWarnings: new Map(),
+      linkedToolConfigs: new Map(),
     });
   }
   const unreportedPathDependencies: CargoDiscovery["unreportedPathDependencies"] = new Map();
@@ -237,8 +244,8 @@ export async function discoverWorkspaces(
     }
   }
   warnings.push(...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)));
-  warnings.push(...(await clippyConfigurationWarnings(workspaces, workspaceRoot)));
-  warnings.push(...(await rustfmtConfigurationWarnings(workspaces, workspaceRoot)));
+  warnings.push(...(await collectClippyConfiguration(workspaces, workspaceRoot)));
+  warnings.push(...(await collectRustfmtConfiguration(workspaces, workspaceRoot)));
   return {
     workspaceRoot,
     workspaces,

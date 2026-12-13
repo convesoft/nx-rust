@@ -30,13 +30,111 @@ describe("CLIPPY_CONF_DIR", () => {
   const threeArguments = (source: string | undefined) =>
     `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`;
 
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "reruns cached lint after a change behind a visible Clippy link with the daemon running",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "rust/crates/api/src/lib.rs": threeArguments,
+        "config/threshold.toml": threshold(5),
+      });
+      const env = { NX_DAEMON: "true", CLIPPY_CONF_DIR: undefined };
+      const task = "api:lint";
+      const lint = () => runNx(workspace, ["run", task], env);
+      try {
+        const file = join(workspace.root, "config/threshold.toml");
+        symlinkSync(file, join(workspace.root, "rust/crates/api/.clippy.toml"));
+        expectStatus(await lint(), 0);
+        const calls = taskCalls(workspace).length;
+        expectStatus(await lint(), 0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        expect(workspace.daemonLog()).not.toBe("");
+        writeFileSync(file, threshold(2));
+        const result = await lint();
+        expectStatus(result, 1);
+        expect(taskOutput(result.output, task)).toContain("too many arguments");
+        expect(result.output).not.toContain("Clippy takes its configuration");
+        const affected = await runNx(
+          workspace,
+          ["show", "projects", "--affected", "--files=config/threshold.toml"],
+          env,
+        );
+        expectStatus(affected, 0);
+        expect(affected.output.split("\n")).toContain("api");
+      } finally {
+        await workspace.nx(["daemon", "--stop"], env);
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each(["link", "target"])(
-    "follows the lint key when Git ignores the Clippy configuration %s",
-    async (ignored) => {
+  it.each([
+    { nested: true, change: "an edit in a nested project" },
+    { nested: false, change: "a redirect inside the crate" },
+  ])(
+    "reruns lint for an ignored Clippy link after $change",
+    async ({ nested }) => {
       const link = "rust/crates/api/.clippy.toml";
-      const target = "config/threshold.toml";
+      const folder = nested ? "rust/crates/api/web" : "rust/crates/api";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ".gitignore": `target/\n${link}\n`,
+        "rust/crates/api/src/lib.rs": threeArguments,
+        ...(nested ? { [`${folder}/project.json`]: '{"name":"web"}' } : {}),
+        [`${folder}/lenient.toml`]: threshold(5),
+        [`${folder}/strict.toml`]: threshold(2),
+      });
+      const env = { CLIPPY_CONF_DIR: undefined, NX_DAEMON: "true" };
+      const lint = () => runNx(workspace, ["run", "api:lint"], env);
+      try {
+        const path = join(workspace.root, link);
+        const target = join(workspace.root, folder, "lenient.toml");
+        symlinkSync(target, path);
+        expectStatus(await lint(), 0);
+        workspace.cargo.clear();
+        expectStatus(await lint(), 0);
+        expect(taskCalls(workspace)).toEqual([]);
+        const affected = await runNx(
+          workspace,
+          ["show", "projects", "--affected", `--files=${folder}/lenient.toml`],
+          env,
+        );
+        expectStatus(affected, 0);
+        expect(affected.output.split("\n")).toContain("api");
+        if (nested) {
+          writeFileSync(target, threshold(2));
+        } else {
+          rmSync(path);
+          symlinkSync(join(workspace.root, folder, "strict.toml"), path);
+        }
+        // Cargo can reuse its own previous lint after a link is redirected.
+        rmSync(join(workspace.root, "rust/target"), { recursive: true, force: true });
+        const result = await lint();
+        expectStatus(result, 1);
+        expect(result.output).toContain("too many arguments");
+        expect(result.output).not.toContain("Clippy takes its configuration");
+        expect(taskCalls(workspace).map((call) => call.args[0])).toContain("clippy");
+      } finally {
+        await workspace.nx(["daemon", "--stop"], env);
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it.each([
+    { ignored: "link", target: "config/threshold.toml", warned: true },
+    { ignored: "target", target: "config/threshold.toml", warned: false },
+    { ignored: "link", target: "rust/crates/api/threshold.toml", warned: false },
+    { ignored: "link", target: "rust/crates/model/threshold.toml", warned: false },
+  ])(
+    "matches the lint key with $ignored ignored and $target as the destination",
+    async ({ ignored, target, warned }) => {
+      const link = "rust/crates/api/.clippy.toml";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         ".gitignore": `target/\n${ignored === "link" ? link : target}\n`,
         "rust/crates/api/src/lib.rs": threeArguments,
@@ -50,15 +148,13 @@ describe("CLIPPY_CONF_DIR", () => {
         symlinkSync(file, join(workspace.root, link));
         const before = await key();
         writeFileSync(file, threshold(2));
-        expect((await key()) === before).toBe(ignored === "link");
+        expect((await key()) === before).toBe(warned);
         const result = await runNx(workspace, ["run", task], env);
         expectStatus(result, 1);
         const output = taskOutput(result.output, task);
         expect(output).toContain("too many arguments");
-        expect(result.output.includes("Clippy takes its configuration")).toBe(ignored === "link");
-        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(
-          ignored === "link",
-        );
+        expect(result.output.includes("Clippy takes its configuration")).toBe(warned);
+        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(warned);
       } finally {
         workspace.remove();
       }
