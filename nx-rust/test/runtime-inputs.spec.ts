@@ -1,10 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failedInputWarnings } from "../src/executors/runtime-input-check";
+import { clippyConfigurationCommand } from "../src/graph/clippy-input";
 import { testModeCommand, toolchainCommand, variablesEnd } from "../src/graph/inputs";
-import { failedInputLine, scriptInputCommand, unrepeatableValue } from "../src/graph/script-input";
+import {
+  failedInputLine,
+  inputRecordRoot,
+  recordedInput,
+  scriptInputCommand,
+  unrepeatableValue,
+} from "../src/graph/script-input";
 import {
   findExecutable,
   FixtureWorkspace,
@@ -50,6 +65,17 @@ function evaluate(command: string, env: Record<string, string | undefined> = {})
     encoding: "utf8",
   });
 }
+
+// @mara verifies REQ-TOOLCHAIN-KEY
+it("records completion after Clippy fails to enter a missing workspace", () => {
+  const records = join(root, "repo", inputRecordRoot, "probe");
+  mkdirSync(records, { recursive: true });
+  const command = recordedInput("rust", "lint", clippyConfigurationCommand("gone", ["here"]));
+  const run = evaluate(command, { NX_RUST_COMMAND_ID: "probe" });
+  expect(run.status).toBe(0);
+  expect(run.stdout).toMatch(new RegExp(randomValue));
+  expect(readdirSync(records)).toHaveLength(1);
+});
 
 describe("a runtime input that runs a script of the plugin", () => {
   it("prints what the script prints and nothing of its standard error where it succeeds", () => {

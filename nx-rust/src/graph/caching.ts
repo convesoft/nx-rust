@@ -28,6 +28,7 @@ import {
   targetInputs,
   artifactFoldersCommand,
 } from "./inputs";
+import { recordedInput } from "./script-input";
 import { digestFolder, lockfileDependency } from "./lockfile-task";
 import { ArtifactDirectory, targetOutputs, uncachedByDesign, uncachedReason } from "./outputs";
 import { napiAddon, napiHeaderFile, napiInputs, napiOutputFiles } from "./napi";
@@ -262,6 +263,11 @@ export async function cacheContext(
     repositoryRoot: workspaceRoot,
     ...npm,
     repositoryDefault: repositoryDefaultInputs(nxJson?.namedInputs),
+    nonShellNames: Object.keys(process.env)
+      .filter(
+        (name) => /^(CARGO_(PROFILE|TARGET)_|NEXTEST_)/.test(name) && /[^A-Za-z0-9_]/.test(name),
+      )
+      .sort(),
     pathDependencyInputs,
     redirectedInputs,
     outsideCrateInputs,
@@ -519,13 +525,16 @@ export function configureCaching(
           : targetInputs(name, subject, context, settings, readsDigest);
     target.inputs = inputs ?? [...(target.inputs ?? []), pluginVersionInput(context.plugin)];
     if (target.cache && (name === "build" || name === "doc")) {
-      target.inputs = [...target.inputs, { runtime: artifactFoldersCommand(workspaceRoot) }];
+      target.inputs = [
+        ...target.inputs,
+        { runtime: recordedInput(subject.root, name, artifactFoldersCommand(workspaceRoot)) },
+      ];
     }
     if (name === "napi-build") {
       target.inputs = [...target.inputs, ...napiInputs(subject.root, context.napiCliNode, header)];
     }
     if (name === "wasm-build") {
-      target.inputs = [...target.inputs, ...wasmInputs(workspaceRoot)];
+      target.inputs = [...target.inputs, ...wasmInputs(workspaceRoot, subject.root)];
     }
     if (name === "lockfile") {
       target.outputs = [`{workspaceRoot}/${digestFolder(workspaceRoot)}`];

@@ -90,7 +90,10 @@ async function prepare(
       taskGraph: { tasks: {}, dependencies: {}, continuousDependencies: {}, roots: [] },
     };
     const options = { ...configurations[crate].targets?.test?.options };
-    return { ...prepareTask(executor, options, context, env), context };
+    return {
+      ...prepareTask(executor, options, context, { ...env, NX_SKIP_NX_CACHE: "true" }),
+      context,
+    };
   });
 }
 
