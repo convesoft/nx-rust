@@ -9,6 +9,7 @@ import {
 import { hostTriple } from "../cargo/host-triple";
 import type { CargoPackage } from "../cargo/metadata";
 import type { MatchGlobPaths } from "../compatibility/nx-bridge";
+import { isWasmArtifact } from "../graph/artifact-names";
 import { finalFileNames } from "../graph/outputs";
 import { leavesFolder, physicalPath } from "../graph/real-path";
 import { testReplacesExecutables } from "../graph/targets";
@@ -183,6 +184,9 @@ export function filesToKeep(
   for (const crate of crates) {
     for (const triple of triples) {
       for (const name of finalFileNames(crate)) {
+        if (isWasmArtifact(name)) {
+          continue;
+        }
         const path = join(directories.artifact, triple, profile, name);
         const inside = relative(root, path);
         if (seen.has(path) || leavesFolder(inside)) {

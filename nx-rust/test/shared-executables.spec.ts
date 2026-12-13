@@ -203,6 +203,7 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         cache: true,
         outputs: [
           "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}/gamma",
+          "{workspaceRoot}/rust/target/{options.targetTriple ?? .}/{options.profile ?? debug}/gamma.wasm",
         ],
       });
       // tools writes its cli into an artifact directory of its own.
@@ -231,8 +232,14 @@ describe("crates whose artifacts share a file name in one artifact directory", (
       expect(warningsOf(graph, "tools")).toContain(warning);
       const folder =
         "{workspaceRoot}/target/{options.targetTriple ?? .}/{options.profile ?? debug}";
-      expect(beta.targets?.build).toMatchObject({ cache: true, outputs: [`${folder}/beta`] });
-      expect(gamma.targets?.build).toMatchObject({ cache: true, outputs: [`${folder}/gamma`] });
+      expect(beta.targets?.build).toMatchObject({
+        cache: true,
+        outputs: [`${folder}/beta`, `${folder}/beta.wasm`],
+      });
+      expect(gamma.targets?.build).toMatchObject({
+        cache: true,
+        outputs: [`${folder}/gamma`, `${folder}/gamma.wasm`],
+      });
       for (const project of ["beta", "gamma"]) {
         expect(warningsOf(graph, project)).not.toContain(warning);
       }
