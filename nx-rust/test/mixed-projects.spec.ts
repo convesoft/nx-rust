@@ -5,6 +5,13 @@ import {
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
+  hakariSetup,
+  lockfileCalls,
+  pathWith,
+  pluginEntry,
+  runNx,
+  StubHakari,
+  taskCalls,
   withoutColours,
 } from "./harness";
 
@@ -151,33 +158,88 @@ describe("a crate that is also a JS package", () => {
     ),
     HARNESS_TIMEOUT,
   );
+});
 
-  it(
-    "fail a crate's cached task where a project.json replaces the lockfile task",
-    withWorkspace(
-      [
-        {
-          "libs/rust/project.json": JSON.stringify({
-            targets: { lockfile: { command: "echo replaced-lockfile" } },
+// @mara verifies REQ-MIXED-PROJECTS
+// @mara verifies REQ-EXTERNAL-DEPS
+// @mara verifies ADR-LOCKFILE-TASK
+// @mara verifies REQ-STABLE-FEATURES
+describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) => {
+  let stub: StubHakari;
+
+  beforeAll(() => {
+    stub = new StubHakari();
+  });
+
+  afterAll(() => stub.remove());
+
+  it.each(["nx:run-script", "nx:run-commands"])(
+    "rejects a replacement by %s before running or restoring a crate task",
+    async (executor) => {
+      const rootPackage = { name: "libs-rust", private: true };
+      const workspace = FixtureWorkspace.create("mixed-folders", {
+        ...(target === "hakari-check" ? hakariSetup("libs/rust") : {}),
+        "libs/rust/package.json": JSON.stringify(rootPackage),
+      });
+      const check = () =>
+        runNx(workspace, ["run", `${addon}:check`], { PATH: pathWith(stub.folder) });
+      try {
+        const first = await check();
+        expect(first.status).toBe(0);
+        const hit = await check();
+        expect(hit.output).toContain("Nx read the output from the cache");
+
+        // Nx keeps the inferred metadata on a script. A project target can copy it too.
+        const { metadata } = (await workspace.graph()).projects["libs-rust"].targets![target];
+        const command = "echo replacement";
+        applyFileChanges(
+          workspace.root,
+          executor === "nx:run-script"
+            ? {
+                "libs/rust/package.json": JSON.stringify({
+                  ...rootPackage,
+                  scripts: { [target]: command },
+                }),
+              }
+            : {
+                "libs/rust/project.json": JSON.stringify({
+                  targets: { [target]: { command, metadata } },
+                }),
+              },
+        );
+        workspace.cargo.clear();
+        const run = await check();
+        expect(run.status).toBe(1);
+        expect(run.output).toContain(`libs-rust:${target}`);
+        expect(run.output).toContain(executor);
+        expect(run.output).toContain("@convesoft/nx-rust:lockfile");
+        expect(run.output).toContain(`targetNames.${target}`);
+        expect(run.output).not.toContain("Nx read the output from the cache");
+        expect(lockfileCalls(workspace)).toEqual([]);
+        expect(taskCalls(workspace)).toEqual([]);
+
+        const renamed = `cargo-${target}`;
+        applyFileChanges(workspace.root, {
+          "nx.json": JSON.stringify({
+            plugins: [{ plugin: pluginEntry(), options: { targetNames: { [target]: renamed } } }],
           }),
-        },
-      ],
-      async (workspace) => {
-        const { status, output } = await workspace.nx([
-          "run",
-          `${addon}:check`,
-          "--output-style=static",
-        ]);
-
-        expect(status).not.toBe(0);
-        expect(output).toContain("replaced-lockfile");
-        expect(withoutColours(output)).toContain(`${addon}:check`);
-        // Nothing stored: the next run fails again instead of restoring a result.
-        expect(
-          (await workspace.nx(["run", `${addon}:check`, "--output-style=static"])).status,
-        ).not.toBe(0);
-      },
-    ),
+        });
+        const targets = (await workspace.graph()).projects["libs-rust"].targets!;
+        expect(targets[target].executor).toBe(executor);
+        expect(targets[renamed].executor).toBe("@convesoft/nx-rust:lockfile");
+        const fixed = await check();
+        expect(fixed.status).toBe(0);
+        expect(fixed.output).toContain(`nx run libs-rust:${renamed}`);
+        expect(fixed.output).not.toContain("echo replacement");
+        expect(lockfileCalls(workspace)).toHaveLength(1);
+        if (target === "hakari-check") {
+          expect(fixed.output).toContain("cargo-hakari hakari generate --diff");
+          expect(fixed.output).toContain("cargo-hakari hakari manage-deps --dry-run");
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
     HARNESS_TIMEOUT,
   );
 });

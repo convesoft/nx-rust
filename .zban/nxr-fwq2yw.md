@@ -1,6 +1,6 @@
 ---
 title: Reject a replaced lockfile task before Cargo runs
-status: todo
+status: in-progress
 type: bug
 priority: deferred
 tags:
