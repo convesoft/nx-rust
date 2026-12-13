@@ -9,6 +9,7 @@ import {
   cargoExecutor,
   type InferredTargetName,
   inferredTargetNames,
+  lockfileExecutor,
   releasePublishExecutor,
   releasePublishTarget,
   type TargetCargoMetadata,
@@ -373,6 +374,47 @@ function isInferredTest(target: TargetConfiguration): boolean {
     target.executor === cargoExecutor &&
     target.metadata?.[targetCargoMetadataKey]?.target === "test"
   );
+}
+
+// Nx can keep the inferred metadata on a replacement script. Check the
+// merged executor against the original target before a cache hit can skip
+// the crate executor and its dependency checks.
+// @mara implements REQ-MIXED-PROJECTS
+// @mara implements REQ-EXTERNAL-DEPS
+// @mara implements REQ-STABLE-FEATURES
+export function failOnReplacedWorkspaceChecks(
+  graph: CargoGraph,
+  projects: CreateDependenciesContext["projects"],
+): void {
+  const workspaces = new Map(
+    graph.projects.filter((own) => own.isWorkspaceProject).map((own) => [own.root, own]),
+  );
+  const problems: string[] = [];
+  for (const [name, project] of Object.entries(projects)) {
+    const workspace = workspaces.get(project.root);
+    if (workspace === undefined) {
+      continue;
+    }
+    for (const [target, inferred] of Object.entries(workspace.targets)) {
+      const kind = inferred.metadata?.[targetCargoMetadataKey]?.target;
+      if (
+        inferred.executor !== lockfileExecutor ||
+        (kind !== "lockfile" && kind !== "hakari-check")
+      ) {
+        continue;
+      }
+      const executor = project.targets?.[target]?.executor;
+      if (executor !== lockfileExecutor) {
+        const check = kind === "lockfile" ? "lockfile digests" : "Hakari drift check";
+        problems.push(
+          `${name}:${target} (${workspace.manifest}) uses ${executor ?? "no executor"} instead of ${lockfileExecutor}. Cached Rust tasks need the ${check}. Rename the conflicting script or target, or set targetNames.${kind} to an unused name in the @convesoft/nx-rust options in nx.json.`,
+        );
+      }
+    }
+  }
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
+  }
 }
 
 // Check the merged targets during graph creation. A cache hit bypasses both

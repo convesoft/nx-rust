@@ -82,9 +82,12 @@ targets, list only the scripts you want as targets in `nx.includedScripts`.
 }
 ```
 
-The same rules apply at a Cargo workspace root. If a script replaces
-`lockfile`, cached crate tasks lose their digests and fail without storing
-a result. Rename the task with `targetNames`.
+At the workspace root, keep the plugin's `lockfile` and, under Hakari,
+`hakari-check` targets. If a script or another target replaces either
+executor, Nx stops while building the project graph. Cached tasks need
+the lockfile digests and the Hakari drift check before Nx can reuse a result.
+To keep a script named `lockfile`, rename the inferred target in `nx.json`.
+Use the same setting for `hakari-check` if needed.
 
 ```json
 { "plugin": "@convesoft/nx-rust", "options": { "targetNames": { "lockfile": "cargo-lockfile" } } }
@@ -215,7 +218,13 @@ the plugin's inputs. Nx never restores an addon built for another platform.
 A Cargo crate or workspace and a JS project in the same folder form one Nx
 project under the name Nx reads from `project.json` or `package.json`.
 Scripts, explicit targets, and later plugins can replace or extend inferred
-targets without a rename or a name conflict warning.
+targets without a rename or a name conflict warning, with two exceptions.
+
+The workspace's `lockfile` and, under Hakari, `hakari-check` must keep the
+plugin's executor under their configured names. If another executor replaces
+either one, graph creation fails before Nx runs tasks or restores results.
+The error names the target and the replacement executor and explains how to
+rename the inferred target with `targetNames`.
 
 Changes to the crate or its dependencies reach JS consumers through
 `nx affected` and `^` inputs. A consumer's `^build` runs the merged project's
