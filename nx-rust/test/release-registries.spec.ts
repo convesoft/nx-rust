@@ -66,6 +66,37 @@ function namedRegistries(copy: PublishCopy): string[] {
 afterAll(removeSharedRegistry);
 
 describe("the registries of nx release publish", () => {
+  // @mara verifies REQ-RELEASE
+  it(
+    "probes, verifies, uploads and skips existing versions with Cargo colours and hyperlinks",
+    async () => {
+      await withPublishCopy({ registryEnv: { registryDefault: null } }, async (copy) => {
+        const env = { CARGO_TERM_COLOR: "always", CARGO_TERM_HYPERLINKS: "true" };
+        const dry = await nxRelease(copy, ["publish", "--dry-run"], env);
+        expect(dry.status).toBe(0);
+        expect(registryCalls(copy).some(isProbe)).toBe(true);
+        expect(dry.output).toContain("Verifying pub-core v0.1.0");
+        expect(uploadNames(copy)).toEqual([]);
+
+        const published = await copy.workspace.nx(["release", "publish"], { ...copy.env, ...env });
+        expect(published.status).toBe(0);
+        expect(published.output).toContain("Uploaded\u001b[");
+        expect(uploadNames(copy)).toEqual([
+          "nx-rust-test:pub-base@0.1.0",
+          "nx-rust-test:pub-core@0.1.0",
+          "nx-rust-test:pub-tool@0.1.0",
+        ]);
+
+        copy.workspace.cargo.clear();
+        const again = await nxRelease(copy, ["publish"], env);
+        expect(again.status).toBe(0);
+        expect(again.output).toContain("pub-base 0.1.0 is in the registry `nx-rust-test` already");
+        expect(publishCalls(copy)).toEqual([]);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "publishes every crate to the registry that CARGO_REGISTRY_DEFAULT names, without a probe, and fails a crate whose publish list leaves it out",
     async () => {

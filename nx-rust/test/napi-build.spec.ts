@@ -522,6 +522,31 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-ARTIFACT-TARGETS
+  it(
+    "includes a shared library's types in both addons when cargo tree colours the repeated dependency",
+    async () => {
+      const workspace = create({
+        "rust/crates/addon-b/Cargo.toml": (text) =>
+          text.replace("[dependencies]", '[dependencies]\ncore-napi = { path = "../core-napi" }'),
+        "rust/crates/addon-b/src/lib.rs": (text) => `${text}\npub use core_napi::*;\n`,
+      });
+      try {
+        const run = await nx(workspace, ["run-many", "-t", "napi-build"], {
+          CARGO_TERM_COLOR: "always",
+          CARGO_TERM_HYPERLINKS: "true",
+        });
+        expectSuccess(run);
+        for (const addon of [addonA, addonB]) {
+          expect(read(workspace, `${addon}/index.d.ts`)).toContain("coreFn");
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   it(
     "fails where a library's build script does not call napi_build::setup(), naming the library",
     async () => {
