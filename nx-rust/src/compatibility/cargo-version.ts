@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { runCargoForGraph } from "../cargo/run-cargo";
 
 /** The oldest Cargo that the plugin supports (`REQ-COMPATIBILITY`). */
@@ -5,14 +6,12 @@ export const minimumCargo = { major: 1, minor: 91 };
 
 const minimum = `${minimumCargo.major}.${minimumCargo.minor}`;
 
-/**
- * The cargo that produced a `cargo metadata` report is older than the
- * supported ones.
- */
+/** Cargo is too old or its metadata lacks a required field. */
 export class UnsupportedCargoError extends Error {
   constructor(
     /** What `cargo --version` printed, or why it could not be run. */
     readonly found: { version: string } | { failure: string },
+    readonly toolchain?: string,
   ) {
     super(
       "version" in found
@@ -38,8 +37,47 @@ export class UnsupportedCargoError extends Error {
       "version" in found
         ? `nx-rust needs Cargo ${minimum} or later, but the cargo that reads ${subject} is ${found.version}.`
         : `nx-rust needs Cargo ${minimum} or later, but the cargo that reads ${subject} is older: its \`cargo metadata\` report has no build_directory, which Cargo reports from ${minimum} on. \`cargo --version\` failed: ${found.failure}.`,
-      `Update that toolchain, for example with \`rustup update\`, or pin Rust ${minimum} or later in the rust-toolchain.toml that chooses it.`,
+      this.toolchain
+        ? `The environment sets RUSTUP_TOOLCHAIN=${this.toolchain}. Set RUSTUP_TOOLCHAIN to a toolchain with Cargo ${minimum} or later, or remove the override.`
+        : `Update that toolchain, for example with \`rustup update\`, or pin Rust ${minimum} or later in the rust-toolchain.toml that chooses it.`,
     ].join("\n");
+  }
+}
+
+// Stable Cargo reports build_directory from 1.91 on. Both graph creation
+// and tasks can skip the version query when their own report has it.
+function hasBuildDirectory(report: { build_directory?: unknown }): boolean {
+  return typeof report.build_directory === "string";
+}
+
+/**
+ * Check Cargo in the task's environment, which can select a different
+ * toolchain from graph creation. Without a report (fmt or an unreadable
+ * manifest), probe only when RUSTUP_TOOLCHAIN selects a toolchain.
+ */
+// @mara implements REQ-COMPATIBILITY
+// @mara implements REQ-DIAGNOSTICS
+export function checkTaskCargo(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  report?: { build_directory?: unknown },
+): void {
+  if (report === undefined ? !env.RUSTUP_TOOLCHAIN : hasBuildDirectory(report)) {
+    return;
+  }
+  const run = spawnSync("cargo", ["--version"], { cwd, env, encoding: "utf8" });
+  if (run.status !== 0) {
+    // With no metadata to show that Cargo is old, let Cargo explain the failure.
+    if (report === undefined) {
+      return;
+    }
+    const failure =
+      run.error?.message || run.stderr?.trim() || `cargo exited with status ${run.status}`;
+    throw new UnsupportedCargoError({ failure }, env.RUSTUP_TOOLCHAIN);
+  }
+  const version = run.stdout.trim();
+  if (report !== undefined || !atLeastMinimum(version)) {
+    throw new UnsupportedCargoError({ version }, env.RUSTUP_TOOLCHAIN);
   }
 }
 
@@ -47,10 +85,8 @@ export class UnsupportedCargoError extends Error {
  * Fails when `report`, a `cargo metadata` report that cargo produced in
  * `cwd`, comes from a Cargo older than 1.91.
  *
- * The report of a stable Cargo has `build_directory` from 1.91 on, so a report with it
- * costs no further cargo
- * call. Only a report without it makes a second call, to name the version
- * that the error reports.
+ * Only a report without `build_directory` needs a second call to name the
+ * version in the error.
  *
  * @throws {UnsupportedCargoError} When the report has no `build_directory`.
  */
@@ -59,7 +95,7 @@ export async function checkCargoReport(
   report: { build_directory?: unknown },
   cwd: string,
 ): Promise<void> {
-  if (typeof report.build_directory === "string") {
+  if (hasBuildDirectory(report)) {
     return;
   }
   let found: UnsupportedCargoError["found"];
