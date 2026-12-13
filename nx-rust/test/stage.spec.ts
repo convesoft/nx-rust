@@ -397,6 +397,8 @@ describe("sharedBuildFolders", () => {
     [["dist/{x,y/z}/pa.d"], ["dist/x/*.d"]],
     [["dist/{a,{b}/c}/pa.d"], ["dist/a/p?.d"]],
     [["dist/[}]{a,b/c}/pa.d"], ["dist/?a/*.d"]],
+    [["dist/{a[}],b/c}/pa.d"], ["dist/a?/pa.d"]],
+    [["dist/{a\\},b/c}/pa.d"], ["dist/a?/pa.d"]],
     [["dist/pa.d/*", "!dist/?(a)/**"], ["dist/?(a)"]],
     [["dist", "!dist/!(pa.node)"], ["dist/pa.node"]],
     [["dist/b", "!dist/!(b)"], ["dist/[ab]"]],

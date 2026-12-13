@@ -222,7 +222,7 @@ Refuse possible overlaps unless an exclusion covers the shared paths. For exampl
 
 Compare each pair of inclusions once per checked build and peer. Check exclusions only for pairs that can overlap. Stop aligning segments at `**`, an alternative that spans folders, a group that can match an empty segment or a negated group such as `!(pa.d)`. Nx can store descendants of a folder that the group rejects by name.
 
-For known files, match exclusions containing negated groups separately from inclusions. For example, `dist` with `!dist/!(pa.node)` stores `dist/pa.node`. For unknown paths, avoid using that list's exclusions to rule out a collision. A negated group can put back paths that another exclusion removes on its own.
+For known files under negated groups, match inclusions and exclusions separately. Check parent paths directly because appending `/**` can change which files Nx matches. For example, `dist` with `!dist/!(pa.node)` stores `dist/pa.node`, and `dist/!(debug)` can store `dist/debug/pa`. For unknown paths, avoid using a list's exclusions to rule out a collision if any exclusion contains a negated group. It can put back paths that another exclusion removes on its own.
 
 The check never expands alternatives, enumerates filenames or searches the filesystem. It can refuse disjoint patterns when fixed prefixes and suffixes do not settle the match or when several exclusions together remove the overlap.
 

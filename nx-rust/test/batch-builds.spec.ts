@@ -898,18 +898,21 @@ describe("the reviewer's reproductions", () => {
     HARNESS_TIMEOUT,
   );
 
+  const target = "{workspaceRoot}/rust/target";
   // @mara verifies ADR-STAGED-BUILDS
-  it(
-    "keeps the binary that a negated group leaves in the cache",
-    async () => {
+  it.each([
+    { outputs: [`${target}/debug`, `!${target}/debug/!(pa)`] },
+    { outputs: [`${target}/!(debug)`, `!${target}/debu[gh]/*`, `!${target}/!(debug)/*`] },
+  ])(
+    "keeps the binary that a negated group leaves in the cache with $outputs",
+    async ({ outputs }) => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"));
       try {
         await buildAlt(workspace, { allFeatures: true });
         const project = join(workspace.root, "rust/crates/pa/project.json");
         const config = JSON.parse(readFileSync(project, "utf8"));
-        const folder = "{workspaceRoot}/rust/target/debug";
-        config.targets.build = { outputs: [folder, `!${folder}/!(pa)`] };
-        config.targets["build-alt"].outputs = [`${folder}/pa`];
+        config.targets.build = { outputs };
+        config.targets["build-alt"].outputs = [`${target}/debug/pa`];
         writeFileSync(project, JSON.stringify(config));
         expectStatus(await runNx(workspace, ["run", "pa:build"]), 0);
         expect(prints(workspace, "pa")).toBe("plain");

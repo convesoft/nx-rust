@@ -625,6 +625,10 @@ function losesAlignment(part: string): boolean {
   if (!/[{(]/.test(part)) {
     return false;
   }
+  // A class or escape can hide a closing delimiter inside an open group.
+  if (part.includes("[") || part.includes("\\")) {
+    return true;
+  }
   let braces = 0;
   let parentheses = 0;
   for (const character of part) {
@@ -632,7 +636,6 @@ function losesAlignment(part: string): boolean {
     if (character === "}") braces--;
     if (character === "(") parentheses++;
     if (character === ")") parentheses--;
-    // A closing delimiter in a character class can hide a later opener.
     if (braces < 0 || parentheses < 0) return true;
   }
   return braces !== 0 || parentheses !== 0;
