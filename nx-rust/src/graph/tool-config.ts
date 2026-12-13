@@ -51,21 +51,23 @@ function firstConfiguration(folders: string[], tool: Tool): string | undefined {
 
 // Check shared ancestors once per tool. Only an uncovered source or crate
 // inside the repository can reach the fallback file.
-function reachesFallback(root: string, tool: Tool) {
-  const known = new Map<string, boolean>();
-  function uncovered(folder: string): boolean {
-    const previous = known.get(folder);
-    if (previous !== undefined) {
-      return previous;
+function selectedConfiguration(root: string, tool: Tool) {
+  const folders = foldersAbove(root);
+  if (tool === "rustfmt") {
+    folders.push(...rustfmtUserFolders(process.env));
+  }
+  const fallback = firstConfiguration(folders, tool);
+  const known = new Map<string, string | undefined>();
+  function nearest(folder: string): string | undefined {
+    if (!known.has(folder)) {
+      const file = lookIn(folder, tool) ?? (folder === root ? fallback : nearest(dirname(folder)));
+      known.set(folder, file === "stop" ? undefined : file);
     }
-    const result =
-      lookIn(folder, tool) === undefined && (folder === root || uncovered(dirname(folder)));
-    known.set(folder, result);
-    return result;
+    return known.get(folder);
   }
   return (path: string) => {
     const folder = realPath(dirname(path));
-    return !leavesFolder(relative(root, folder)) && uncovered(folder);
+    return leavesFolder(relative(root, folder)) ? undefined : nearest(folder);
   };
 }
 
@@ -90,54 +92,139 @@ function rustfmtUserFolders(env: NodeJS.ProcessEnv): string[] {
   ];
 }
 
-// Each tool reports the file once at graph creation. Only the affected
-// crates repeat the warning, through project metadata outside the key.
-function warnCrates(
-  workspaces: CargoWorkspace[],
-  warnings: "formattingWarnings" | "lintWarnings",
-  applies: (pkg: CargoPackage) => boolean,
-  describe: (subject: string) => string,
-): string[] {
-  const concerned = workspaces
-    .map((workspace) => ({ workspace, crates: workspace.members.filter(applies) }))
-    .filter(({ crates }) => crates.length > 0);
-  if (concerned.length === 0) {
-    return [];
-  }
-  const message = describe(describeWorkspaces(concerned.map(({ workspace }) => workspace.root)));
-  for (const { workspace, crates } of concerned) {
-    for (const pkg of crates) {
-      workspace[warnings].set(pkg.manifest_path, message);
+function selectedFiles(workspaces: CargoWorkspace[], root: string, tool: Tool) {
+  const select = selectedConfiguration(root, tool);
+  const selected = new Map<string, Map<CargoPackage, CargoWorkspace>>();
+  for (const workspace of workspaces) {
+    for (const pkg of workspace.members) {
+      const paths =
+        tool === "clippy"
+          ? [pkg.manifest_path]
+          : pkg.targets.map((target) => target.src_path ?? pkg.manifest_path);
+      for (const path of paths) {
+        const file = select(path);
+        if (file === undefined) {
+          continue;
+        }
+        const inside = relative(root, realPath(file));
+        const shown = leavesFolder(inside) ? file : inside;
+        const crates = selected.get(shown) ?? new Map<CargoPackage, CargoWorkspace>();
+        crates.set(pkg, workspace);
+        selected.set(shown, crates);
+      }
     }
   }
-  return [message];
+  return selected;
+}
+
+// Nx assigns a file to the deepest project containing it. The crate's
+// named input also reaches the files of its dependencies.
+function crateDependents(workspaces: CargoWorkspace[]): Map<string, string[]> {
+  const members = workspaces.flatMap((workspace) =>
+    workspace.members.map((pkg) => ({ folder: realPath(dirname(pkg.manifest_path)), pkg })),
+  );
+  const dependents = new Map<string, string[]>(members.map(({ folder }) => [folder, []]));
+  for (const { folder, pkg } of members) {
+    for (const dependency of pkg.dependencies) {
+      if (dependency.path !== undefined) {
+        dependents.get(realPath(dependency.path))?.push(folder);
+      }
+    }
+  }
+  return dependents;
+}
+
+function cratesHashingFile(file: string, dependents: Map<string, string[]>): Set<string> {
+  const owner = foldersAbove(file).find((folder) => dependents.has(folder));
+  const covered = new Set(owner === undefined ? [] : [owner]);
+  for (const folder of covered) {
+    for (const consumer of dependents.get(folder) ?? []) {
+      covered.add(consumer);
+    }
+  }
+  return covered;
+}
+
+// Each tool reports the file once at graph creation. Only the affected
+// crates repeat the warning, through project metadata outside the key.
+async function warnCrates(
+  workspaces: CargoWorkspace[],
+  repositoryRoot: string,
+  tool: Tool,
+  describe: (file: string, subject: string, reason: string) => string,
+): Promise<string[]> {
+  const root = realPath(repositoryRoot);
+  const selected = selectedFiles(workspaces, root, tool);
+  const inside = [...selected.keys()].filter((file) => !isAbsolute(file));
+  const visible = await filesNxSees(repositoryRoot, inside);
+  let dependents: Map<string, string[]> | undefined;
+  const messages: string[] = [];
+  for (const [file, crates] of selected) {
+    let reason: string;
+    if (isAbsolute(file)) {
+      reason = "The file lies outside the repository.";
+    } else if (!visible.has(file)) {
+      reason = "Nx ignores this file inside the repository.";
+    } else if (tool === "clippy") {
+      continue;
+    } else {
+      const real = join(root, file);
+      reason = "This user file lies outside the folders of those crates.";
+      let covered: Set<string> | undefined;
+      for (const pkg of crates.keys()) {
+        const folder = realPath(dirname(pkg.manifest_path));
+        // Tool files in the crate's ancestors are explicit workspace inputs.
+        if (!leavesFolder(relative(dirname(real), folder))) {
+          crates.delete(pkg);
+          continue;
+        }
+        dependents ??= crateDependents(workspaces);
+        covered ??= cratesHashingFile(real, dependents);
+        if (covered.has(folder)) {
+          crates.delete(pkg);
+        } else if (!leavesFolder(relative(folder, real))) {
+          reason = "A nested crate owns this file.";
+        }
+      }
+      if (crates.size === 0) {
+        continue;
+      }
+    }
+    const roots = [...new Set(crates.values())].map((workspace) => workspace.root);
+    const message = describe(file, describeWorkspaces(roots), reason);
+    messages.push(message);
+    for (const [pkg, workspace] of crates) {
+      const warnings = tool === "clippy" ? workspace.lintWarnings : workspace.formattingWarnings;
+      const previous = warnings.get(pkg.manifest_path);
+      warnings.set(pkg.manifest_path, previous ? `${previous}\n${message}` : message);
+    }
+  }
+  return messages;
 }
 
 // @mara implements REQ-DIAGNOSTICS
 // @mara implements REQ-INPUT-FILES
-export function clippyConfigurationWarnings(
+export async function clippyConfigurationWarnings(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
-): string[] {
+): Promise<string[]> {
   // The lint runtime input already hashes explicit selections.
   if (process.env.CLIPPY_CONF_DIR !== undefined) {
     return [];
   }
-  const root = realPath(repositoryRoot);
-  const file = firstConfiguration(foldersAbove(root), "clippy");
-  if (file === undefined) {
-    return [];
-  }
-  const uncovered = reachesFallback(root, "clippy");
   return warnCrates(
     workspaces.filter((workspace) => !workspace.clippyFolders?.length),
-    "lintWarnings",
-    (pkg) => uncovered(pkg.manifest_path),
-    (subject) =>
+    repositoryRoot,
+    "clippy",
+    (file, subject, reason) =>
       [
         `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} unless the task sets CLIPPY_CONF_DIR or Clippy finds a nearer .clippy.toml or clippy.toml.`,
-        "Without CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes.",
-        "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
+        isAbsolute(file)
+          ? "Without CLIPPY_CONF_DIR, Nx does not hash this file outside the repository. Nx can restore a stale lint result after it changes."
+          : `${reason} Without CLIPPY_CONF_DIR, Nx can restore a stale lint result after it changes.`,
+        isAbsolute(file)
+          ? "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change."
+          : "Remove the ignore rule, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
       ].join("\n"),
   );
 }
@@ -148,45 +235,15 @@ export async function rustfmtConfigurationWarnings(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
 ): Promise<string[]> {
-  const root = realPath(repositoryRoot);
-  const file = firstConfiguration(
-    [...foldersAbove(root), ...rustfmtUserFolders(process.env)],
-    "rustfmt",
+  return warnCrates(workspaces, repositoryRoot, "rustfmt", (file, subject, reason) =>
+    [
+      `nx-rust: rustfmt takes its configuration from ${file} for source files in ${subject} with no nearer .rustfmt.toml or rustfmt.toml.`,
+      `${reason} The fmt-check key can stay the same after a change, so Nx can restore a stale result.`,
+      isAbsolute(file)
+        ? "Add a rustfmt.toml to the repository root or run `nx reset` after each change. --skip-nx-cache applies only to the current command."
+        : "Put the settings in a rustfmt.toml that Nx hashes or run `nx reset` after each change.",
+    ].join("\n"),
   );
-  if (file === undefined) {
-    return [];
-  }
-  const real = realPath(file);
-  const inside = relative(root, real);
-  const shown = leavesFolder(inside) ? undefined : inside;
-  const visible = shown !== undefined && (await filesNxSees(repositoryRoot, [shown])).has(shown);
-  const uncovered = reachesFallback(root, "rustfmt");
-  return warnCrates(
-    workspaces,
-    "formattingWarnings",
-    (pkg) =>
-      !(visible && isWithin(realPath(dirname(pkg.manifest_path)), real)) &&
-      pkg.targets.some((target) => uncovered(target.src_path ?? pkg.manifest_path)),
-    (subject) => {
-      const reason =
-        shown === undefined
-          ? "The file lies outside the repository."
-          : visible
-            ? "This user file lies outside the folders of those crates."
-            : "Nx ignores this file inside the repository.";
-      return [
-        `nx-rust: rustfmt takes its configuration from ${shown ?? file} for source files in ${subject} with no nearer .rustfmt.toml or rustfmt.toml.`,
-        `${reason} The fmt-check key can stay the same after a change, so Nx can restore a stale result.`,
-        "Add a rustfmt.toml to the repository root or run `nx reset` after each change. --skip-nx-cache applies only to the current command.",
-      ].join("\n");
-    },
-  );
-}
-
-// Whether `path` lies in `folder` or below it, both real paths.
-function isWithin(folder: string, path: string): boolean {
-  const inside = relative(folder, path);
-  return inside !== "" && !leavesFolder(inside);
 }
 
 function userHome(): string | undefined {

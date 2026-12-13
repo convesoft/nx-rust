@@ -3,11 +3,6 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Env, FixtureWorkspace, HARNESS_TIMEOUT, runNx, taskCalls, taskOutput } from "./harness";
 
-// Tests for a rustfmt configuration outside the
-// repository (RISK-HOST-ENVIRONMENT), with a real rustfmt: graph creation
-// and the fmt-check and fmt tasks of the crates warn, no other task does,
-// and no key holds the file or the warning (nxr-rpcfg4).
-
 describe("unhashed rustfmt configuration", () => {
   /** A home folder and a configuration folder of their own, outside the repository. */
   let home: string;
@@ -147,6 +142,34 @@ describe("unhashed rustfmt configuration", () => {
             ),
           },
         }).toEqual({ model: { status: 1, warned: true }, api: { status: 0, warned: false } });
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "reports each ignored file selected by a target and skips shadowed files",
+    async () => {
+      const library = "rust/crates/api/src/.rustfmt.toml";
+      const build = "rust/crates/api/rustfmt.toml";
+      const shadowed = "rust/crates/api/src/rustfmt.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ".nxignore": `${library}\n${build}\n${shadowed}\n`,
+        [library]: "tab_spaces = 4\n",
+        [build]: "tab_spaces = 4\n",
+        [shadowed]: "tab_spaces = 2\n",
+      });
+      try {
+        const task = "api:fmt-check";
+        const result = await runNx(workspace, ["run", task], environment());
+        expect(result.status).toBe(0);
+        const output = taskOutput(result.output, task);
+        expect(output).toContain(warning(library));
+        expect(output).toContain(warning(build));
+        expect(output).not.toContain(warning(shadowed));
       } finally {
         workspace.remove();
       }
