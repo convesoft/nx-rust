@@ -160,10 +160,10 @@ export function dotenvProblem(
   const { existing, raw, origin, loadSwitches, vaults } = readTaskDotenv(task, graph, root);
   const dotenvKey = (env.DOTENV_KEY ?? "") !== "" || (raw.DOTENV_KEY ?? "") !== "";
   if (dotenvKey && vaults.length > 0) {
-    return `DOTENV_KEY is set and ${vaults[0]} exists, so Nx reads the task's dotenv variables from that vault, which @convesoft/nx-rust cannot check (\`DES-BATCH\`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.`;
+    return `DOTENV_KEY is set and ${vaults[0]} exists, so Nx reads the task's dotenv variables from that vault, which @convesoft/nx-rust cannot check. The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.`;
   }
   if (loadSwitches.length > 0) {
-    return `${loadSwitches.join(" and ")} ${loadSwitches.length === 1 ? "defines" : "define"} NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all, while the task's own environment can end with the file's value; @convesoft/nx-rust then cannot tell whether Nx loaded them, nor check them (\`DES-BATCH\`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Remove the definition of NX_LOAD_DOT_ENV_FILES from ${loadSwitches.join(" and ")}; to switch the loading of dotenv files off, set NX_LOAD_DOT_ENV_FILES=false in the environment of the nx command, in the shell or the CI settings.`;
+    return `${loadSwitches.join(" and ")} ${loadSwitches.length === 1 ? "defines" : "define"} NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all, while the task's own environment can end with the file's value; @convesoft/nx-rust then cannot tell whether Nx loaded them, nor check them. The task does not run, so that Nx stores no result for it. Remove the definition of NX_LOAD_DOT_ENV_FILES from ${loadSwitches.join(" and ")}; to switch the loading of dotenv files off, set NX_LOAD_DOT_ENV_FILES=false in the environment of the nx command, in the shell or the CI settings.`;
   }
   // Nx loads dotenv files only then (`getTaskSpecificEnv`); no file defines
   // the variable, so the task's environment has the nx process's value.
@@ -184,10 +184,10 @@ export function dotenvProblem(
       continue;
     }
     if (found.kind === "run-dependent") {
-      return `${origin.get(name)} makes Nx look up ${found.lookup} where it expands ${name}, and ${found.lookup} has a value there that depends on how the task runs: ${runDependentVariables[found.lookup]}. The task would get other values alone than in a batch, or in another output style, under one cache key (\`DES-BATCH\`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Remove the reference to ${found.lookup} from ${name}.`;
+      return `${origin.get(name)} makes Nx look up ${found.lookup} where it expands ${name}, and ${found.lookup} has a value there that depends on how the task runs: ${runDependentVariables[found.lookup]}. The task would get other values alone than in a batch, or in another output style, under one cache key. The task does not run, so that Nx stores no result for it. Remove the reference to ${found.lookup} from ${name}.`;
     }
     const via = found.via !== undefined ? ` (via ${found.via})` : "";
-    return `${origin.get(name)} expands ${name}${via} through ${ambiguousReasonText[found.reason]}, from which @convesoft/nx-rust cannot tell statically which variables Nx looks up (\`DES-BATCH\`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Use plain $NAME or \${NAME} references with static variable names, brace unbraced references before following text, or escape literal $ as \\$.`;
+    return `${origin.get(name)} expands ${name}${via} through ${ambiguousReasonText[found.reason]}, from which @convesoft/nx-rust cannot tell statically which variables Nx looks up. The task does not run, so that Nx stores no result for it. Use plain $NAME or \${NAME} references with static variable names, brace unbraced references before following text, or escape literal $ as \\$.`;
   }
   return undefined;
 }

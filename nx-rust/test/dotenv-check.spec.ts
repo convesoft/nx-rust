@@ -73,7 +73,7 @@ describe("the check of a task's dotenv files", () => {
 
   it("fails the reviewer's file, which reads FORCE_COLOR, and names the file, the variable and why", () => {
     expect(check({ "crates/indep/.env.test": "REVIEW_COLOR=${FORCE_COLOR-unset}\n" })).toBe(
-      `crates/indep/.env.test makes Nx look up FORCE_COLOR where it expands REVIEW_COLOR, and FORCE_COLOR has a value there that depends on how the task runs: ${runDependentVariables.FORCE_COLOR}. The task would get other values alone than in a batch, or in another output style, under one cache key (\`DES-BATCH\`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Remove the reference to FORCE_COLOR from REVIEW_COLOR.`,
+      `crates/indep/.env.test makes Nx look up FORCE_COLOR where it expands REVIEW_COLOR, and FORCE_COLOR has a value there that depends on how the task runs: ${runDependentVariables.FORCE_COLOR}. The task would get other values alone than in a batch, or in another output style, under one cache key. The task does not run, so that Nx stores no result for it. Remove the reference to FORCE_COLOR from REVIEW_COLOR.`,
     );
   });
 
@@ -353,7 +353,7 @@ describe("the check of a task's dotenv files", () => {
       "crates/indep/.env.test.vault": "DOTENV_VAULT=x\n",
     });
     expect(check({}, { DOTENV_KEY: "dotenv://:key@x/vault/.env.vault?environment=test" })).toBe(
-      'DOTENV_KEY is set and crates/indep/.env.test.vault exists, so Nx reads the task\'s dotenv variables from that vault, which @convesoft/nx-rust cannot check (`DES-BATCH`, "Dotenv files"). The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.',
+      "DOTENV_KEY is set and crates/indep/.env.test.vault exists, so Nx reads the task's dotenv variables from that vault, which @convesoft/nx-rust cannot check. The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.",
     );
     expect(check({})).toBeUndefined();
     // A root vault, which Nx reads when it removes the root files' values,
@@ -463,7 +463,7 @@ describe("the check of a task's dotenv files", () => {
         { NX_LOAD_DOT_ENV_FILES: "false", REVIEW_COLOR: "unset" },
       ),
     ).toBe(
-      "crates/indep/.env.test and .env define NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all, while the task's own environment can end with the file's value; @convesoft/nx-rust then cannot tell whether Nx loaded them, nor check them (`DES-BATCH`, \"Dotenv files\"). The task does not run, so that Nx stores no result for it. Remove the definition of NX_LOAD_DOT_ENV_FILES from crates/indep/.env.test and .env; to switch the loading of dotenv files off, set NX_LOAD_DOT_ENV_FILES=false in the environment of the nx command, in the shell or the CI settings.",
+      "crates/indep/.env.test and .env define NX_LOAD_DOT_ENV_FILES, which decides in the nx process whether Nx loads the task's dotenv files at all, while the task's own environment can end with the file's value; @convesoft/nx-rust then cannot tell whether Nx loaded them, nor check them. The task does not run, so that Nx stores no result for it. Remove the definition of NX_LOAD_DOT_ENV_FILES from crates/indep/.env.test and .env; to switch the loading of dotenv files off, set NX_LOAD_DOT_ENV_FILES=false in the environment of the nx command, in the shell or the CI settings.",
     );
     // Whatever value the file gives, and where Nx does not load the files.
     expect(
