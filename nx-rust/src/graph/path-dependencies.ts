@@ -499,7 +499,7 @@ export function unseenPathDependencyWarning(
       ? "Changes there can affect features across the workspace, so Nx can restore stale results for any member or the workspace's doc target."
       : `Nx can restore stale results for "${recipient.crate}" and its dependents.`,
     shared && recipient.workspace.members.length === 0
-      ? `${remedy}.`
+      ? `${remedy}, or add a runtime input to the workspace's doc target in ${recipient.workspace.rootManifest} that changes with the dependency's files.`
       : `${remedy}, or add a command whose output changes with its files to runtimeInputs in ${table}.`,
   ].join(" ");
 }

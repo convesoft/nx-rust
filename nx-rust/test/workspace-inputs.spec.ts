@@ -193,6 +193,28 @@ describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strate
   ]);
 });
 
+// @mara verifies REQ-DIAGNOSTICS
+it(
+  "points to the workspace doc target when no member has a project",
+  async () => {
+    const fixture = FixtureWorkspace.create("vendored-crate", {
+      ".nxignore": "rust/crates/\nvendor/parser/\n",
+    });
+    try {
+      const { projects } = await fixture.graph();
+      expect(Object.keys(projects)).toEqual(["rust"]);
+      expect(projects.rust.metadata.cargo.warnings).toContainEqual(
+        expect.stringContaining(
+          "Stop ignoring vendor/parser, or add a runtime input to the workspace's doc target",
+        ),
+      );
+    } finally {
+      fixture.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
+);
+
 describeCacheKeyMatrix("workspace input controls", [
   {
     change: "the doc command covers an ignored dependency when no member has a project",
