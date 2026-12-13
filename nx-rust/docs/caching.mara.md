@@ -15,6 +15,7 @@ A cache hit restores only the [outputs of the target](#what-is-stored).
 | Member manifests             | With `hakari`, the hack crate's `Cargo.toml` and `.config/hakari.toml`. Otherwise, every member's `Cargo.toml`                    |
 | Crates outside the workspace | With `cargo` or `workspace-build`, all members' external path crates, including their declared file, variable, and command inputs |
 | Plugin                       | Version of nx-rust and its npm dependencies when your JS lockfile lists nx-rust                                                   |
+| Node addons                  | For `napi-build`, the versions of `@napi-rs/cli` and its dependencies installed for the crate                                     |
 | Tool configuration           | Clippy configuration for `lint`, rustfmt configuration for `fmt-check`, and `.config/nextest.toml` for nextest                    |
 | Environment                  | The [variables for this target](#environment-variables) and any extra variables and commands you declare                          |
 | Toolchain                    | [Compiler identity](#where-cargo-runs) and, for `doc` and `test`, rustdoc identity                                                |
@@ -272,15 +273,22 @@ are restored from the cache, so they cost a lookup, not a build.
   Rename the script or target, or give the plugin's check an unused name
   with [`targetNames`](configuration.mara.md#target-names) in `nx.json`.
 
-A change to your JS lockfile changes Rust keys only where it changes nx-rust or
-a package that nx-rust depends on. Which Rust tasks `nx affected` then selects
-depends on whether your JS lockfile lists nx-rust. If it does not, the Rust
-targets name no npm package, and a JS lockfile change selects none of them. If
-it does, the choice is `projectsAffectedByDependencyUpdates` in the `@nx/js`
-section of `pluginsConfig` in `nx.json`. Nx's default, `all`, selects every
-Rust task after any change to the JS lockfile, and those whose keys did not
-change are restored from the cache. With `auto`, Nx selects them only when the
-change reaches nx-rust or what it depends on.
+Rust tasks hash nx-rust and its dependencies when Nx analyzes the JS lockfile
+and finds the plugin there. `napi-build` also hashes `@napi-rs/cli` and its
+dependencies when Nx finds that package. Even without a lockfile, `napi-build`
+checks the installed versions that the crate uses to generate the types and
+JS loader. This includes optional and peer dependencies, so a change can
+trigger a rebuild even if the generated files stay the same. Without an Nx
+package node, edits to installed code that preserve versions and dependency
+relationships leave the key unchanged. If a dependency manifest cannot be
+read or lacks a version, the runtime check prevents cache reuse.
+
+For tasks that name these npm packages, `projectsAffectedByDependencyUpdates`
+in the `@nx/js` section of `pluginsConfig` in `nx.json` controls selection.
+Nx's default, `all`, selects those tasks after any JS lockfile change and
+restores unchanged results from the cache. With `auto`, Nx selects them when
+the change reaches a named package or one of its dependencies. A JS lockfile
+change alone skips Rust tasks that name no npm package.
 
 A Cargo workspace or crate at the repository root is the exception, because it
 shares its folder with your JS package. Nx counts the JS lockfile as

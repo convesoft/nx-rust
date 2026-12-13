@@ -107,7 +107,7 @@ export class Registration {
    * @param nxJson `nx.json`, whose `plugins` name the entries of the plugin,
    *   no two of which may receive manifests of one workspace (`checkEntries`
    *   in `entries.ts`), which says whether Nx analyses the JS lockfile
-   *   (`pluginInput` in `plugin-package.ts`), and whose `namedInputs` give
+   *   (`npmInputs` in `plugin-package.ts`), and whose `namedInputs` give
    *   the repository's `default` (`cacheContext` in `caching.ts`).
    * @throws {Error} When the call cannot be this entry's alone (see
    *   {@link Registration.claim}), when the installed Nx is not supported (see

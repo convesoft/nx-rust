@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { nxRequirePaths } from "../compatibility/nx-bridge";
 import type { PluginInput } from "./inputs";
+import { napiCliPackage } from "./napi";
 import { filesNxSees } from "./visibility";
 
 /** The plugin's npm package name. */
@@ -49,16 +50,13 @@ export function pluginVersion(): string {
 }
 
 /**
- * How the plugin's version reaches each task's key.
+ * The npm inputs for the plugin and for the CLI used by `napi-build`.
  *
- * Through `externalDependencies` naming the plugin's package wherever the
- * plugin can establish that Nx has an npm node for it: Nx analyses the JS
- * lockfile, and that lockfile lists the package with a version from a
- * registry. Naming a package without a node would fail the hash of every
- * Rust task, so in any other case, and also
- * when the plugin runs from another folder than the installed package, as
- * when `nx.json` names it by path, the plugin's version goes into the target
- * option `pluginVersion` instead.
+ * Naming a package without an npm node in `externalDependencies` fails
+ * hashing. Only name packages listed in the lockfile that Nx analyses.
+ * For the plugin, also check that Nx runs the installed copy. Otherwise
+ * the `pluginVersion` option carries its version. The CLI always has a
+ * separate runtime input for the copy that the crate resolves.
  *
  * The lockfile counts as analysed as Nx's JS plugin decides it in Nx 24: the
  * `analyzeLockfile` of `pluginsConfig["@nx/js"]` in `nx.json`, which by
@@ -70,25 +68,29 @@ export function pluginVersion(): string {
  * lockfiles.
  */
 // @mara implements REQ-INPUT-FILES
-export async function pluginInput(
+// @mara implements REQ-ARTIFACT-CACHE
+export async function npmInputs(
   workspaceRoot: string,
   nxJson: NxJsonConfiguration | undefined,
-): Promise<PluginInput> {
+): Promise<{ plugin: PluginInput; napiCliNode: boolean }> {
   const option: PluginInput = { kind: "option", version: pluginVersion() };
-  if (!runsFromInstalledPackage(workspaceRoot) || !analysesLockfile(workspaceRoot, nxJson)) {
-    return option;
-  }
   const lockfile = lockfileName(workspaceRoot, nxJson);
-  if (lockfile === undefined || !existsSync(join(workspaceRoot, lockfile))) {
-    return option;
-  }
-  if (!(await filesNxSees(workspaceRoot, [lockfile])).has(lockfile)) {
-    return option;
+  if (
+    !analysesLockfile(workspaceRoot, nxJson) ||
+    lockfile === undefined ||
+    !existsSync(join(workspaceRoot, lockfile)) ||
+    !(await filesNxSees(workspaceRoot, [lockfile])).has(lockfile)
+  ) {
+    return { plugin: option, napiCliNode: false };
   }
   const contents = readFileSync(join(workspaceRoot, lockfile), "utf8");
-  return listsPackage(lockfile, contents, pluginPackageName)
-    ? { kind: "node", packageName: pluginPackageName }
-    : option;
+  return {
+    plugin:
+      runsFromInstalledPackage(workspaceRoot) && listsPackage(lockfile, contents, pluginPackageName)
+        ? { kind: "node", packageName: pluginPackageName }
+        : option,
+    napiCliNode: listsPackage(lockfile, contents, napiCliPackage),
+  };
 }
 
 /**
@@ -101,13 +103,24 @@ export async function pluginInput(
 export function listsPackage(lockfile: string, contents: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   switch (lockfile) {
-    case "pnpm-lock.yaml":
+    case "pnpm-lock.yaml": {
+      // An override can name a version even when no importer installs it.
       // `'@scope/name@1.0.0':` (v9), `/@scope/name@1.0.0:` (v6), `/@scope/name/1.0.0:` (v5).
-      return new RegExp(`^\\s+['"]?/?${escaped}[@/]\\d`, "m").test(contents);
+      const entry = new RegExp(`^  ['"]?/?${escaped}[@/]\\d`);
+      let inPackages = false;
+      for (const line of contents.split("\n")) {
+        if (/^[^\s#]/.test(line)) {
+          inPackages = line.startsWith("packages:");
+        } else if (inPackages && entry.test(line)) {
+          return true;
+        }
+      }
+      return false;
+    }
     case "package-lock.json": {
       try {
         const entry = JSON.parse(contents)?.packages?.[`node_modules/${name}`];
-        return typeof entry?.version === "string" && entry.link !== true;
+        return typeof entry?.version === "string" && !entry.link && !entry.inBundle;
       } catch {
         return false;
       }

@@ -33,7 +33,7 @@ import { ArtifactDirectory, targetOutputs, uncachedByDesign, uncachedReason } fr
 import { napiAddon, napiHeaderFile, napiInputs, napiOutputFiles } from "./napi";
 import { wasmInputs, wasmPackageFolder } from "./wasm";
 import { crateInputs, findCrateFolders, unseenPathDependencyWarning } from "./path-dependencies";
-import { pluginInput } from "./plugin-package";
+import { npmInputs } from "./plugin-package";
 import { leavesFolder, physicalPath, realPath, repositoryFolder } from "./real-path";
 import { redirectedUses } from "./redirected-uses";
 import {
@@ -47,6 +47,8 @@ import { unignoredDirectoryWarnings } from "./unignored-directories";
 
 /** What the caching of every project of one graph computation shares. */
 export interface CacheContext extends InputContext {
+  /** Whether Nx can hash the napi CLI's locked dependencies. */
+  napiCliNode: boolean;
   /** Where each workspace's artifact directory lies, by the workspace's root folder. */
   artifactDirectories: ReadonlyMap<string, ArtifactDirectory>;
   /** The warnings for each project, by the manifest path of its crate or of its workspace. */
@@ -137,8 +139,8 @@ export async function cacheContext(
 ): Promise<CacheContext> {
   const { workspaceRoot } = discovery;
   const uses = redirectedUses({ discovery, projects: [] }, projectRoots(discovery));
-  const [plugin, folders] = await Promise.all([
-    pluginInput(workspaceRoot, nxJson),
+  const [npm, folders] = await Promise.all([
+    npmInputs(workspaceRoot, nxJson),
     findCrateFolders(discovery, uses),
   ]);
   const warnings = new Map<string, string[]>();
@@ -250,7 +252,7 @@ export async function cacheContext(
   }
   return {
     repositoryRoot: workspaceRoot,
-    plugin,
+    ...npm,
     repositoryDefault: repositoryDefaultInputs(nxJson?.namedInputs),
     pathDependencyInputs,
     redirectedInputs,
@@ -513,7 +515,7 @@ export function configureCaching(
       target.inputs = [...target.inputs, { runtime: artifactFoldersCommand(workspaceRoot) }];
     }
     if (name === "napi-build") {
-      target.inputs = [...target.inputs, ...napiInputs(subject.root, header)];
+      target.inputs = [...target.inputs, ...napiInputs(subject.root, context.napiCliNode, header)];
     }
     if (name === "wasm-build") {
       target.inputs = [...target.inputs, ...wasmInputs(workspaceRoot)];
