@@ -491,9 +491,26 @@ Clippy searches from the crate's folder up to the file system's root.
 It stops at the first folder with `.clippy.toml` or `clippy.toml` and uses
 `.clippy.toml` if both exist.
 
-Graph creation and the crate's `lint` task warn if the selected file lies
-above the repository or if Nx ignores it. A change to that file can leave
-a passing result in the cache. A hit can [replay an old warning](setup.mara.md#error-messages-and-warnings).
+Graph creation warns once per selected file above the repository or
+ignored by Nx. The crate's `lint` task repeats the warning. So do consumers
+connected through Cargo workspace members, even if they have their own
+Clippy settings.
+For example, if `api` depends on `model`, changing an ignored
+`model/.clippy.toml` can leave a passing `api:lint` result in the cache.
+A hit [replays the original task output](setup.mara.md#error-messages-and-warnings).
+
+The warning follows normal path dependencies and those of build scripts
+through the workspace.
+With the default `allTargets = true`, it also covers the linted crate's
+dev dependencies and their normal and build dependencies. The warning
+stops there even when Cargo checks the whole workspace.
+Graph creation sees declared dependencies, so a warning can cover an
+optional dependency that this run leaves out.
+
+If the only path from `client` to `model` passes through a crate outside
+the Cargo workspace, `client:lint` can miss the warning even when Clippy
+checks `model`. After editing the ignored file, run
+`nx run client:lint --skip-nx-cache` to check the current result.
 
 Remove the ignore rule or set [`CLIPPY_CONF_DIR`](#environment-variables)
 so the key includes the settings. To override a file above the repository,
@@ -829,8 +846,12 @@ Read through each covered link at cache lookup, even when Nx ignores
 the link, so edits and redirects change the key when the content changes.
 An explicit `CLIPPY_CONF_DIR` at graph creation suppresses
 the Clippy warning because the runtime input hashes the selection.
-The affected crates repeat the warning on `lint` for Clippy and on
-`fmt-check` and `fmt` for rustfmt.
+Report each uncovered file once at graph creation. Repeat the Clippy warning
+on the crate's `lint` task and on direct and transitive consumers reached
+through members of the same Cargo workspace. Follow normal and build
+path dependencies, plus the linted crate's own dev dependencies when
+`allTargets` is true. Only the crate
+whose sources select a rustfmt file repeats its warning on `fmt-check` and `fmt`.
 By default, Nx hashes neither these files nor their warnings, an
 [accepted cache risk](decisions.mara.md#01M78FHG7F36BVH0EP3K2REH3E).
 A `[patch]` in `$CARGO_HOME/config.toml` can still change a crate's key

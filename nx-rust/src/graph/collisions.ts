@@ -42,6 +42,8 @@ export interface ProjectCargoMetadata {
   /** Unhashed warnings for `fmt-check` and `fmt`, or for `lint`, respectively. */
   formattingWarnings?: string[];
   lintWarnings?: string[];
+  /** Warnings reached only through the linted member's dev dependencies. */
+  allTargetsLintWarnings?: string[];
   /**
    * The warnings that `createDependencies` found for targets of the project,
    * which `createMetadata` adds, so that the executor prints each at the

@@ -7,6 +7,7 @@ import {
   expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
+  linesWith,
   runNx,
   taskCalls,
   taskOutput,
@@ -29,6 +30,142 @@ describe("CLIPPY_CONF_DIR", () => {
   const threshold = (value: number) => `too-many-arguments-threshold = ${value}\n`;
   const threeArguments = (source: string | undefined) =>
     `#![deny(clippy::too_many_arguments)]\n${source}\npub fn sum(a: u8, b: u8, c: u8) -> u8 {\n    a + b + c\n}\n`;
+
+  const client = {
+    "rust/crates/client/Cargo.toml":
+      '[package]\nname = "client"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\napi = { path = "../api" }\n',
+    "rust/crates/client/src/lib.rs": "pub use api::describe;\n",
+  };
+
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "replays the ignored model configuration warning on direct and transitive lint hits",
+    async () => {
+      const file = "rust/crates/model/.clippy.toml";
+      const warning = `Clippy takes its configuration from ${file}`;
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ...client,
+        ".gitignore": `target/\n${file}\n`,
+        "rust/crates/model/src/lib.rs": threeArguments,
+        "rust/crates/testkit/Cargo.toml": (manifest) =>
+          `${manifest}\n[dependencies]\nmodel = { path = "../model" }\n`,
+        "rust/clippy.toml": threshold(5),
+        [file]: threshold(5),
+      });
+      const env = { CLIPPY_CONF_DIR: undefined };
+      const tasks = ["api:lint", "client:lint"];
+      const lint = () =>
+        runNx(
+          workspace,
+          ["run-many", "-t", "lint", "-p", "api,client,codegen", "--parallel=1"],
+          env,
+        );
+      try {
+        const first = await lint();
+        expectStatus(first, 0);
+        const before = await workspace.hashTasks(tasks, { env });
+        writeFileSync(join(workspace.root, file), threshold(2));
+        const after = await workspace.hashTasks(tasks, { env });
+        const calls = taskCalls(workspace).length;
+        const hit = await lint();
+        expectStatus(hit, 0);
+        expect(taskCalls(workspace)).toHaveLength(calls);
+        for (const task of tasks) {
+          expect(after[task].value).toBe(before[task].value);
+          const fresh = await runNx(workspace, ["run", task, "--skip-nx-cache"], env);
+          expectStatus(fresh, 1);
+          expect(taskOutput(fresh.output, task)).toContain("too many arguments");
+          expect(linesWith(taskOutput(fresh.output, task), warning)).toHaveLength(1);
+        }
+        const graph = await runNx(workspace, ["show", "projects"], env);
+        expectStatus(graph, 0);
+        expect(linesWith(graph.output, warning)).toHaveLength(1);
+        for (const result of [first, hit]) {
+          for (const task of tasks) {
+            expect(linesWith(taskOutput(result.output, task), warning)).toHaveLength(1);
+          }
+          const unrelated = taskOutput(result.output, "codegen:lint");
+          expect(unrelated).toContain("codegen:lint");
+          expect(unrelated).not.toContain(warning);
+        }
+        const override = await runNx(workspace, ["run", "api:lint"], {
+          CLIPPY_CONF_DIR: join(workspace.root, "rust"),
+        });
+        expectStatus(override, 0);
+        expect(override.output).not.toContain(warning);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "keeps the warning in the workspace where Clippy checks the dependency",
+    async () => {
+      const file = "shared/crates/model/.clippy.toml";
+      const workspace = FixtureWorkspace.create("cross-workspace-path", {
+        ".gitignore": `target/\n${file}\n`,
+        "shared/crates/model/src/lib.rs": threeArguments,
+        [file]: threshold(2),
+      });
+      try {
+        const result = await runNx(workspace, ["run", "server:lint"], {
+          CLIPPY_CONF_DIR: undefined,
+        });
+        expectStatus(result, 0);
+        expect(result.output).toContain(file);
+        expect(taskOutput(result.output, "server:lint")).not.toContain(file);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "follows build dependencies but only the linted member's own dev dependencies",
+    async () => {
+      const build = "rust/crates/codegen/.clippy.toml";
+      const dev = "rust/crates/testkit/.clippy.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ...client,
+        ".nxignore": `${build}\n${dev}\n`,
+        "rust/crates/model/Cargo.toml": (manifest) =>
+          `${manifest}\n[build-dependencies]\ncodegen = { path = "../codegen" }\n`,
+        [build]: threshold(5),
+        [dev]: threshold(5),
+      });
+      const output = async (task: string, ...args: string[]) => {
+        const result = await runNx(workspace, ["run", task, ...args], {
+          CLIPPY_CONF_DIR: undefined,
+        });
+        expectStatus(result, 0);
+        return taskOutput(result.output, task);
+      };
+      try {
+        const api = await output("api:lint", "--batch=false");
+        expect(api).toContain(build);
+        expect(api).toContain(dev);
+        for (const result of [
+          await output("api:lint", "--allTargets=false"),
+          await output("client:lint"),
+        ]) {
+          expect(result).toContain(build);
+          expect(result).not.toContain(dev);
+        }
+        expect(await output("api:check")).not.toContain("Clippy takes its configuration");
+        // Cargo ignores model's build dependency because model has no build script.
+        expect(await output("model:lint")).not.toContain(build);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   // @mara verifies REQ-INPUT-FILES
   it(

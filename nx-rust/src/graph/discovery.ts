@@ -110,7 +110,7 @@ export interface CargoWorkspace {
   configurationWarnings: string[];
   /** Unhashed tool warnings by crate manifest. Only the affected tasks repeat them. */
   formattingWarnings: Map<string, string>;
-  lintWarnings: Map<string, string>;
+  lintWarnings: Map<string, { always: string[]; allTargets: string[] }>;
   /** Configuration links to read through when Nx hashes the task, by crate manifest. */
   linkedToolConfigs: Map<string, LinkedToolConfig[]>;
   /**
