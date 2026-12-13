@@ -142,6 +142,41 @@ describe("one workspace's manifests requested together", () => {
 });
 
 describe("different workspaces requested together", () => {
+  // @mara verifies REQ-MULTI-WORKSPACE
+  it.each(["absolute", "relative"])(
+    "shares one report per root with %s CARGO_HOME",
+    async (kind) => {
+      const { calls, reports } = countingCargo();
+      const member = manifest("root/crates/a");
+      const cwd = dirname(member);
+      const saved = process.env;
+      process.env = { ...saved, CARGO_HOME: kind === "absolute" ? dirname(cwd) : ".." };
+      try {
+        const direct = await requestMetadata(member, cwd);
+        const [root, first, second] = await Promise.all([
+          reports.requestFromRoot(manifest("root")),
+          reports.request(member, cwd),
+          reports.request(member, cwd),
+        ]);
+        expect(first.workspace_root).toBe(direct.workspace_root);
+        expect(second).toBe(first);
+        expect(calls).toHaveLength(new Set([root.workspace_root, direct.workspace_root]).size);
+
+        // A path dependency can be requested from its consumer's folder.
+        const fromMember = new ComputationReports();
+        await fromMember.request(member, cwd);
+        const consumer = join(base, "root");
+        const dependency = await fromMember.request(member, consumer);
+        expect(dependency.workspace_root).toBe(
+          (await requestMetadata(member, consumer)).workspace_root,
+        );
+      } finally {
+        process.env = saved;
+      }
+    },
+    CARGO_TIMEOUT,
+  );
+
   it(
     "are reported at the same time, a nested workspace too, each once",
     async () => {

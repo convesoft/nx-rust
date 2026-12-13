@@ -8,6 +8,7 @@ export class CargoError extends Error {
     readonly notStarted: boolean,
     /** What cargo wrote to standard error. */
     readonly stderr: string,
+    readonly subcommand: string,
   ) {
     super(message);
     this.name = "CargoError";
@@ -54,7 +55,7 @@ export function runCargoForGraph(args: readonly string[], cwd: string): Promise<
     child.on("error", (error: NodeJS.ErrnoException) => {
       const reason =
         error.code === "ENOENT" ? `cargo was not found on PATH (${error.message})` : error.message;
-      settle(() => reject(new CargoError(reason, true, "")));
+      settle(() => reject(new CargoError(reason, true, "", args[0])));
     });
     child.on("close", (code, signal) => {
       const errorOutput = Buffer.concat(stderr).toString("utf8");
@@ -64,7 +65,7 @@ export function runCargoForGraph(args: readonly string[], cwd: string): Promise<
         const reason = signal
           ? `cargo was stopped by ${signal}`
           : `cargo exited with status ${code}`;
-        settle(() => reject(new CargoError(reason, false, errorOutput)));
+        settle(() => reject(new CargoError(reason, false, errorOutput, args[0])));
       }
     });
   });

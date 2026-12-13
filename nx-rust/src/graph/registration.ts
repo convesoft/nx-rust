@@ -135,7 +135,7 @@ export class Registration {
       const pluginOptions = readPluginOptions(options);
       const discovery = await discoverWorkspaces(manifests, workspaceRoot, reports);
       const settings = readSettings(discovery, pluginOptions);
-      const view = await checkEntries(discovery, manifests, nxJson);
+      const view = await checkEntries(discovery, manifests, nxJson, reports);
       const strategies = workspaceStrategies(discovery, settings);
       const context = await cacheContext(
         discovery,
