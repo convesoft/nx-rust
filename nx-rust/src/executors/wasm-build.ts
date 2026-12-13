@@ -12,7 +12,7 @@ import {
   searchPath,
 } from "../tools/optional-tools";
 import { cargoEnvironment } from "./cargo-invocation";
-import { describeList, reportedCdylibFiles } from "./cargo-output";
+import { type CargoArtifact, describeList, reportedCdylibFiles } from "./cargo-output";
 import { type GroupMember, type LiveOutput, type MemberResult, runGroup } from "./group-run";
 
 /** What a `wasm-build` task needs beyond a `build` task, from its checks before cargo. */
@@ -183,11 +183,11 @@ export async function runWasmGroup(
   live: LiveOutput = "none",
 ): Promise<MemberResult[]> {
   // The compile's output, whose JSON messages report the `.wasm` files.
-  let compileOutput = "";
-  const compiled = await runGroup(members, verbose, live, (_step, output) => {
-    compileOutput = output;
+  let artifacts: readonly CargoArtifact[] = [];
+  const compiled = await runGroup(members, verbose, live, (reported) => {
+    artifacts = reported;
   });
-  const libraries = reportedCdylibFiles(compileOutput, /\.wasm$/);
+  const libraries = reportedCdylibFiles(artifacts, /\.wasm$/);
   return members.map((member, index) => {
     const result = compiled[index];
     if (!result.success) {

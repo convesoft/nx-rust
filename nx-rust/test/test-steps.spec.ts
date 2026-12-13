@@ -13,17 +13,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CargoPackage } from "../src/cargo/metadata";
 import { configuredRunner, runnerVariable } from "../src/cargo/configured-runner";
-import {
-  commandEnd,
-  type OutputCrate,
-  type OutputScope,
-  readTestStep,
-} from "../src/executors/cargo-output";
+import { commandEnd, type OutputCrate, type OutputScope } from "../src/executors/cargo-output";
 import { readRecords } from "../src/executors/group-run";
 import { groupSelection } from "../src/executors/groups";
 import type { PreparedTask } from "../src/executors/task";
 import {
   readDoctestStep,
+  readTestStep,
   readTestBinariesStep,
   readTestsBuildStep,
   type RunnerRecords,
@@ -366,6 +362,53 @@ describe("the check of the test binaries' step", () => {
   });
 });
 
+// @mara verifies REQ-BATCHING
+it("attributes diagnostics to the deepest workspace member, including members outside the group", () => {
+  const parent = member("a");
+  const child = { ...member("b"), manifest_path: "/w/crates/a/b/Cargo.toml" };
+  const nested = { ...member("c"), manifest_path: "/w/crates/a/b/c/Cargo.toml" };
+  const [a, c] = readTestsBuildStep(
+    [
+      "warning: in parent",
+      " --> crates/a/src/lib.rs:1:1",
+      "warning: outside",
+      " --> crates/a/b/src/lib.rs:1:1",
+      "warning: nested",
+      " --> crates/a/b/c/src/lib.rs:1:1",
+    ].join("\n"),
+    commandEnd(0, null),
+    [crate("a"), { ...crate("c"), package: nested }],
+    { members: [parent, child, nested], root: "/w" },
+  );
+  expect(a.output).toContain("in parent");
+  expect(a.output).not.toMatch(/outside|nested/);
+  expect(c.output).toContain("nested");
+  expect(c.output).not.toMatch(/outside|in parent/);
+});
+
+// @mara verifies REQ-BATCHING
+it.each(["", " ", ":…", ":...", ": c"])(
+  "recognizes progress ending in %j before errors",
+  (suffix) => {
+    const bar = `    Building [==>                          ] 1/8${suffix}\r`;
+    const failed = commandEnd(101, null);
+    const crates = [crate("a"), crate("b")];
+    const [a] = readTestsBuildStep(
+      "Download 50%\rerror: could not compile `b`\n" + bar + "error: could not compile `c`",
+      failed,
+      crates,
+      scope,
+    );
+    expect(a.message).toContain("because `c`, which is outside the selection");
+    expect(a.message).not.toContain("`b`");
+    const imitation = bar + "error: 1 target failed:\n    `-p a --lib`";
+    expect(readTestStep(imitation, failed, crates).map((outcome) => outcome.passed)).toEqual([
+      false,
+      false,
+    ]);
+  },
+);
+
 describe("the doctest step", () => {
   const read = (output: string, code: number, members = scope) =>
     readDoctestStep(output, commandEnd(code, null), [crate("a"), crate("b")], members).map(
@@ -394,6 +437,15 @@ describe("the doctest step", () => {
       true,
       true,
     ]);
+    for (const tail of [
+      "error: 0 targets failed:",
+      "error: 1 target failed:\n    `-p c --lib`",
+      "error: 1 target failed:\n    `--doc`",
+      "error: 1 target failed:\n    `-p stranger --doc`",
+      "error: 2 targets failed:\n    `-p c --doc`",
+    ]) {
+      expect(read(tail, 101).map((o) => o.passed)).toEqual([false, false]);
+    }
     // An entry without -p names the only member.
     const single: OutputScope = { members: [member("a")], root: "/w" };
     expect(

@@ -2,22 +2,23 @@ import { realpathSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import {
   type CommandEnd,
+  compileFailure,
+  diagnosticLine,
   type CrateOutcome,
   describeList,
   failEvery,
   type OutputCrate,
   type OutputScope,
+  type OutsideMembers,
   outsideMembers,
   plainLine,
   startsBlock,
 } from "./cargo-output";
 import {
-  deniedWarningsLine,
   describeStoppedByWarnings,
   describeWarnedPackages,
   fixOfStoppedByWarnings,
-  type StoppedByWarnings,
-  stoppedByWarnings,
+  buildFailure,
 } from "./denied-warnings";
 import type { RecordEntry } from "./test-runner";
 
@@ -55,7 +56,7 @@ export interface RunnerSetup {
  * crate; one that concerns only a member outside the group is left out,
  * unless it is an error, which can explain a failure and goes to every
  * crate; every other block goes to every crate. Where `warningsDenied` is
- * set, every warning, as {@link deniedWarningsLine} reads its first line,
+ * set, every warning, as {@link diagnosticLine} reads its first line,
  * goes to every crate before any of these rules, since
  * each fails the whole step and its location need not be in the folder of
  * the crate that cargo compiled it for.
@@ -63,10 +64,9 @@ export interface RunnerSetup {
 export function attributeText(
   lines: readonly string[],
   crates: readonly OutputCrate[],
-  scope: OutputScope | undefined,
+  outside: OutsideMembers,
   warningsDenied = false,
 ): string[][] {
-  const outside = outsideMembers(crates, scope);
   const parts = crates.map(() => [] as string[]);
   const blocks: string[][] = [];
   for (const line of lines) {
@@ -81,24 +81,35 @@ export function attributeText(
   );
   for (const block of blocks) {
     const [header] = block;
-    if (warningsDenied && deniedWarningsLine(header).startsWith("warning")) {
+    const plain = diagnosticLine(header);
+    if (warningsDenied && plain.startsWith("warning")) {
       for (const part of parts) {
         part.push(...block);
       }
       continue;
     }
-    const owner = blockOwner(block, crates, folders, scope);
-    if (owner !== undefined) {
-      parts[owner].push(...block);
-      continue;
-    }
+    const status = /^\s*[A-Z][a-z]+ (\S+) v\S+ \(([^)]+)\)/.exec(plain);
+    const named = compileFailure(plain) ?? /^warning: `([^`]+)` \(/.exec(plain)?.[1];
     const location = block
       .map((line) => /^\s*-->\s+(.+?):\d+:\d+$/.exec(plainLine(line))?.[1])
       .find((path) => path !== undefined);
+    const member = location === undefined ? undefined : outside.atPath(location);
+    const owner = crates.findIndex((crate, index) => {
+      if (status !== null) {
+        return crate.name === status[1] && folders[index] === resolve(status[2]);
+      }
+      if (named !== undefined) {
+        return crate.name === named;
+      }
+      return member !== undefined && crate.package?.id === member.id;
+    });
+    if (owner !== -1) {
+      parts[owner].push(...block);
+      continue;
+    }
     const outsideOnly =
-      outside.ownsLine(header) ||
-      (location !== undefined && outside.atPath(location) !== undefined);
-    if (outsideOnly && !plainLine(header).startsWith("error")) {
+      outside.ownsLine(header) || (member !== undefined && outside.ids.has(member.id));
+    if (outsideOnly && !plain.startsWith("error")) {
       continue;
     }
     for (const part of parts) {
@@ -108,127 +119,58 @@ export function attributeText(
   return parts;
 }
 
-// The crate of the group that a block of text concerns alone, if any.
-function blockOwner(
-  block: readonly string[],
-  crates: readonly OutputCrate[],
-  folders: readonly (string | undefined)[],
-  scope: OutputScope | undefined,
-): number | undefined {
-  const [header] = block;
-  const status = /^\s*[A-Z][a-z]+ (\S+) v\S+ \(([^)]+)\)/.exec(plainLine(header));
-  if (status !== null) {
-    const index = crates.findIndex(
-      (crate, at) => crate.name === status[1] && folders[at] === resolve(status[2]),
-    );
-    return index === -1 ? undefined : index;
-  }
-  const named =
-    /^error: could not compile `([^`]+)`/.exec(plainLine(header)) ??
-    /^warning: `([^`]+)` \(/.exec(plainLine(header)) ??
-    /^error: failed to run custom build command for `(\S+) v/.exec(plainLine(header));
-  if (named !== null) {
-    const index = crates.findIndex((crate) => crate.name === named[1]);
-    return index === -1 ? undefined : index;
-  }
-  const location = block
-    .map((line) => /^\s*-->\s+(.+?):\d+:\d+$/.exec(plainLine(line))?.[1])
-    .find((path) => path !== undefined);
-  if (location === undefined) {
-    return undefined;
-  }
-  const file = resolve(scope?.root ?? ".", location);
-  // The deepest folder of a crate of the group that holds the file.
-  let best: number | undefined;
-  folders.forEach((folder, index) => {
-    if (
-      folder !== undefined &&
-      (file.startsWith(`${folder}/`) || file === folder) &&
-      (best === undefined || folder.length > (folders[best] as string).length)
-    ) {
-      best = index;
-    }
-  });
-  if (best === undefined) {
-    return undefined;
-  }
-  // A member nested in the crate's folder holds the file instead.
-  const nested = (scope?.members ?? []).some((member) => {
-    const folder = resolve(member.manifest_path, "..");
-    return (
-      folder.length > (folders[best as number] as string).length &&
-      (file.startsWith(`${folder}/`) || file === folder)
-    );
-  });
-  return nested ? undefined : best;
-}
-
-/** The crates that cargo's text says did not compile, each once, in order. */
-export function notCompiled(lines: readonly string[]): string[] {
-  return [
-    ...new Set(
-      lines.flatMap((line) => {
-        const name =
-          /^error: could not compile `([^`]+)`/.exec(plainLine(line))?.[1] ??
-          /^error: failed to run custom build command for `(\S+) v/.exec(plainLine(line))?.[1];
-        return name === undefined ? [] : [name];
-      }),
-    ),
-  ];
-}
-
 // The crates that did not compile, as a message names them: each in
 // backquotes, and those outside the group marked as such.
-function describeNotCompiled(names: readonly string[], outsideNames: ReadonlySet<string>): string {
+function describeNotCompiled(
+  names: readonly string[],
+  outsideNames: ReadonlySet<string> | undefined,
+): string {
   return describeList(
     names.map((name) =>
-      outsideNames.has(name)
+      outsideNames?.has(name)
         ? `\`${name}\`, which is outside the selection of this run (under workspace-build, cargo test compiles the tests and libraries of every crate of the workspace)`
         : `\`${name}\``,
     ),
   );
 }
 
-/**
- * Fails every crate because a test step stopped before any test ran, with a
- * message that names the crates that did not compile, `what` being the
- * command, and says which of them are outside the group; where cargo says that it denies
- * warnings (`stopped`), the message
- * also names the packages with warnings, those that are no crate of the
- * group as outside the selection of a step that selects the whole workspace
- * (`selectsWorkspace`) or its crates, and what denies them.
- */
+// The command determines what was skipped and which crates Cargo selected.
 export function failStopped(
   crates: readonly OutputCrate[],
   parts: readonly string[],
-  names: readonly string[],
-  outsideNames: ReadonlySet<string>,
-  what: string,
-  stopped?: StoppedByWarnings,
-  selectsWorkspace = true,
+  { names, stopped }: ReturnType<typeof buildFailure>,
+  outsideNames: ReadonlySet<string> | undefined,
+  what: "cargo test" | "cargo test --no-run" | "cargo test --doc" | "cargo nextest run",
 ): CrateOutcome[] {
-  const causes = [
-    ...(names.length === 0 ? [] : [`${describeNotCompiled(names, outsideNames)} did not compile`]),
-    ...(stopped === undefined
-      ? []
-      : [
-          describeStoppedByWarnings(stopped, (packages) =>
-            describeWarnedPackages(packages, crates, selectsWorkspace ? outsideNames : undefined),
-          ),
-        ]),
-  ];
-  const fix = [
-    ...(names.length === 0 ? [] : ["the crate that does not compile"]),
-    ...(stopped === undefined ? [] : [fixOfStoppedByWarnings(stopped)]),
-  ].join(" and ");
-  return crates.map((crate, index) => ({
-    passed: false,
-    output: parts[index] ?? "",
-    message:
-      causes.length === 0
-        ? `${crate.task}: ${what} failed before any test ran, and its output names no crate that did not compile, so it does not show that the tests of ${crate.name} passed.`
-        : `${crate.task}: the tests of ${crate.name} were not run: ${what} stopped before running any test, because ${causes.join(", and because ")}. The tests of every crate of this run's group were not run. Fix ${fix} and run the tasks again.`,
-  }));
+  const causes: string[] = [];
+  const fixes: string[] = [];
+  if (names.length > 0) {
+    causes.push(`${describeNotCompiled(names, outsideNames)} did not compile`);
+    fixes.push("the crate that does not compile");
+  }
+  if (stopped !== undefined) {
+    causes.push(
+      describeStoppedByWarnings(stopped, (packages) =>
+        describeWarnedPackages(packages, crates, outsideNames),
+      ),
+    );
+    fixes.push(fixOfStoppedByWarnings(stopped));
+  }
+  const docs = what === "cargo test --doc";
+  const selected = what === "cargo test" && outsideNames === undefined;
+  const tests = docs ? "doctests" : "tests";
+  const group = selected ? "this cargo command" : "this run's group";
+  const reason = docs ? "stopped" : "stopped before running any test";
+  const skipped = docs ? "" : ` The tests of every crate of ${group} were not run.`;
+  return crates.map((crate, index) => {
+    const message =
+      causes.length > 0
+        ? `the ${tests} of ${crate.name} were not run: ${what} ${reason}, because ${causes.join(", and because ")}.${skipped} Fix ${fixes.join(" and ")} and run the tasks again.`
+        : docs || selected
+          ? `${what} failed before it printed which ${docs ? "doctests" : "test targets"} failed, so its output does not show whether the ${tests} of ${crate.name} passed.`
+          : `${what} failed before any test ran, and its output names no crate that did not compile, so it does not show that the tests of ${crate.name} passed.`;
+    return { passed: false, output: parts[index] ?? "", message: `${crate.task}: ${message}` };
+  });
 }
 
 /**
@@ -254,12 +196,13 @@ export function readTestsBuildStep(
   setting: () => string | undefined = () => undefined,
 ): CrateOutcome[] {
   const lines = splitLines(output);
-  const stopped = end.kind === "failed" ? stoppedByWarnings(lines, setting) : undefined;
+  const failure = end.kind === "failed" ? buildFailure(lines, setting) : undefined;
+  const outside = outsideMembers(crates, scope);
   const parts = attributeText(
     lines.filter((line) => !/^\s+Executable /.test(plainLine(line))),
     crates,
-    scope,
-    stopped !== undefined,
+    outside,
+    failure?.stopped !== undefined,
   );
   // Cargo names each test executable that it built: a crate's output keeps
   // the lines of the executables that its targets could have built.
@@ -281,32 +224,12 @@ export function readTestsBuildStep(
     }
   }
   const texts = parts.map((part) => part.join("\n"));
-  return testsBuildOutcomes(texts, lines, end, crates, scope, stopped);
-}
-
-// What the build step's end shows for each crate, with its output.
-function testsBuildOutcomes(
-  parts: readonly string[],
-  lines: readonly string[],
-  end: CommandEnd,
-  crates: readonly OutputCrate[],
-  scope: OutputScope,
-  stopped: StoppedByWarnings | undefined,
-): CrateOutcome[] {
-  if (end.kind === "succeeded") {
-    return crates.map((_, index) => ({ passed: true, output: parts[index] }));
-  }
   if (end.kind === "unexplained") {
-    return failEvery(crates, parts, end.reason);
+    return failEvery(crates, texts, end.reason);
   }
-  return failStopped(
-    crates,
-    parts,
-    notCompiled(lines),
-    outsideMembers(crates, scope).names,
-    "cargo test --no-run",
-    stopped,
-  );
+  return failure === undefined
+    ? crates.map((_, index) => ({ passed: true, output: texts[index] }))
+    : failStopped(crates, texts, failure, outside.names, "cargo test --no-run");
 }
 
 /** One JSON message of cargo, as the test binaries' step reads it. */
@@ -373,7 +296,8 @@ export function readTestBinariesStep(
       message.profile?.test === true,
   ) as (StepMessage & { executable: string })[];
 
-  const parts = attributeTestBinaries(lines, crates, scope, executables);
+  const outside = outsideMembers(crates, scope);
+  const parts = attributeTestBinaries(lines, crates, outside, executables);
   const texts = parts.map((part) => part.join("\n"));
   if (end.kind === "unexplained") {
     return failEvery(crates, texts, end.reason);
@@ -387,13 +311,7 @@ export function readTestBinariesStep(
   }
   const finished = messages.filter((message) => message.reason === "build-finished");
   if (finished.some((message) => message.success !== true)) {
-    return failStopped(
-      crates,
-      texts,
-      notCompiled(lines),
-      outsideMembers(crates, scope).names,
-      "cargo test",
-    );
+    return failStopped(crates, texts, buildFailure(lines), outside.names, "cargo test");
   }
   if (finished.length === 0) {
     return failEvery(
@@ -552,20 +470,19 @@ export function readTestBinariesStep(
 function attributeTestBinaries(
   lines: readonly string[],
   crates: readonly OutputCrate[],
-  scope: OutputScope,
+  outside: OutsideMembers,
   executables: readonly (StepMessage & { executable: string })[],
 ): string[][] {
-  const { body, list } = closingList(lines);
+  const { body, list, targets } = closingList(lines, "test");
   const firstBlock = body.findIndex((line) => /^\s+Running /.test(plainLine(line)));
   const prelude = (firstBlock === -1 ? body : body.slice(0, firstBlock)).filter(
     (line) => !line.includes('{"reason":'),
   );
-  const parts = attributeText(prelude, crates, scope);
+  const parts = attributeText(prelude, crates, outside);
   const owners = executables.map((message) => ({
     name: basename(message.executable).replace(/\.exe$/, ""),
     id: message.package_id ?? "",
   }));
-  const memberIds = new Set(scope.members.map((member) => member.id));
   let target: number[] | "nobody" = crates.map((_, index) => index);
   for (const line of firstBlock === -1 ? [] : body.slice(firstBlock)) {
     if (/^\s+Running /.test(plainLine(line))) {
@@ -577,7 +494,7 @@ function attributeTestBinaries(
       } else {
         const index = crates.findIndex((crate) => crate.spec === named.id);
         target =
-          index !== -1 ? [index] : memberIds.has(named.id) ? "nobody" : crates.map((_, at) => at);
+          index !== -1 ? [index] : outside.ids.has(named.id) ? "nobody" : crates.map((_, at) => at);
       }
     }
     if (target !== "nobody") {
@@ -586,7 +503,7 @@ function attributeTestBinaries(
       }
     }
   }
-  const shown = shownList(list, crates);
+  const shown = shownList(list, targets, crates);
   for (const part of parts) {
     part.push(...shown);
   }
@@ -596,14 +513,153 @@ function attributeTestBinaries(
 // Cargo's closing list of failed targets as the tasks show it: whole where
 // an entry names a crate of the group, and left out where every entry names
 // a crate outside it, of which the warnings speak.
-function shownList(list: readonly string[], crates: readonly OutputCrate[]): readonly string[] {
+function shownList(
+  list: readonly string[],
+  targets: FailedTargets | undefined,
+  crates: readonly OutputCrate[],
+): readonly string[] {
+  if (targets === undefined || "error" in targets) {
+    return list;
+  }
   const names = new Set(crates.map((crate) => crate.name));
-  return list.slice(1).some((line) => {
-    const name = /^\s+`-p (\S+) /.exec(plainLine(line))?.[1];
-    return name === undefined || names.has(name);
-  })
-    ? list
-    : [];
+  return targets.entries.some((entry) => names.has(entry.name)) ? list : [];
+}
+
+/**
+ * Reads the output of a `cargo test --no-fail-fast` that selected several
+ * crates.
+ *
+ * The output counts only where it is whole: every crate fails, with a
+ * message that says why, where cargo ended in a way that the reading cannot
+ * explain ({@link CommandEnd}), or where the list of failed targets that
+ * ends the output is not exactly what its first line announces, as when
+ * cargo was stopped while it printed it, or a line after it is no entry of
+ * the list. Only that last list counts: a line that a test prints, which
+ * looks like the first line of a list, earlier in the output changes
+ * nothing. Unknown counts as failed.
+ *
+ * When cargo succeeded, every crate passed. When it failed and printed its
+ * list of failed targets, which names each package by its bare name, the
+ * crates that the list names failed and the others passed; a name in the
+ * list that is no crate of the command fails every crate, since the output
+ * then cannot tell which crate it belongs to. When it failed without the
+ * list, as after a compile error, which stops the run before any test runs,
+ * every crate failed, and the message names the crates that did not compile
+ * or whose build script failed, and says that the tests of the others were
+ * not run, and, where cargo says that it denies warnings, gives
+ * the packages with warnings and what denies them as a cause, and what to
+ * fix.
+ *
+ * Each block of the output, from a `Running` or `Doc-tests` line to the next,
+ * goes to the crates that have a target of the name in its header, or to
+ * the crate that its line `to rerun pass \`-p <name> ...\`` names; a block
+ * that it cannot attribute to one crate goes to every crate it could
+ * belong to, and the lines before the first block and the closing list go
+ * to every crate.
+ */
+// @mara implements REQ-TEST-RUNNER
+export function readTestStep(
+  output: string,
+  end: CommandEnd,
+  crates: readonly OutputCrate[],
+  setting: () => string | undefined = () => undefined,
+): CrateOutcome[] {
+  // Test output is text: a test may print anything, a line of JSON included.
+  const { body, list, targets } = closingList(splitLines(output), "test");
+  const parts = crates.map(() => [] as string[]);
+  const all = crates.map((_, index) => index);
+  let prelude: string[] | undefined;
+  let block: string[] = [];
+  let candidates: number[] = all;
+  const flush = () => {
+    const rerun = block
+      .map((line) => /to rerun pass `-p (\S+)/.exec(plainLine(line))?.[1])
+      .find((name) => name !== undefined);
+    const named = rerun === undefined ? -1 : crates.findIndex((crate) => crate.name === rerun);
+    for (const index of named === -1 ? candidates : [named]) {
+      parts[index].push(...block);
+    }
+    block = [];
+  };
+  for (const line of body) {
+    const header = testBlockTarget(line);
+    if (header !== undefined) {
+      prelude ??= block;
+      flush();
+      const owners = all.filter((index) => hasTarget(crates[index], header));
+      candidates = owners.length === 0 ? all : owners;
+    }
+    block.push(line);
+  }
+  flush();
+  for (const part of parts) {
+    part.push(...list);
+  }
+  const texts = parts.map((part) => part.join("\n"));
+  if (end.kind === "unexplained") {
+    return failEvery(crates, texts, end.reason);
+  }
+  if (end.kind === "succeeded") {
+    return crates.map((_, index) => ({ passed: true, output: texts[index] }));
+  }
+  if (targets === undefined) {
+    return failStopped(
+      crates,
+      texts,
+      buildFailure(prelude ?? body, setting),
+      undefined,
+      "cargo test",
+    );
+  }
+  if ("error" in targets) {
+    return failEvery(crates, texts, targets.error);
+  }
+  const failedNames = targets.entries.map((entry) => entry.name);
+  const unknown = failedNames.filter((name) => !crates.some((crate) => crate.name === name));
+  return crates.map((crate, index) => {
+    const text = texts[index];
+    if (unknown.length > 0) {
+      return {
+        passed: false,
+        output: text,
+        message: `${crate.task}: cargo test reported failed test targets of ${describeList(unknown.map((name) => `\`${name}\``))}, which is no crate of this cargo command, so its output does not show whether the tests of ${crate.name} passed.`,
+      };
+    }
+    const own = targets.entries.filter((entry) => entry.name === crate.name);
+    return own.length === 0
+      ? { passed: true, output: text }
+      : {
+          passed: false,
+          output: text,
+          message: `${crate.task}: ${own.length === 1 ? "a test target" : `${own.length} test targets`} of ${crate.name} failed: ${own.map((entry) => entry.text).join(", ")}.`,
+        };
+  });
+}
+
+// The target that a line of `cargo test` that starts a block names: the
+// file name of the test executable without its hash, as in `Running
+// unittests src/lib.rs (target/debug/deps/good-1a2b3c)`, or the library of
+// `Doc-tests good`.
+function testBlockTarget(raw: string): string | undefined {
+  const line = plainLine(raw);
+  const doc = /^\s+Doc-tests (\S+)$/.exec(line);
+  if (doc !== null) {
+    return doc[1];
+  }
+  const running = /^\s+Running .*\(([^()]+)\)$/.exec(line);
+  if (running === null) {
+    return undefined;
+  }
+  const file = running[1].split(/[\\/]/).at(-1) ?? "";
+  return file.replace(/\.exe$/, "").replace(/-[0-9a-f]{16}$/, "");
+}
+
+// Whether a crate has a target whose name, as a test executable or a
+// library's doctests name it, is `name`.
+function hasTarget(crate: OutputCrate, name: string): boolean {
+  return (crate.package?.targets ?? []).some(
+    (target) => target.name.replace(/-/g, "_") === name.replace(/-/g, "_"),
+  );
 }
 
 /**
@@ -629,9 +685,13 @@ export function readDoctestStep(
   end: CommandEnd,
   crates: readonly OutputCrate[],
   scope: OutputScope,
+  setting: () => string | undefined = () => undefined,
 ): CrateOutcome[] {
-  const lines = splitLines(output);
-  const { body, list, listStart } = closingList(lines);
+  const { body, list, targets } = closingList(
+    splitLines(output),
+    "doctest",
+    scope.members.length === 1 ? scope.members[0].name : undefined,
+  );
   const libraryOf = (targets: readonly { name: string; kind: string[] }[] | undefined) =>
     (targets ?? [])
       .filter(
@@ -643,7 +703,10 @@ export function readDoctestStep(
       .map((target) => target.name.replace(/-/g, "_"));
   const outside = outsideMembers(crates, scope);
   const firstBlock = body.findIndex((line) => /^\s+Doc-tests \S+$/.test(plainLine(line)));
-  const parts = attributeText(firstBlock === -1 ? body : body.slice(0, firstBlock), crates, scope);
+  const prelude = firstBlock === -1 ? body : body.slice(0, firstBlock);
+  const verdict = end.kind === "failed" ? (targets ?? buildFailure(prelude, setting)) : undefined;
+  const denied = verdict !== undefined && "stopped" in verdict && verdict.stopped !== undefined;
+  const parts = attributeText(prelude, crates, outside, denied);
   let target: number[] = crates.map((_, index) => index);
   for (const line of firstBlock === -1 ? [] : body.slice(firstBlock)) {
     const header = /^\s+Doc-tests (\S+)$/.exec(plainLine(line));
@@ -666,58 +729,24 @@ export function readDoctestStep(
       parts[index].push(line);
     }
   }
-  const shown = shownList(list, crates);
+  const shown = shownList(list, targets, crates);
   for (const part of parts) {
     part.push(...shown);
   }
   const texts = parts.map((part) => part.join("\n"));
-  if (end.kind === "succeeded") {
-    return crates.map((_, index) => ({ passed: true, output: texts[index] }));
-  }
   if (end.kind === "unexplained") {
     return failEvery(crates, texts, end.reason);
   }
-  if (listStart === -1) {
-    const names = notCompiled(lines);
-    return crates.map((crate, index) => ({
-      passed: false,
-      output: texts[index],
-      message:
-        names.length === 0
-          ? `${crate.task}: cargo test --doc failed before it printed which doctests failed, so its output does not show whether the doctests of ${crate.name} passed.`
-          : `${crate.task}: the doctests of ${crate.name} were not run: cargo test --doc stopped, because ${describeNotCompiled(names, outside.names)} did not compile. Fix the crate that does not compile and run the tasks again.`,
-    }));
+  if (verdict === undefined) {
+    return crates.map((_, index) => ({ passed: true, output: texts[index] }));
   }
-  const entries = list
-    .slice(1)
-    .map(plainLine)
-    .filter((line) => line.trim() !== "");
-  const announced = Number(/^error: (\d+)/.exec(plainLine(list[0]))?.[1]);
-  const malformed = entries.find((line) => !/^\s+`(?:-p \S+ )?[^`]+`$/.test(line));
-  if (malformed !== undefined) {
-    return failEvery(
-      crates,
-      texts,
-      `the list of failed doctest targets that ends cargo's output is malformed or does not end it: ${JSON.stringify(malformed)}`,
-    );
+  if ("stopped" in verdict) {
+    return failStopped(crates, texts, verdict, outside.names, "cargo test --doc");
   }
-  if (entries.length !== announced) {
-    return failEvery(
-      crates,
-      texts,
-      `cargo announced ${announced} failed doctest ${announced === 1 ? "target" : "targets"} and listed ${entries.length}`,
-    );
+  if ("error" in verdict) {
+    return failEvery(crates, texts, verdict.error);
   }
-  const only = scope.members.length === 1 ? scope.members[0].name : undefined;
-  const failedNames = entries.map((line) => /^\s+`-p (\S+) /.exec(line)?.[1] ?? only);
-  if (failedNames.some((name) => name === undefined)) {
-    return failEvery(
-      crates,
-      texts,
-      "cargo's list of failed doctest targets holds an entry without a package in a workspace of several members",
-    );
-  }
-  const names = failedNames as string[];
+  const names = verdict.entries.map((entry) => entry.name);
   const strangers = names.filter((name) => !scope.members.some((member) => member.name === name));
   if (strangers.length > 0) {
     return failEvery(
@@ -734,7 +763,7 @@ export function readDoctestStep(
           `${crate.task}: warning: the doctests of ${describeList(beyond.map((name) => `\`${name}\``))} failed. ${beyond.length === 1 ? "That crate is" : "Those crates are"} outside this run's tasks: under workspace-build, the doctest step runs the doctests of every crate of the workspace, and no task of this run fails for ${beyond.length === 1 ? "it" : "them"}.`,
         ];
   return crates.map((crate, index) => {
-    const own = entries.filter((_, at) => names[at] === crate.name);
+    const own = verdict.entries.filter((entry) => entry.name === crate.name);
     const notes = warning(crate);
     if (own.length === 0) {
       return {
@@ -747,27 +776,68 @@ export function readDoctestStep(
       passed: false,
       output: texts[index],
       message: [
-        `${crate.task}: ${own.length === 1 ? "a doctest target" : `${own.length} doctest targets`} of ${crate.name} failed: ${own.map((line) => line.trim()).join(", ")}.`,
+        `${crate.task}: ${own.length === 1 ? "a doctest target" : `${own.length} doctest targets`} of ${crate.name} failed: ${own.map((entry) => entry.text).join(", ")}.`,
         ...notes,
       ].join("\n"),
     };
   });
 }
 
-// Cargo's list of failed targets that ends the output, if the last line of
-// that form starts one: the lines before it, the list, and where it starts.
-function closingList(lines: readonly string[]): {
-  body: readonly string[];
-  list: readonly string[];
-  listStart: number;
-} {
-  const headers = lines.flatMap((line, index) =>
-    /^error: \d+ targets? failed:$/.test(plainLine(line)) ? [index] : [],
-  );
-  const listStart = headers.length === 0 ? -1 : headers[headers.length - 1];
-  return listStart === -1
-    ? { body: lines, list: [], listStart }
-    : { body: lines.slice(0, listStart), list: lines.slice(listStart), listStart };
+// A test can print a list too. Only the last header and the entire tail
+// after it can establish which targets failed.
+function closingList(lines: readonly string[], kind: "test" | "doctest", onlyMember?: string) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const header = /^error: (\d+) targets? failed:$/.exec(plainLine(lines[i]));
+    if (header !== null) {
+      const list = lines.slice(i);
+      return {
+        body: lines.slice(0, i),
+        list,
+        targets: failedTargets(list, Number(header[1]), kind, onlyMember),
+      };
+    }
+  }
+  return { body: lines, list: [], targets: undefined };
+}
+
+type FailedTargets = { entries: { name: string; text: string }[] } | { error: string };
+
+function failedTargets(
+  list: readonly string[],
+  announced: number,
+  kind: "test" | "doctest",
+  onlyMember: string | undefined,
+): FailedTargets {
+  if (announced === 0) {
+    return { error: `cargo failed but its list of failed ${kind} targets announces no failures` };
+  }
+  const entries = [];
+  for (const raw of list.slice(1)) {
+    const line = plainLine(raw);
+    if (!line.trim()) {
+      continue;
+    }
+    const match = /^\s+`(?:-p (\S+) )?([^`]+)`$/.exec(line);
+    if (!match || (kind === "test" ? !match[1] : match[2] !== "--doc")) {
+      return {
+        error: `the list of failed ${kind} targets that ends cargo's output is malformed or does not end it: ${JSON.stringify(line)}`,
+      };
+    }
+    const name = match[1] ?? onlyMember;
+    if (name === undefined) {
+      return {
+        error:
+          "cargo's list of failed doctest targets holds an entry without a package in a workspace of several members",
+      };
+    }
+    entries.push({ name, text: line.trim() });
+  }
+  if (entries.length !== announced) {
+    return {
+      error: `cargo announced ${announced} failed ${kind} ${announced === 1 ? "target" : "targets"} and listed ${entries.length}`,
+    };
+  }
+  return { entries };
 }
 
 /** The lines of a step's output, without the empty one after a last newline. */

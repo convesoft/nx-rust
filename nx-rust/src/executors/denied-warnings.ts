@@ -1,12 +1,12 @@
 import type { DeniedWarnings } from "../cargo/warnings-setting";
 import {
-  type CommandEnd,
+  type CargoMessage,
+  compileFailure,
+  diagnosticLine,
   type CrateOutcome,
   describeList,
   type OutputCrate,
   packageName,
-  plainLine,
-  readTestStep,
 } from "./cargo-output";
 
 /**
@@ -14,19 +14,15 @@ import {
  * `compiler-message` whose level is `warning`, by the package ID
  * specification that the message names.
  */
-export function warnedPackages(output: string): Set<string> {
+function warnedPackages(messages: readonly CargoMessage[]): Set<string> {
   const warned = new Set<string>();
-  for (const line of output.split("\n")) {
-    if (!line.startsWith('{"reason":"compiler-message"')) {
-      continue;
-    }
-    try {
-      const message = JSON.parse(line) as { package_id?: unknown; message?: { level?: unknown } };
-      if (message.message?.level === "warning" && typeof message.package_id === "string") {
-        warned.add(message.package_id);
-      }
-    } catch {
-      // A line cut short fails every crate already (`readJsonStep`).
+  for (const message of messages) {
+    if (
+      message.reason === "compiler-message" &&
+      message.message?.level === "warning" &&
+      typeof message.package_id === "string"
+    ) {
+      warned.add(message.package_id);
     }
   }
   return warned;
@@ -50,14 +46,14 @@ export function warnedPackages(output: string): Set<string> {
 // @mara implements REQ-BATCHING
 export function withDeniedWarnings(
   outcomes: readonly CrateOutcome[],
-  output: string,
+  messages: readonly CargoMessage[],
   tasks: readonly string[],
   denied: () => DeniedWarnings | undefined,
 ): CrateOutcome[] {
   if (outcomes.every((outcome) => !outcome.passed)) {
     return [...outcomes];
   }
-  const warned = warnedPackages(output);
+  const warned = warnedPackages(messages);
   if (warned.size === 0) {
     return [...outcomes];
   }
@@ -88,35 +84,6 @@ export interface StepWarnings {
 }
 
 /**
- * Reads a `cargo test` that selects its crates with `-p` ({@link readTestStep}),
- * naming, where cargo failed and says that it denies warnings, the packages
- * with warnings and what denies them.
- */
-// @mara implements REQ-TEST-RUNNER
-export function readTestStepWithWarnings(
-  output: string,
-  end: CommandEnd,
-  crates: readonly OutputCrate[],
-  setting: () => string | undefined,
-): CrateOutcome[] {
-  const stopped =
-    end.kind === "failed" ? stoppedByWarnings(output.split("\n"), setting) : undefined;
-  return readTestStep(
-    output,
-    end,
-    crates,
-    stopped === undefined
-      ? undefined
-      : {
-          cause: describeStoppedByWarnings(stopped, (names) =>
-            describeWarnedPackages(names, crates, undefined),
-          ),
-          fix: fixOfStoppedByWarnings(stopped),
-        },
-  );
-}
-
-/**
  * Where a test step stopped because Cargo denies warnings, as cargo's own
  * output says.
  */
@@ -132,65 +99,47 @@ export interface StoppedByWarnings {
   furtherErrors: boolean;
 }
 
-// Cargo's progress bar, without escape sequences, as it writes it before a
-// carriage return where CARGO_TERM_PROGRESS_WHEN=always asks for it:
-// `    Building [========>         ] 1/3: d(test)` padded with spaces.
-const progressBar = /^\s*Building \[[ =>]*\] \d+\/\d+(?:: .*)?$/;
-
-/**
- * A line of cargo's output as the reading of denied warnings matches it: {@link plainLine},
- * and without cargo's progress bars before its last carriage return, where
- * everything before that carriage return is such a bar; any other line is
- * read as {@link plainLine} reads it. Only the denial line, cargo's
- * summaries of denied warnings and the warning blocks that every task gets
- * are read this way, so that text that a test prints after a carriage
- * return is read as before everywhere else.
- */
-export function deniedWarningsLine(line: string): string {
-  const plain = plainLine(line).replace(/\r+$/, "");
-  const segments = plain.split("\r");
-  const last = segments.pop() as string;
-  return segments.every((segment) => segment === "" || progressBar.test(segment)) ? last : plain;
-}
-
 // Cargo's line after the summary of a unit whose warnings it denies.
 const deniedLine = /^error: warnings are denied by `build\.warnings` configuration$/;
 // Cargo's summary of a unit's warnings, which starts with `error:` where it
 // denies them and with `warning:` otherwise.
 const deniedSummary = /^error: `([^`]+)` \([^)]*\) generated \d+ warnings?\b/;
-// Cargo's lines that name a crate that did not compile.
-const notCompiledLine = /^error: (?:could not compile `|failed to run custom build command for `)/;
 
-/**
- * Reads from a test step's text, which cargo prints without JSON messages
- * or with `json-render-diagnostics`, whether cargo stopped because it denies
- * warnings: where a line says `warnings are denied by \`build.warnings\`
- * configuration`. The packages are those of cargo's summaries that start
- * with `error:`, as `` error: `d` (lib) generated 1 warning ``; cargo starts
- * no new job after the first, so it names only the packages that it compiled
- * before it stopped. Those two kinds of lines are read as
- * {@link deniedWarningsLine} gives them, without escape sequences and
- * cargo's progress bars. The plugin decides nothing itself: it
- * reads cargo's verdict, and `setting` only names what denies the warnings.
- *
- * @returns `undefined` where cargo does not say that warnings are denied.
- */
-export function stoppedByWarnings(
-  lines: readonly string[],
-  setting: () => string | undefined,
-): StoppedByWarnings | undefined {
-  const denials = lines.map(deniedWarningsLine);
-  if (!denials.some((line) => deniedLine.test(line))) {
-    return undefined;
+// Only Cargo's denial line establishes that warnings stopped this step.
+// Cargo starts no new job after the first denial, so the summaries name
+// only the packages it compiled before it stopped.
+// @mara implements REQ-TEST-RUNNER
+export function buildFailure(lines: readonly string[], setting?: () => string | undefined) {
+  const names = new Set<string>();
+  const packages = new Set<string>();
+  let denied = false;
+  let otherError = false;
+  for (const raw of lines) {
+    const line = diagnosticLine(raw);
+    if (!/^error(?:\[|:)/.test(line)) {
+      continue;
+    }
+    const name = compileFailure(line);
+    const warning = deniedSummary.exec(line)?.[1];
+    if (name !== undefined) {
+      names.add(name);
+    } else if (warning !== undefined) {
+      packages.add(warning);
+    } else if (deniedLine.test(line)) {
+      denied = true;
+    } else {
+      otherError = true;
+    }
   }
-  const packages = [...new Set(denials.flatMap((line) => deniedSummary.exec(line)?.[1] ?? []))];
-  const plain = lines.map(plainLine);
-  const furtherErrors =
-    !plain.some((line) => notCompiledLine.test(line)) &&
-    plain.some(
-      (line) => /^error(?:\[|:)/.test(line) && !deniedLine.test(line) && !deniedSummary.test(line),
-    );
-  return { packages, source: setting(), furtherErrors };
+  const stopped =
+    denied && setting !== undefined
+      ? {
+          packages: [...packages],
+          source: setting(),
+          furtherErrors: names.size === 0 && otherError,
+        }
+      : undefined;
+  return { names: [...names], stopped };
 }
 
 /**
