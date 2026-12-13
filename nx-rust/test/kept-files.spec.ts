@@ -319,6 +319,8 @@ describe("filesToKeep", () => {
         },
       );
     const folder = "{workspaceRoot}/..config/target";
+    const reentered = resolve(file, folder, "!{workspaceRoot}/../repo/{options.path}");
+    expect(reentered).toEqual(["..config/target", `!repo/${file}`]);
     for (const [outputs, includes, repository = link] of [
       [[`${link}//..config/./target///`], true],
       [[join(repo, file)], true],
@@ -332,6 +334,9 @@ describe("filesToKeep", () => {
       [resolve(join(repo, file), folder, "!{options.path}"), false, repo],
       [resolve("../repo/..config/target", "{options.path}"), false, repo],
       [resolve(`../repo/${file}`, folder, "!{options.path}"), true, repo],
+      [reentered, false, repo],
+      [reentered, true, link],
+      [[...reentered, "!..config/target/debug/!(pa)"], true, repo],
       [[join(link, "out/target")], false],
       [["../..config/target", "!other"], false],
       [["!../..config/target"], true],
