@@ -1,5 +1,5 @@
 import { constants, copyFileSync, linkSync, lstatSync, mkdirSync, type Stats } from "node:fs";
-import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorContext } from "@nx/devkit";
 import {
   type CargoDirectories,
@@ -8,11 +8,11 @@ import {
 } from "../cargo/directories";
 import { hostTriple } from "../cargo/host-triple";
 import type { CargoPackage } from "../cargo/metadata";
-import { loadNxNative, type MatchGlobPaths } from "../compatibility/nx-bridge";
-import { literalSegment } from "../graph/nx-glob";
+import type { MatchGlobPaths } from "../compatibility/nx-bridge";
 import { finalFileNames } from "../graph/outputs";
 import { physicalPath } from "../graph/real-path";
-import { targetCargoMetadataKey, testReplacesExecutables } from "../graph/targets";
+import { testReplacesExecutables } from "../graph/targets";
+import { buildOutputs, type BuildOutputs } from "./build-outputs";
 import { callTriples, profileFolder } from "./build-records";
 import type { GroupMember } from "./group-run";
 import type { GroupSelection } from "./groups";
@@ -66,12 +66,6 @@ function same(a: FileState, b: FileState): boolean {
   );
 }
 
-/** A cached `build` task of the command, with its outputs relative to the repository. */
-interface StoringBuild {
-  owner: string;
-  outputs: string[];
-}
-
 /**
  * The files that a `test` or `bench` group of a batch keeps while its
  * commands run, so that they are as the command's builds left them
@@ -119,7 +113,6 @@ export function filesToKeep(
   }
   const wholeWorkspace = selection.kind === "workspace";
   const projects = new Set(ids.map((id) => context.taskGraph?.tasks[id]?.target.project));
-  const builds = storingBuilds(new Set(ids), wholeWorkspace ? undefined : projects, context);
   const crates = (
     wholeWorkspace
       ? (first.invocation.workspaceMembers ?? [])
@@ -127,19 +120,26 @@ export function filesToKeep(
           member.invocation.package === undefined ? [] : [member.invocation.package],
         )
   ).filter(target === "test" ? testReplacesExecutables : hasBinary);
-  if (builds.length === 0 || crates.length === 0) {
+  if (crates.length === 0) {
     return { files: [] };
   }
-  let matcher = match;
-  if (matcher === undefined && builds.some((build) => !build.outputs.every(isLiteral))) {
-    try {
-      matcher = loadNxNative(context.root).matchGlobPaths;
-    } catch (error) {
-      const owners = builds.filter((build) => !build.outputs.every(isLiteral));
-      return {
-        problem: `could not read the outputs ${owners.map((build) => `${build.outputs.join(", ")} of ${build.owner}`).join(" and ")} as Nx reads them, to tell which files those builds store, because Nx's glob matching could not be loaded: ${messageOf(error)}`,
-      };
+  const own = new Set(ids);
+  const builds: BuildOutputs[] = [];
+  for (const task of Object.values(context.taskGraph?.tasks ?? {})) {
+    if (
+      task.cache !== true ||
+      own.has(task.id) ||
+      (!wholeWorkspace && !projects.has(task.target.project))
+    ) {
+      continue;
     }
+    const build = buildOutputs(task, context, match);
+    if (build !== undefined) {
+      builds.push(build);
+    }
+  }
+  if (builds.length === 0) {
+    return { files: [] };
   }
   let directories: CargoDirectories;
   try {
@@ -189,11 +189,16 @@ export function filesToKeep(
           continue;
         }
         seen.add(path);
-        const owner = builds.find((build) =>
-          stores(build.outputs, inside.split(sep).join("/"), matcher),
-        );
-        if (owner !== undefined) {
-          files.push({ path, owner: owner.owner });
+        const candidate = inside.split(sep).join("/");
+        for (const build of builds) {
+          const matches = build.matches([candidate]);
+          if ("problem" in matches) {
+            return matches;
+          }
+          if (matches[0]) {
+            files.push({ path, owner: build.owner });
+            break;
+          }
         }
       }
     }
@@ -325,98 +330,6 @@ export function putBack(keeping: Keeping): { problems: string[]; warning?: strin
   }
   const warning = removeStage(stage);
   return warning === undefined ? { problems } : { problems, warning };
-}
-
-// The cached `build` tasks of the command's task graph that are not tasks of
-// the group, and, where `projects` is given, belong to one of them, each with
-// its outputs as Nx resolved them, relative to the repository: an absolute
-// output inside the repository made relative, one outside it left out, since
-// Nx cannot store it.
-function storingBuilds(
-  own: ReadonlySet<string>,
-  projects: ReadonlySet<string | undefined> | undefined,
-  context: ExecutorContext,
-): StoringBuild[] {
-  const roots = [...new Set([context.root, physicalPath(context.root)])];
-  const builds: StoringBuild[] = [];
-  for (const [id, task] of Object.entries(context.taskGraph?.tasks ?? {})) {
-    const { project, target } = task.target;
-    if (own.has(id) || task.cache !== true || (projects !== undefined && !projects.has(project))) {
-      continue;
-    }
-    const metadata = context.projectGraph?.nodes[project]?.data.targets?.[target]?.metadata?.[
-      targetCargoMetadataKey
-    ] as { target?: unknown } | undefined;
-    if (metadata?.target !== "build") {
-      continue;
-    }
-    const outputs = (task.outputs ?? []).flatMap((output) => {
-      const negated = output.startsWith("!");
-      const path = negated ? output.slice(1) : output;
-      const inside = repositoryPath(path, roots);
-      return inside === undefined ? [] : [`${negated ? "!" : ""}${inside}`];
-    });
-    if (outputs.some((output) => !output.startsWith("!"))) {
-      builds.push({ owner: `${project}:${target}`, outputs });
-    }
-  }
-  return builds;
-}
-
-// An output relative to the repository, with `/` between its segments and
-// without a trailing one, `.` for the repository root itself; `undefined`
-// for an absolute one outside it.
-function repositoryPath(output: string, roots: readonly string[]): string | undefined {
-  if (!isAbsolute(output)) {
-    return normalize(output).split(sep).join("/").replace(/\/+$/, "") || ".";
-  }
-  for (const root of roots) {
-    const inside = relative(root, output);
-    if (!inside.startsWith("..") && !isAbsolute(inside)) {
-      return inside.split(sep).join("/") || ".";
-    }
-  }
-  return undefined;
-}
-
-// Whether a build whose outputs are `outputs` stores the file `path`, both
-// relative to the repository: as Nx stores a task's outputs, a file that an
-// output names, a file below a folder that one names, and for globs and
-// exclusions what Nx's own glob matching accepts, each output also followed
-// by `/**`, so that a folder that a glob matches stands for its files. An
-// output that is the repository root, `.`, is a folder above every file.
-function stores(
-  outputs: readonly string[],
-  path: string,
-  match: MatchGlobPaths | undefined,
-): boolean {
-  if (outputs.every(isLiteral)) {
-    return outputs.some(
-      (output) => output === "." || output === path || path.startsWith(`${output}/`),
-    );
-  }
-  if (match === undefined) {
-    return false;
-  }
-  const globs = outputs.map((output) => (output === "." ? "**" : output === "!." ? "!**" : output));
-  return match([...globs, ...globs.map((glob) => `${glob}/**`)], [path])[0] === true;
-}
-
-// Whether an output names a path rather than a glob: no exclusion and no
-// pattern segment, as Nx reads its segments; an escape counts as a pattern.
-function isLiteral(output: string): boolean {
-  return (
-    !output.startsWith("!") &&
-    output
-      .split("/")
-      .every(
-        (segment) =>
-          segment === "" ||
-          segment === "." ||
-          segment === ".." ||
-          literalSegment(segment) === segment,
-      )
-  );
 }
 
 function hasBinary(pkg: CargoPackage): boolean {

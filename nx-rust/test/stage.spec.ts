@@ -371,6 +371,17 @@ describe("sharedBuildFolders", () => {
     ).toEqual(new Map());
   });
 
+  it("allows a shared directory when an exclusion removes all its files", () => {
+    const folder = "rust/target/debug";
+    const ids = ["pa:build", "pa:build-alt"];
+    expect(
+      sharedBuildFolders(
+        ids,
+        context([graphTask(ids[0], [folder, `!${folder}/**`]), graphTask(ids[1], [folder])]),
+      ),
+    ).toEqual(new Map());
+  });
+
   // @mara verifies REQ-DIAGNOSTICS
   it("refuses two builds of one crate whose outputs, as Nx resolved them, share a file", () => {
     // An implicit and an explicit host triple: Nx resolved both outputs into

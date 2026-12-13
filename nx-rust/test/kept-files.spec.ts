@@ -397,8 +397,15 @@ describe("filesToKeep", () => {
         ),
       ).toEqual({
         problem:
-          "could not read the outputs rust/target/*/pa of pa:build as Nx reads them, to tell which files those builds store, because Nx's glob matching could not be loaded: no native module",
+          "could not match the outputs rust/target/*/pa of pa:build with Nx: no native module",
       });
+      const graph = contextOf([
+        task("pa", "build", ["rust/target/*/pa"]),
+        task("pa", "compile", ["rust/target/debug/pa"]),
+      ]);
+      expect(sharedBuildFolders(["pa:compile"], graph).get("pa:compile")).toContain(
+        "could not match the outputs rust/target/*/pa of pa:build with Nx: no native module",
+      );
       // Outputs that name paths need no matching.
       expect(kept(members, workspace, builds("pa"))).toHaveLength(1);
     } finally {
