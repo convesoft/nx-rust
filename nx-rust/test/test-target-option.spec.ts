@@ -126,7 +126,7 @@ async function prepare(
       taskGraph: { tasks: {}, dependencies: {}, continuousDependencies: {}, roots: [] },
     };
     const options = { ...configurations[crate].targets?.test?.options, ...given };
-    return prepareTask(executor, options, context, env);
+    return prepareTask(executor, options, context, { ...env, NX_SKIP_NX_CACHE: "true" });
   });
 }
 

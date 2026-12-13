@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FixtureWorkspace, HARNESS_TIMEOUT, runNx, withTargetDefaults } from "./harness";
+import { FixtureWorkspace, HARNESS_TIMEOUT, inFixture, runNx, withTargetDefaults } from "./harness";
 
 function buildFixture(probe: string, profile = "custom") {
   const workspace = FixtureWorkspace.create("subfolder-workspace", {
@@ -130,7 +130,7 @@ it(
   "cannot restore a stale binary when the shell dies on a deferred batch rehash",
   async () => {
     const { workspace, restored, build, binary } = buildFixture(`
-    if [ "$API_PROBE" = yes ]; then
+    if [ "$API_PROBE" = yes ] && [ ! -e "$0.healthy" ]; then
       if [ "$CARGO_PROFILE_CUSTOM_OPT_LEVEL" = 3 ] || [ -e "$0.$NX_RUST_COMMAND_ID" ]; then
         kill -KILL "$$"
       fi
@@ -164,9 +164,60 @@ it(
       expect(execFileSync(binary, { encoding: "utf8" }).trim()).toBe("3");
       expect((await build("3")).status).toBe(1);
       expect(await restored("2")).toEqual({ ...first, cache: "local-cache-hit" });
+
+      writeFileSync(join(workspace.cargo.binDirectory, "sh.healthy"), "");
+      const healthy = await restored("3");
+      expect(healthy).toMatchObject({ level: "3", cache: "cache-miss" });
+      expect(await restored("3")).toEqual({ ...healthy, cache: "local-cache-hit" });
     } finally {
       workspace.remove();
     }
   },
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-TOOLCHAIN-KEY
+it(
+  "refuses an unchecked rehash if another hook forces batching",
+  () =>
+    inFixture(
+      "subfolder-workspace",
+      {
+        "nx.json": (text) => {
+          const config = JSON.parse(text ?? "{}");
+          config.plugins.push("./force-batch.cjs");
+          config.targetDefaults = { build: { dependsOn: ["...", "^build"] } };
+          return JSON.stringify(config);
+        },
+        "force-batch.cjs":
+          'exports.name = "force-batch"; exports.preTasksExecution = () => { process.env.NX_BATCH_MODE = "true"; };',
+      },
+      async (workspace) => {
+        const run = await runNx(workspace, ["run", "api:build", "--batch"]);
+        if (run.status !== 1) throw new Error(run.output);
+        expect(run.output).toContain("api:build: Nx can recompute");
+        expect(run.output).toContain("--batch=false");
+      },
+    ),
+  HARNESS_TIMEOUT,
+);
+
+// @mara verifies REQ-TOOLCHAIN-KEY
+it(
+  "rejects a probe from a graph whose recording format the executor cannot read",
+  () =>
+    inFixture(
+      "subfolder-workspace",
+      {
+        "nx.json": withTargetDefaults({
+          build: { inputs: ["...", { runtime: "nx_rust_input=unknown; echo ok" }] },
+        }),
+      },
+      async (workspace) => {
+        const run = await runNx(workspace, ["run", "api:build"]);
+        expect(run.status).toBe(1);
+        expect(run.output).toContain("api:build: a runtime input did not finish");
+      },
+    ),
   HARNESS_TIMEOUT,
 );

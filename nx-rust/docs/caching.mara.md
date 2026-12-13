@@ -119,6 +119,8 @@ If a task reports `a runtime input did not finish`, check that `sh` can run
 and write to `.nx/workspace-data`. The plugin checks for a completion record
 from each of its runtime inputs before it allows a cacheable task to run.
 Use `--skip-nx-cache` to run the task without reading or writing the cache.
+The plugin also [separates dependent tasks](execution.mara.md#batching-and-features)
+when Nx could recompute the key after the batch finishes.
 
 ## Files outside the crate
 
@@ -743,7 +745,7 @@ Each cache key identifies the Rust toolchain and compiler that Cargo uses in the
 workspace root with the task's environment. `doc` and `test` also identify
 rustdoc. A toolchain update invalidates only the tasks that use it.
 
-If a plugin probe fails, its key must miss or the task must fail before it can store a success. This includes a shell that exits before it prints anything.
+If a plugin probe fails, its key must miss or the task must fail before it can store a success. This includes a shell that exits before it prints anything and every hash Nx uses to store the result, even after a batch runs.
 
 ---
 

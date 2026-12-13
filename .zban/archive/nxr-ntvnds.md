@@ -8,7 +8,7 @@ tags:
   - backlog
 discovered_from: nxr-aqgka5
 created_at: 2026-11-20T16:16:40Z
-closed_at: 2026-12-13T18:33:35Z
+closed_at: 2026-12-13T19:07:05Z
 ---
 
 The normal failure fallback varies the value. The review of nxr-aqgka5 found four cases where Nx can still see the same key or stop hashing.
@@ -78,3 +78,17 @@ All three rows printed 2, 3, 3. Changing only DÉV to TÉST at 3 first reproduce
 Kept ADR-DECLARED-INPUTS and Nx's native hasher. The executor checks each plugin probe's completion record for this command before it can store a success. With the shell still killed, --skip-nx-cache built 3. A normal run then missed and failed safely at the same hash. A random command ID replaces repeatable PIDs when the random device is unavailable. Direct env inputs and a digest of non-shell names preserve the profile that Cargo reads. Retired RISK-RUNTIME-INPUT-LOSS. Node UTF-8 conversion and raw-stream hashing errors are unchanged.
 
 Passed pnpm nx run-many -t build lint --parallel=1, pnpm nx format:check --all, both pnpm mara --no-daemon schema validate and project validate (0 errors, 0 warnings), and pnpm zban check. Ran berth pnpm nx test nx-rust --testPathPatterns=<file> --skip-nx-cache --runInBand serially. runtime-restores.spec.ts passed 4, runtime-inputs.spec.ts 13, batch-builds.spec.ts 24, caching.spec.ts 49, test-mode.spec.ts 20 (one skipped and one todo), and the toolchain-update control in cache-keys.spec.ts passed. CI on the pull request covers the full unit and end-to-end suites under the machine's memory limit.
+
+- [x] Prevent a deferred batch rehash from caching a successful build after the probe shell dies.
+
+### Deferred batch rehash on dc4d228
+
+With Nx 24.0.6, the daemon off and `build.dependsOn = ["...", "^build"]` in subfolder-workspace, I killed only the second toolchain shell of api:build at level 2. Nx stored the binary under 9946510859207189705. I warmed model, testkit and codegen at level 3, removed the executable and killed api's shell at level 3. Nx returned status 0 and a local hit at that same hash. The executable printed 2. The regression in 8115d7a failed expecting status 1.
+
+Nx rehashes a deferred consumer after its batch when a producer missed. It stores that second key after the last executor check. Kept ADR-DECLARED-INPUTS and separated these chains for caching. The pre-task hook follows possible dependencies by target name across projects. Nx's switch covers every plugin for that command, so unrelated tasks can run separately too. A second hook that forces batching makes the executor reject the consumer before Cargo runs. An unrelated check still batches, and --skip-nx-cache batches the chain.
+
+The executor also refuses an unrecognized nx_rust_input= format. Clippy's failed cd exits its subshell and the outer command records completion. With the installed createTaskGraph, selecting api:build and another root that depends on it yielded one build task for the default configuration, then one for an explicit release configuration. Retained the check for a completion per configuration. Five direct prepareTask fixtures bypass Nx hashing and now set NX_SKIP_NX_CACHE only in the call. The production guard and shared test environment are unchanged.
+
+With the fix, level 2 printed 2 and hit again. A killed level 3 shell failed before creating a binary. --skip-nx-cache printed 3 and left no reusable success. With a healthy shell, level 3 missed, printed 3 and hit on repeat. The fixed-PID test, equal-value Unicode rename and ASCII controls passed. UTF-8 handling remains unchanged.
+
+Ran eight suites one file at a time in the final CI-style pass with CI=true, GITHUB_ACTIONS=true and agent variables unset, using berth pnpm nx test nx-rust --testPathPatterns=<file> --skip-nx-cache --runInBand. runtime-restores passed 7, runtime-inputs 14, batch-builds 24, group-run 16, workspace-build 16, denied-warnings 6, test-target-option 13 (2 skipped and 1 todo), nextest-runs 11 skipped and 1 todo. Cargo Nextest is absent locally. Passed pnpm nx run-many -t build lint --parallel=1, pnpm nx format:check --all, both pnpm mara --no-daemon schema validate and project validate (0 errors, 0 warnings), and pnpm zban check. CI on PR #123 covers the full unit and end-to-end suites.

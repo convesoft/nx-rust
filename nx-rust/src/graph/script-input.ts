@@ -8,7 +8,8 @@ export const inputRecordRoot = ".nx/workspace-data/nx-rust/inputs";
 // Nx hashes stdout and stderr even if sh dies before running the command.
 // Write a nonempty trailer before recording completion, including for probes
 // such as Clippy's that legitimately produce no output. Save the path before cd.
-const recordPrefix = `nx_rust_input="$PWD/${inputRecordRoot}/$${commandIdVariable}/`;
+export const inputAssignment = "nx_rust_input=";
+const recordPrefix = `${inputAssignment}"$PWD/${inputRecordRoot}/$${commandIdVariable}/`;
 const recordSuffix = `; printf '%s\\n' 'nx-rust input complete' >&2 && if [ -n "$${commandIdVariable}" ]; then printf x >> "$nx_rust_input"; fi`;
 
 // @mara implements ADR-DECLARED-INPUTS

@@ -52,6 +52,13 @@ interface ReadyTask extends PreparedTask {
   head: string[];
 }
 
+function dependenciesOf(graph: TaskGraph, id: string): string[] {
+  return (graph.dependencies?.[id] ?? []).flatMap((edge) => {
+    const dependency = typeof edge === "string" ? edge : edge.id;
+    return dependency in graph.tasks ? [dependency] : [];
+  });
+}
+
 /**
  * The batch implementation of the plugin's cargo executors:
  * Nx hands it the tasks of one executor that it runs together, and it
@@ -166,6 +173,24 @@ export async function* runBatch(
             : task,
         );
         const prepared = prepareTask(executor, inputs[id] ?? {}, taskContext, env);
+        // A later hook can force batching. Check the full graph because
+        // Nx removes restored intermediates from the batch it hands us.
+        const graph = context.taskGraph ?? taskGraph;
+        if (
+          task.cache &&
+          env.NX_SKIP_NX_CACHE !== "true" &&
+          dependenciesOf(graph, id).some((dependency) => {
+            const producer = graph.tasks[dependency];
+            return (
+              producer.parallelism !== false &&
+              contextOf(producer, context).target?.executor === executor.name
+            );
+          })
+        ) {
+          throw new TaskError(
+            `${taskLabel(task)}: Nx can recompute this task's cache key after the batch without checking its runtime inputs. Run with --batch=false.`,
+          );
+        }
         ready.set(id, {
           ...prepared,
           id,
@@ -215,18 +240,13 @@ export async function* runBatch(
     const done = new Map<string, boolean>(
       ids.filter((id) => !ready.has(id)).map((id) => [id, false]),
     );
-    const dependencies = (id: string): string[] =>
-      (taskGraph.dependencies?.[id] ?? []).flatMap((edge: unknown) => {
-        const dependency = typeof edge === "string" ? edge : (edge as { id?: string } | null)?.id;
-        return dependency !== undefined && dependency in taskGraph.tasks ? [dependency] : [];
-      });
     while (done.size < ids.length) {
       const wave: ReadyTask[] = [];
       for (const [id, task] of ready) {
         if (done.has(id)) {
           continue;
         }
-        const deps = dependencies(id);
+        const deps = dependenciesOf(taskGraph, id);
         const failed = deps.filter((dependency) => done.get(dependency) === false);
         if (failed.length > 0) {
           done.set(id, false);

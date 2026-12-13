@@ -5,6 +5,7 @@ import type { ExecutorContext } from "@nx/devkit";
 import { commandIdVariable } from "../graph/lockfile-task";
 import {
   failedInputLine,
+  inputAssignment,
   inputErrorsVariable,
   inputRecordRoot,
   recordedProbe,
@@ -20,7 +21,9 @@ export function incompleteProbe(context: ExecutorContext, commandId: string): bo
   return (context.target?.inputs ?? []).some((input) => {
     if (typeof input === "string" || !("runtime" in input)) return false;
     const probe = recordedProbe(input.runtime);
-    if (!probe) return false;
+    // A cached graph from a different plugin version can still carry
+    // a plugin command whose completion record we cannot interpret.
+    if (!probe) return input.runtime.startsWith(inputAssignment);
     if (!commandId) return true;
     const record = join(context.root, inputRecordRoot, commandId, probe.key);
     return (statSync(record, { throwIfNoEntry: false })?.size ?? 0) < Math.max(1, configurations);

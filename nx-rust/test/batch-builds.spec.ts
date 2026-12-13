@@ -191,12 +191,10 @@ describe("builds of one batch whose commands differ", () => {
   });
 
   it(
-    "run the tasks that depend on them in the same batch process",
+    "separate dependent builds for caching and still batch them with --skip-nx-cache",
     async () => {
       // pc depends on pb, and a target default adds the edge ^build to build,
-      // so that pc's build is in the batch and waits for pb's. pc's group
-      // has pa's environment, and pb's group the flag; each builds the whole
-      // workspace in a stage of its own, one after another.
+      // so pc's build waits for pb's. In a batch only pb's group sees the flag.
       const workspace = FixtureWorkspace.create(
         "workspace-tests",
         binaries("pa", "pb", "pc"),
@@ -212,11 +210,27 @@ describe("builds of one batch whose commands differ", () => {
         },
       );
       try {
-        const run = await runNx(workspace, ["run-many", "-t", "build", "-p", "pa", "pb", "pc"]);
-        expect({ status: run.status, output: run.status === 0 ? "" : run.output }).toEqual({
-          status: 0,
-          output: "",
+        const checks = await runNx(workspace, ["run-many", "-t", "check", "-p", "pa", "pc"]);
+        if (checks.status !== 0) throw new Error(checks.output);
+        expect(checks.output).toContain("Running 2 tasks with @convesoft/nx-rust:cargo");
+        workspace.cargo.clear();
+
+        const args = ["run-many", "-t", "build", "-p", "pa", "pb", "pc"];
+        const cached = await runNx(workspace, args);
+        if (cached.status !== 0) throw new Error(cached.output);
+        expect(cached.output).not.toContain("tasks with @convesoft/nx-rust:cargo-outputs");
+        expect(taskCalls(workspace).map((call) => call.args)).toEqual(
+          Array(3).fill(workspaceArgs("build")),
+        );
+        expect(await restored(workspace, ["pa", "pb", "pc"])).toEqual({
+          pa: "plain",
+          pb: "plain flag",
+          pc: "plain",
         });
+
+        workspace.cargo.clear();
+        const run = await runNx(workspace, [...args, "--skip-nx-cache"]);
+        if (run.status !== 0) throw new Error(run.output);
         expect(buildLines(run.output)).toEqual([
           "@convesoft/nx-rust: cargo build for pa (step 1 of 1)",
           "@convesoft/nx-rust: cargo build for pb (step 1 of 1)",
@@ -228,11 +242,6 @@ describe("builds of one batch whose commands differ", () => {
         expect(
           run.output.match(/Running 3 tasks with @convesoft\/nx-rust:cargo-outputs/g),
         ).toHaveLength(1);
-        expect(await restored(workspace, ["pa", "pb", "pc"])).toEqual({
-          pa: "plain",
-          pb: "plain flag",
-          pc: "plain",
-        });
       } finally {
         workspace.remove();
       }
@@ -737,6 +746,7 @@ describe("the reviewer's reproductions", () => {
           "-p",
           "pa",
           "pb",
+          "--skip-nx-cache",
         ]);
         expect(run.status).toBe(1);
         for (const task of ["pa:build", "pa:build-alt"]) {
@@ -750,18 +760,10 @@ describe("the reviewer's reproductions", () => {
         expect(taskCalls(workspace).map((call) => call.args)).toEqual([workspaceArgs("build")]);
         expect(prints(workspace, "pb")).toBe("plain flag");
 
-        // With batching off, pa:build runs first and refuses, and
+        // Caching separates the tasks. pa:build runs first and refuses, and
         // pa:build-alt, which depends on it, does not run.
         workspace.cargo.clear();
-        const alone = await runNx(workspace, [
-          "run-many",
-          "-t",
-          "build",
-          "build-alt",
-          "-p",
-          "pa",
-          "--batch=false",
-        ]);
+        const alone = await runNx(workspace, ["run-many", "-t", "build", "build-alt", "-p", "pa"]);
         expect(alone.status).toBe(1);
         expect(alone.output).toMatch(
           /pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust\/target\/debug,/,
