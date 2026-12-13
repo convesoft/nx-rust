@@ -197,17 +197,19 @@ async function collectToolConfiguration(
     for (const [pkg, workspace] of crates) {
       const folder = realPath(dirname(pkg.manifest_path));
       // Tool files in the crate's ancestors are explicit workspace inputs.
-      const hashed =
+      const throughPath =
         seen &&
         (!leavesFolder(relative(dirname(path), folder)) ||
           (throughFile ??= ownersAndDependents(file)).has(folder));
-      if (hashed && target !== undefined) {
+      const covered = throughPath || throughTarget?.has(folder);
+      // A nested Nx project can own the destination, and an ignored link
+      // can move between two unchanged files. Track every link we leave quiet.
+      if (covered && target !== undefined) {
         const files = workspace.linkedToolConfigs.get(pkg.manifest_path) ?? [];
         files.push({ tool, file, target: destination });
         workspace.linkedToolConfigs.set(pkg.manifest_path, files);
       }
-      // Even an ignored link may lead to a file in the crate's named inputs.
-      if (hashed || throughTarget?.has(folder)) {
+      if (covered) {
         crates.delete(pkg);
       } else if (seen && !leavesFolder(relative(folder, path))) {
         reason = "A nested crate owns this file.";

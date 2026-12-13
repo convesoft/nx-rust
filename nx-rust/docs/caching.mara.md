@@ -507,9 +507,11 @@ The `lint` key still includes the configuration the task selects.
 When Nx sees a selected Clippy symlink in the crate's inputs, `lint`
 reads through the link on each cache lookup. This covers edits to ignored
 and external targets too. Run `lint` directly for those edits because
-`nx affected` cannot see them. If Nx ignores the link itself, the crate
-still gets a warning unless it hashes the target through its own files or
-a dependency. Run `nx reset` if you redirect an ignored link.
+`nx affected` cannot see them. If Nx ignores the link but its visible
+target lies in the crate or a dependency, the plugin declares the target
+and reads through the link too. Otherwise the ignored link triggers a
+warning. After redirecting an ignored link, run `lint` directly and
+refresh the graph with `nx reset` so affected selection sees the new path.
 
 ### Unhashed rustfmt configuration
 
@@ -526,8 +528,9 @@ the repository and user files outside the crate's inputs. For example, if
 crate and omit it for the outer crate. The outer crate gets the warning.
 
 Like `lint`, `fmt-check` reads through selected symlinks in the crate's
-inputs on each cache lookup. If a user file links into a crate, the owner
-and its dependents already hash the visible target and get no warning.
+inputs on each cache lookup. If a user file links to a visible file in a
+crate, the plugin tracks the link and target for that crate and its
+dependents and skips the warning for them.
 
 Changing an unhashed file can leave a stale `fmt-check` result in the cache.
 A hit can [replay an outdated warning](setup.mara.md#error-messages-and-warnings).
@@ -820,9 +823,10 @@ When creating the graph, the plugin warns about build or check settings in
 It also warns when Nx ignores the selected [Clippy](#unhashed-clippy-configuration)
 or [rustfmt](#unhashed-rustfmt-configuration) file, when either tool finds
 a file above the repository, or when rustfmt selects a user file outside
-the crate's inputs. Skip the warning if the crate hashes the symlink's
-target through its own files or a dependency. A selected symlink in the
-crate's inputs must track edits to its target even with a warm Nx daemon.
+the crate's inputs. For a selected symlink with a visible target inside
+the crate or a dependency, declare the target and skip the warning.
+Read through each covered link at cache lookup, even when Nx ignores
+the link, so edits and redirects change the key when the content changes.
 An explicit `CLIPPY_CONF_DIR` at graph creation suppresses
 the Clippy warning because the runtime input hashes the selection.
 The affected crates repeat the warning on `lint` for Clippy and on

@@ -111,7 +111,7 @@ export interface CargoWorkspace {
   /** Unhashed tool warnings by crate manifest. Only the affected tasks repeat them. */
   formattingWarnings: Map<string, string>;
   lintWarnings: Map<string, string>;
-  /** Visible configuration links by crate manifest, read again when Nx hashes the task. */
+  /** Configuration links to read through when Nx hashes the task, by crate manifest. */
   linkedToolConfigs: Map<string, LinkedToolConfig[]>;
   /**
    * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the Cargo
