@@ -13,6 +13,20 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import type { FixtureWorkspace } from "./workspace";
+
+/** The version of this repository's Nx. */
+export const nxVersion: string = JSON.parse(
+  readFileSync(require.resolve("nx/package.json"), "utf8"),
+).version;
+
+export function patchInspector(workspace: FixtureWorkspace, patch: string): void {
+  workspace.useNx(nxVersion);
+  const module = join(workspace.root, "node_modules/nx/dist/src/hasher/hash-plan-inspector.js");
+  const source = readFileSync(module, "utf8");
+  unlinkSync(module); // Break the hard link to the installed Nx.
+  writeFileSync(module, `${source}\n${patch}\n`);
+}
 
 /**
  * Writes into `directory` a copy of the `nx` package of this repository

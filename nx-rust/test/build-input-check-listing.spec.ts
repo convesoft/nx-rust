@@ -14,6 +14,8 @@ import {
   type FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
+  nxVersion,
+  patchInspector,
   runNx,
   taskCalls,
 } from "./harness";
@@ -30,11 +32,6 @@ import {
 // one after the other. A crate's build
 // script runs only in its own group's call, so whichever group runs second
 // writes its file after the first group's check has listed the repository.
-
-/** The version of this repository's Nx. */
-const nxVersion: string = JSON.parse(
-  readFileSync(require.resolve("nx/package.json"), "utf8"),
-).version;
 
 /** The first line of the check's failure message, without the task. */
 const failure = "cargo build read files in the repository that none of the task's inputs covers";
@@ -235,14 +232,6 @@ describe("the check of a build's dependency files after a later cargo call of th
     HARNESS_TIMEOUT,
   );
 });
-
-function patchInspector(workspace: FixtureWorkspace, patch: string): void {
-  workspace.useNx(nxVersion);
-  const module = join(workspace.root, "node_modules/nx/dist/src/hasher/hash-plan-inspector.js");
-  const source = readFileSync(module, "utf8");
-  rmSync(module); // Break the hard link to the installed Nx.
-  writeFileSync(module, `${source}\n${patch}\n`);
-}
 
 function generatedInput(declared: boolean): FileChanges {
   return {

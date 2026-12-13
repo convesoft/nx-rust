@@ -108,28 +108,37 @@ export async function affectedSelection(
       const project = projects.get(pkg.name);
       return project === undefined ? [] : [project];
     });
-  let placement: InputPlacement;
-  try {
-    // The inspector and the glob share Nx's process-wide file list. An
-    // earlier group in this batch may have written a new test input.
-    nxTaskFileParts(root).reset();
-    placement = await inputPlacement(
-      root,
-      graph,
-      first.context.nxJsonConfiguration,
-      [...new Set([...groupProjects, ...binaryProjects])],
-      testTarget,
-    );
-  } catch (error) {
-    if (error instanceof NxTaskFilesError) {
-      return {
-        kind: "full",
-        reason: `@convesoft/nx-rust cannot read the test inputs from the installed Nx (${error.message})`,
-      };
+  const inspectedProjects = [...new Set([...groupProjects, ...binaryProjects])];
+  const inspect = async (
+    purpose: "context" | "files",
+  ): Promise<InputPlacement | { problem: string }> => {
+    try {
+      // The inspector and the glob share Nx's process-wide file list.
+      // An earlier group in this batch or status itself can write a file.
+      if (purpose === "files") {
+        nxTaskFileParts(root).reset();
+      }
+      return await inputPlacement(
+        root,
+        graph,
+        first.context.nxJsonConfiguration,
+        inspectedProjects,
+        testTarget,
+      );
+    } catch (error) {
+      if (error instanceof NxTaskFilesError) {
+        return {
+          problem: `@convesoft/nx-rust cannot read the test inputs from the installed Nx (${error.message})`,
+        };
+      }
+      throw error;
     }
-    throw error;
+  };
+  const initial = await inspect("context");
+  if ("problem" in initial) {
+    return { kind: "full", reason: initial.problem };
   }
-  const context = contextProblem(first.prepared, members, placement, mode, root);
+  const context = contextProblem(first.prepared, members, initial, mode, root);
   if ("problem" in context) {
     return { kind: "full", reason: context.problem };
   }
@@ -157,10 +166,18 @@ export async function affectedSelection(
   if ("problem" in changed) {
     return { kind: "full", reason: `git cannot name the changed files: ${changed.problem}` };
   }
+  // Use the post-Git inspection for ownership, even when Git lists no changes.
+  const placement = await inspect("files");
+  if ("problem" in placement) {
+    return { kind: "full", reason: placement.problem };
+  }
   const inputFiles = new Set<string>();
-  for (const project of groupProjects) {
-    for (const file of placement.inputs.get(project)?.files ?? []) {
-      inputFiles.add(file);
+  // An ignored input can appear or disappear during status. Git reports neither.
+  for (const snapshot of [initial, placement]) {
+    for (const project of groupProjects) {
+      for (const file of snapshot.inputs.get(project)?.files ?? []) {
+        inputFiles.add(file);
+      }
     }
   }
   // Each input by its path from the top of the git repository; one outside
