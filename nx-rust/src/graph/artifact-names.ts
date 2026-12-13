@@ -31,7 +31,7 @@ export interface SharedArtifactNames {
 
 /** A final artifact that a crate's target puts into the folders of its artifact directory. */
 export interface NamedArtifact {
-  /** The file's name on Linux, such as `cli`, `libshared.so` or `libshared.a`. */
+  /** The file's name, using the Linux spelling for native dynamic libraries. */
   file: string;
   kind: "binary" | "library";
   /** Whether the crate's `build` declares the file as an output (`targetOutputs` in `outputs.ts`). */
@@ -45,24 +45,23 @@ interface Writer extends NamedArtifact {
 }
 
 /**
- * The final artifacts that each crate puts into the folders of its
- * artifact directory under a name of its target, not of the crate: the executable of each binary, named
- * after the binary; and the file of a library, `lib<name>` with each `-` as
- * `_`, `.so` on Linux and `.dylib` on macOS for a `cdylib`, a `dylib` and a
- * proc macro, and `.a` for a `staticlib`. Only the executables and the
- * `cdylib` and `staticlib` files are outputs of `build`; cargo copies a
- * `dylib` there also where it builds it as another crate's dependency, and a
- * proc macro where a command selects its crate. A binary's name holds no
- * `.`, which rustc refuses in a crate name, so it is never the name of a
- * library's file. The file of a dynamic library is named here by its Linux
- * name alone: its macOS name is shared exactly where that one is.
+ * Final files that a build can write. A native dynamic library's macOS
+ * name is shared exactly when its Linux name is. On wasm, a binary and
+ * a cdylib can write the same file. Count the binary as a writer even
+ * though its build declares only the native executable. Cargo also
+ * copies a dylib built as a dependency and a selected proc macro into
+ * the artifact directory, though neither is a declared output.
  */
 export function namedArtifacts(pkg: CargoPackage): NamedArtifact[] {
   return pkg.targets.flatMap((target): NamedArtifact[] => {
     if (target.kind.includes("bin")) {
-      return [{ file: target.name, kind: "binary", declared: true }];
+      return [
+        { file: target.name, kind: "binary", declared: true },
+        { file: `${target.name}.wasm`, kind: "binary", declared: false },
+      ];
     }
-    const library = `lib${target.name.replace(/-/g, "_")}`;
+    const stem = target.name.replace(/-/g, "_");
+    const library = `lib${stem}`;
     const artifacts: NamedArtifact[] = [];
     if (["cdylib", "dylib", "proc-macro"].some((kind) => target.kind.includes(kind))) {
       artifacts.push({
@@ -70,6 +69,9 @@ export function namedArtifacts(pkg: CargoPackage): NamedArtifact[] {
         kind: "library",
         declared: target.kind.includes("cdylib"),
       });
+    }
+    if (target.kind.includes("cdylib")) {
+      artifacts.push({ file: `${stem}.wasm`, kind: "library", declared: true });
     }
     if (target.kind.includes("staticlib")) {
       artifacts.push({ file: `${library}.a`, kind: "library", declared: true });
@@ -110,7 +112,9 @@ export function foldedFileName(name: string): string {
  *
  * Every crate that declares such a file as an output of its `build` gets
  * that `build` left uncached, as a whole, because one cargo command writes
- * all of its files; and so does its `test` where the file is the executable
+ * all of its files. A wasm binary and cdylib also share a dependency
+ * record, so neither build can safely cache its result. A crate's
+ * `test` runs uncached where the file is the executable
  * of a binary and `cargo test` builds the crate's binaries
  * ({@link testReplacesExecutables}), because its tests run that file as
  * `CARGO_BIN_EXE_<name>`, which another crate's command can replace first.
@@ -147,13 +151,19 @@ export function sharedArtifactNames(
       if (crates.length < 2) {
         continue;
       }
+      // Two binaries or two cdylibs already collide under their native names.
+      const kind = writers[0].file.endsWith(".wasm") ? "wasm" : writers[0].kind;
+      if (kind === "wasm" && writers.every((writer) => writer.kind === writers[0].kind)) {
+        continue;
+      }
       const label = crateLabels(crates, folderOf);
-      const builds = crates.filter((pkg) =>
-        writers.some((writer) => writer.pkg === pkg && writer.declared),
-      );
-      const binary = writers[0].kind === "binary";
-      const tests = binary ? builds.filter(testReplacesExecutables) : [];
-      if (!binary) {
+      const builds =
+        kind === "wasm"
+          ? crates
+          : crates.filter((pkg) => writers.some((writer) => writer.pkg === pkg && writer.declared));
+      const tests = kind === "binary" ? builds.filter(testReplacesExecutables) : [];
+      // wasm-build compiles with --lib in its own stage, without the binary.
+      if (kind === "library") {
         for (const pkg of crates) {
           add(libraries, pkg.manifest_path, sharedClause(pkg, writers, crates, folderOf));
         }
@@ -169,7 +179,7 @@ export function sharedArtifactNames(
         message: sharedNameWarning({
           crates: crates.map((pkg) => `${pkg.name} in ${folderOf(pkg)}`),
           files: [...new Set(writers.map((writer) => writer.file))].sort(compare),
-          binary,
+          kind,
           directories: [
             ...new Set(
               group
@@ -284,19 +294,22 @@ function sharedClause(
 function sharedNameWarning(shared: {
   crates: string[];
   files: string[];
-  binary: boolean;
+  kind: "binary" | "library" | "wasm";
   directories: string[];
   builds: string[];
   tests: string[];
   /** How many workspaces the crates belong to. */
   workspaces: number;
 }): string {
-  const { crates, files, binary, directories, builds, tests, workspaces } = shared;
-  const what = binary
-    ? `executables called ${list(files)}`
-    : files.every((file) => file.endsWith(".so"))
-      ? `library files called ${list(files)}, ${list(files.map((file) => `${file.slice(0, -3)}.dylib`))} on macOS`
-      : `library files called ${list(files)}`;
+  const { crates, files, kind, directories, builds, tests, workspaces } = shared;
+  const what =
+    kind === "wasm"
+      ? `a binary and a library called ${list(files)} on wasm`
+      : kind === "binary"
+        ? `executables called ${list(files)}`
+        : files.every((file) => file.endsWith(".so"))
+          ? `library files called ${list(files)}, ${list(files.map((file) => `${file.slice(0, -3)}.dylib`))} on macOS`
+          : `library files called ${list(files)}`;
   const oneFile =
     files.length > 1
       ? ", which a file system that ignores case, as macOS's does by default, takes for one file,"
@@ -315,9 +328,12 @@ function sharedNameWarning(shared: {
     directories.length > 1
       ? `Cargo's artifact directories ${list(directories)}, which lie one inside the other, so that the folders of a triple or a profile in one can be those of the other, and where`
       : `Cargo's artifact directory ${list(directories)}, where`;
-  const rename = binary
-    ? "give one of the binaries another name, with the name key of its [[bin]] table in Cargo.toml"
-    : "give one of the libraries another name, with the name key of its [lib] table in Cargo.toml";
+  const rename =
+    kind === "wasm"
+      ? "rename the binary or library with the name key of its [[bin]] or [lib] table in Cargo.toml"
+      : kind === "binary"
+        ? "give one of the binaries another name, with the name key of its [[bin]] table in Cargo.toml"
+        : "give one of the libraries another name, with the name key of its [lib] table in Cargo.toml";
   return [
     `nx-rust: the crates ${list(crates)} put ${what}${oneFile} into ${where} cargo keeps the file of the crate that it wrote last, so that a cached build of one crate could hold another crate's file.`,
     `${uncached}; their other targets stay cached.`,
