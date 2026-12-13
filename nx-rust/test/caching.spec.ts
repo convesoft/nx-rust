@@ -1,6 +1,13 @@
 import type { TargetConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { noConfiguredTools } from "../src/cargo/configured-tools";
 import { toolchainCommand, variablesEnd } from "../src/graph/inputs";
@@ -357,6 +364,32 @@ describe("caching", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
+  it(
+    "includes a linked path dependency under ..config in lockfile inputs and the crate key",
+    async () => {
+      const workspace = FixtureWorkspace.create("vendored-crate", {
+        "nx.json": (text = "") => text.replace('"vendor/**"', '"vendor/**", "..config/**"'),
+      });
+      try {
+        const folder = join(workspace.root, "..config");
+        const link = join(workspace.root, "vendor/lexer");
+        renameSync(link, folder);
+        symlinkSync(folder, link);
+        const tasks = ["rust:lockfile", "lib:check"];
+        const before = await workspace.hashTasks(tasks);
+        appendFileSync(join(folder, "Cargo.toml"), "\n# changed\n");
+        const after = await workspace.hashTasks(tasks);
+        for (const task of tasks) {
+          expect({ task, hash: after[task].value }).not.toEqual({ task, hash: before[task].value });
+        }
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   describe("where Nx hands a workspace's root manifest to no entry of the plugin", () => {
     /** Replaces the plugin's entries with one entry per argument, each naming the plugin under test. */
     const entries =
@@ -667,6 +700,11 @@ describe("caching", () => {
             expect(graph.projects.lib.namedInputs.default).toEqual(
               expect.not.arrayContaining([expect.stringContaining(folder)]),
             );
+            if (files === outside) {
+              expect(fileInputs(graph.projects.rust.targets.lockfile)).not.toContainEqual(
+                expect.stringContaining("/far/Cargo.toml"),
+              );
+            }
             // app depends on lib, not on the crates behind it.
             expect(graph.projects.app.metadata.cargo.warnings).toBeUndefined();
 
@@ -706,6 +744,26 @@ describe("caching", () => {
   // @mara verifies REQ-CACHE-OUTPUTS
   // @mara verifies ADR-RESULTS-ONLY-CACHE
   describe("outputs", () => {
+    // @mara verifies REQ-DIAGNOSTICS
+    it(
+      "names crates under ..config relative to the repository in a shared output warning",
+      async () => {
+        const workspace = FixtureWorkspace.create("shared-executables");
+        try {
+          renameSync(join(workspace.root, "rust"), join(workspace.root, "..config"));
+          const { alpha } = (await workspace.graph()).projects;
+          expect(alpha.metadata.cargo.warnings).toContainEqual(
+            expect.stringContaining(
+              "alpha in ..config/crates/alpha and beta in ..config/crates/beta",
+            ),
+          );
+        } finally {
+          workspace.remove();
+        }
+      },
+      HARNESS_TIMEOUT,
+    );
+
     it(
       "name the final artifacts of build for the task's triple and profile, and the doc folder",
       async () => {
