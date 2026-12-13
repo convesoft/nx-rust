@@ -7,7 +7,7 @@ tags:
 created_at: 2026-11-22T10:39:56Z
 ---
 
-The tag at 3e7964d records the release. Ask the maintainer to confirm or revise each choice and record the answers here. The original issue at 9080a93 gives the detailed alternatives.
+The tag at 3e7964d records the release. Ask the maintainer to confirm or revise each choice and record the answers here. The original issue at c2805f1 gives the detailed alternatives.
 
 - [ ] nxr-6rfafh bundled `PLUGIN.md` and the guides. Reversal removes the docs asset and revises the bundling decision.
 - [ ] nxr-tjxcvx applies warning policy to all JSON compiler warnings from the shared command, including uncoded warnings. Unknown Cargo versions honor the setting as on 1.97+. Finer attribution would need the evidence discussed in nxr-hwkc7z.

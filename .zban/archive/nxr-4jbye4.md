@@ -6,7 +6,7 @@ created_at: 2026-12-13T14:47:06Z
 closed_at: 2026-12-13T14:53:00Z
 ---
 
-Reduce the 86 open issues at 9080a93 to 37 outcomes. Preserve links to the original findings and keep validation separate from deferred work.
+Reduce the 86 open issues at c2805f1 to 37 outcomes. Preserve links to the original findings and keep validation separate from deferred work.
 
 ## Done when
 

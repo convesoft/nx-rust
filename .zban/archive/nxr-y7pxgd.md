@@ -23,4 +23,4 @@ Done when: `mara schema validate` and `mara project validate` report a valid pro
 
 ## Reasons for Cancelling
 
-The migration in d944de3 removed evidence items. There is no collection left to move.
+The migration in nxr-qdt9y4 removed evidence items. There is no collection left to move.

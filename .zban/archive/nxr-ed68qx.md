@@ -27,4 +27,4 @@ Done when: the decision is recorded here and, if the page is split, every link r
 
 ## Reasons for Cancelling
 
-Keep the invocation and lockfile guidance with the cache keys it explains. The migration in d944de3 already removed the implementation sections.
+Keep the invocation and lockfile guidance with the cache keys it explains. The migration in nxr-qdt9y4 already removed the implementation sections.
