@@ -17,11 +17,13 @@ import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import {
+  type CargoArtifact,
   type CommandEnd,
   commandEnd,
   type CrateOutcome,
   type OutputCrate,
   type OutputScope,
+  parseJsonStep,
   readJsonStep,
 } from "./cargo-output";
 import type { CrateSelection } from "./affected";
@@ -43,12 +45,13 @@ import {
   writeToolConfiguration,
 } from "./nextest";
 import { deniedWarnings, denyingSetting } from "../cargo/warnings-setting";
-import { readTestStepWithWarnings, type StepWarnings, withDeniedWarnings } from "./denied-warnings";
+import { type StepWarnings, withDeniedWarnings } from "./denied-warnings";
 import { resetNxWorkspaceContext } from "./nx-task-files";
 import { checksAfterCargo, type GroupInvocation, type PreparedTask } from "./task";
 import { packagesVariable, type RecordEntry, recordVariable } from "./test-runner";
 import {
   readDoctestStep,
+  readTestStep,
   readTestBinariesStep,
   readTestsBuildStep,
   type RunnerRecord,
@@ -118,7 +121,7 @@ export function batchLiveOutput(batchEnv: NodeJS.ProcessEnv): LiveOutput {
  * passes where cargo exits with status 0, with the whole output as its own.
  * A group that selects the whole workspace, and a group of several crates,
  * reads which crates passed from cargo's output ({@link readJsonStep},
- * {@link readTestStepWithWarnings} and the steps of `test-steps.ts`); a step whose
+ * {@link readTestStep} and the steps of `test-steps.ts`); a step whose
  * output shows no result per crate, such as that of `cargo fmt`, fails
  * every task of the group when cargo fails. A task passes only where cargo's
  * output shows that its crate passed.
@@ -135,9 +138,7 @@ export function batchLiveOutput(batchEnv: NodeJS.ProcessEnv): LiveOutput {
  * @param verbose Whether the run is verbose: as `batchRunsVerbosely`
  *   decides once for the batch, or `taskRunsVerbosely` for a task on its own.
  * @param live What the batch shows of cargo's output while it runs.
- * @param observe Receives each step's whole output once cargo has ended, as
- *   `napi-build` and `wasm-build` need it for the library that cargo
- *   reports.
+ * @param observe Receives the compile's artifacts before the post-build checks.
  * @returns One result per member, in order.
  */
 // @mara implements REQ-INFERRED-TARGETS
@@ -146,7 +147,7 @@ export async function runGroup(
   members: readonly GroupMember[],
   verbose = false,
   live: LiveOutput = "none",
-  observe?: (step: CargoStep, output: string) => void,
+  observe?: (artifacts: readonly CargoArtifact[]) => void,
 ): Promise<MemberResult[]> {
   const [first] = members;
   if (first === undefined) {
@@ -218,7 +219,6 @@ export async function runGroup(
         await printCommand(label, invocation);
       }
       const run = await runCaptured(invocation, first.prepared.env, live === "lines");
-      observe?.(step, run.output);
       let unexplained: string | undefined;
       let outcomes: CrateOutcome[];
       const stepEnv = () => cargoEnvironment(invocation, first.prepared.env);
@@ -264,6 +264,7 @@ export async function runGroup(
           packages,
           first.invocation.runner,
           warnings,
+          observe,
         );
       }
       outcomes.forEach((outcome, at) => {
@@ -476,6 +477,7 @@ function readStep(
   packages: string,
   runner: readonly string[] | undefined,
   warnings: StepWarnings,
+  observe?: (artifacts: readonly CargoArtifact[]) => void,
 ): CrateOutcome[] {
   // A group of one crate that selects it runs the command that its task runs
   // on its own, and passes each step where cargo exits with status 0. The
@@ -500,12 +502,12 @@ function readStep(
       // Crates selected with `-p` show their failed doctest targets in
       // cargo's list as a `cargo test` of those crates does.
       return scope === undefined
-        ? readTestStepWithWarnings(output, end, crates, warnings.setting)
-        : readDoctestStep(output, end, crates, scope);
+        ? readTestStep(output, end, crates, warnings.setting)
+        : readDoctestStep(output, end, crates, scope, warnings.setting);
     case "nextest":
       throw new Error("A nextest step is read from its JUnit report (readNextestStep).");
     case "command":
-      return sharedOutcomes(members, crates, output, end, scope, warnings);
+      return sharedOutcomes(members, crates, output, end, scope, warnings, observe);
   }
 }
 
@@ -520,28 +522,27 @@ function sharedOutcomes(
   end: CommandEnd,
   scope: OutputScope | undefined,
   warnings: StepWarnings,
+  observe?: (artifacts: readonly CargoArtifact[]) => void,
 ): CrateOutcome[] {
-  const withWarnings = (outcomes: CrateOutcome[]) =>
-    withDeniedWarnings(
-      outcomes,
-      output,
-      crates.map((crate) => crate.task),
-      warnings.denied,
-    );
-  switch (members[0].prepared.target) {
+  const { target, options } = members[0].prepared;
+  switch (target) {
     case "build":
     case "napi-build":
-      return withWarnings(readJsonStep(output, end, crates, false, scope));
     case "wasm-build":
-      // Its compile builds the libraries alone, with `--lib`.
-      return withWarnings(readJsonStep(output, end, crates, false, scope, true));
     case "check":
-    case "lint":
-      return withWarnings(
-        readJsonStep(output, end, crates, members[0].prepared.options.allTargets === true, scope),
+    case "lint": {
+      const parsed = parseJsonStep(output);
+      observe?.(parsed.artifacts);
+      const allTargets = (target === "check" || target === "lint") && options.allTargets === true;
+      return withDeniedWarnings(
+        readJsonStep(parsed, end, crates, allTargets, scope, target === "wasm-build"),
+        parsed.messages,
+        crates.map((crate) => crate.task),
+        warnings.denied,
       );
+    }
     case "test":
-      return readTestStepWithWarnings(output, end, crates, warnings.setting);
+      return readTestStep(output, end, crates, warnings.setting);
     default:
       return crates.map((crate) =>
         end.kind === "succeeded"

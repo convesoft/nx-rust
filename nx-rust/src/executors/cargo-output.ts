@@ -41,6 +41,27 @@ export function plainLine(line: string): string {
   return line.includes("\u001b") ? line.replace(escapeSequences, "") : line;
 }
 
+// Cargo's progress bar, without escape sequences, as it writes it before a
+// carriage return where CARGO_TERM_PROGRESS_WHEN=always asks for it:
+// `    Building [========>         ] 1/3: d(test)` padded with spaces.
+const progressBar = /^\s*Building \[[ =>]*\] \d+\/\d+(?:: .*)?$/;
+
+// Match compiler diagnostics after Cargo's progress updates, never arbitrary
+// carriage returns in a test's output or the list that decides its result.
+export function diagnosticLine(line: string): string {
+  const plain = plainLine(line).replace(/\r+$/, "");
+  const segments = plain.split("\r");
+  const last = segments.pop() ?? "";
+  return segments.every((segment) => segment === "" || progressBar.test(segment)) ? last : plain;
+}
+
+export function compileFailure(line: string): string | undefined {
+  return (
+    /^error: could not compile `([^`]+)`/.exec(line)?.[1] ??
+    /^error: failed to run custom build command for `(\S+) v/.exec(line)?.[1]
+  );
+}
+
 /** What a step's output shows for one crate. */
 export interface CrateOutcome {
   /** Whether cargo's output shows that the crate passed the step. */
@@ -103,7 +124,7 @@ export interface OutputScope {
 
 /**
  * Fails every crate of a command whose output the reading cannot trust, with
- * a message that says why ({@link readJsonStep}, {@link readTestStep}).
+ * a message that says why.
  */
 export function failEvery(
   crates: readonly OutputCrate[],
@@ -222,7 +243,9 @@ function optionalDependencies(pkg: CargoPackage): string[] {
 type OutputLine = { json: CargoMessage } | { text: string } | { malformed: string };
 
 /** The parts of a JSON message of cargo that the reading uses. */
-interface CargoMessage {
+export interface CargoMessage {
+  success?: unknown;
+  filenames?: unknown;
   reason?: string;
   package_id?: string;
   target?: { name?: string; kind?: string[] };
@@ -242,7 +265,7 @@ export interface OutsideMembers {
    * diagnostic's summary that names one, or a location in its folder.
    */
   ownsLine(line: string): boolean;
-  /** The member outside the group whose folder holds `path`, relative to the workspace root. */
+  /** The deepest member whose folder holds `path`, relative to the workspace root. */
   atPath(path: string): CargoPackage | undefined;
 }
 
@@ -252,63 +275,93 @@ export function outsideMembers(
   scope: OutputScope | undefined,
 ): OutsideMembers {
   const inGroup = new Set(crates.map((crate) => crate.spec));
-  const members = (scope?.members ?? []).filter((member) => !inGroup.has(member.id));
+  const members = scope?.members ?? crates.flatMap((crate) => crate.package ?? []);
+  // The deepest folder wins even when an outside member contains a selected
+  // one, or a selected member contains an outside one.
   const folders = members
     .map((member) => ({ member, folder: resolve(dirname(member.manifest_path)) }))
     .sort((a, b) => b.folder.length - a.folder.length);
-  const atPath = (path: string): CargoPackage | undefined => {
+  const outside = scope === undefined ? [] : members.filter((member) => !inGroup.has(member.id));
+  const ids = new Set(outside.map((member) => member.id));
+  const names = new Set(outside.map((member) => member.name));
+  const atPath = (path: string) => {
     const file = resolve(scope?.root ?? ".", path);
-    // The deepest member folder that holds the file, among every member, so
-    // that a member nested in another's folder is told apart.
-    const all = (scope?.members ?? [])
-      .map((member) => ({ member, folder: resolve(dirname(member.manifest_path)) }))
-      .sort((a, b) => b.folder.length - a.folder.length);
-    const holder = all.find(
+    return folders.find(
       ({ folder }) =>
         file === folder || file.startsWith(folder.endsWith(sep) ? folder : folder + sep),
-    );
-    return holder !== undefined && !inGroup.has(holder.member.id) ? holder.member : undefined;
+    )?.member;
   };
   return {
-    ids: new Set(members.map((member) => member.id)),
-    names: new Set(members.map((member) => member.name)),
+    ids,
+    names,
     atPath,
     ownsLine: (raw) => {
-      const line = plainLine(raw);
+      const line = diagnosticLine(raw);
       const status = /^\s*[A-Z][a-z]+ (\S+) v\S+ \(([^)]+)\)/.exec(line);
       if (status !== null) {
         return folders.some(
-          ({ member, folder }) => member.name === status[1] && folder === resolve(status[2]),
+          ({ member, folder }) =>
+            ids.has(member.id) && member.name === status[1] && folder === resolve(status[2]),
         );
       }
-      const summary = /^warning: `([^`]+)` \(/.exec(line) ?? /^\s*-->\s+(.+?):\d+:\d+$/.exec(line);
-      if (summary === null) {
-        return false;
+      const summary = /^warning: `([^`]+)` \(/.exec(line);
+      if (summary !== null) {
+        return names.has(summary[1]);
       }
-      return line.includes("-->")
-        ? atPath(summary[1]) !== undefined
-        : members.some((member) => member.name === summary[1]);
+      const location = /^\s*-->\s+(.+?):\d+:\d+$/.exec(line)?.[1];
+      return location !== undefined && ids.has(atPath(location)?.id ?? "");
     },
   };
 }
 
-// The command's output, line by line, with each line that holds a JSON
-// message of cargo parsed.
-function outputLines(output: string): OutputLine[] {
-  const lines = output.split("\n");
-  if (lines.at(-1) === "") {
-    lines.pop();
+export interface CargoArtifact {
+  packageId: string;
+  kinds: readonly string[];
+  files: readonly string[];
+}
+
+// Cargo writes JSON on stdout and progress on stderr. In the combined
+// output the progress bar can occupy the start of a message's line.
+export function parseJsonStep(output: string) {
+  const messages: CargoMessage[] = [];
+  const artifacts: CargoArtifact[] = [];
+  const raw = output.split("\n");
+  if (raw.at(-1) === "") {
+    raw.pop();
   }
-  return lines.map((line) => {
-    if (line.startsWith('{"reason":')) {
-      try {
-        return { json: JSON.parse(line) as CargoMessage };
-      } catch {
-        return { malformed: line };
-      }
+  const lines = raw.map((text): OutputLine => {
+    const line = text.includes("\r") ? diagnosticLine(text) : text;
+    if (!line.startsWith("{")) {
+      return { text };
     }
-    return { text: line };
+    const cargo = line.startsWith('{"reason":');
+    let json: CargoMessage;
+    try {
+      json = JSON.parse(line);
+    } catch {
+      return cargo ? { malformed: text } : { text };
+    }
+    // Artifact readers accept any key order. Only Cargo's reason-first
+    // messages count as evidence that the command completed.
+    if (
+      json.reason === "compiler-artifact" &&
+      typeof json.package_id === "string" &&
+      Array.isArray(json.target?.kind) &&
+      Array.isArray(json.filenames)
+    ) {
+      artifacts.push({
+        packageId: json.package_id,
+        kinds: json.target.kind,
+        files: json.filenames.filter((file): file is string => typeof file === "string"),
+      });
+    }
+    if (!cargo) {
+      return { text };
+    }
+    messages.push(json);
+    return { json };
   });
+  return { lines, messages, artifacts };
 }
 
 /**
@@ -340,17 +393,15 @@ function outputLines(output: string): OutputLine[] {
  *   `wasm-build` does, so that it builds no binary.
  */
 export function readJsonStep(
-  output: string,
+  { lines, messages }: ReturnType<typeof parseJsonStep>,
   end: CommandEnd,
   crates: readonly OutputCrate[],
   allTargets: boolean,
   scope?: OutputScope,
   libraryOnly = false,
 ): CrateOutcome[] {
-  const lines = outputLines(output);
   // The members outside the group, whose own lines no task shows.
   const outside = outsideMembers(crates, scope);
-  const messages = lines.flatMap((line) => ("json" in line ? [line.json] : []));
   const bySpec = new Map(crates.map((crate, index) => [crate.spec, index]));
   // The packages that the messages name, by their names, to tell where a
   // line of text that names a package by its name alone is ambiguous.
@@ -394,7 +445,7 @@ export function readJsonStep(
       current = owner(line.text);
       dropped =
         current === undefined &&
-        !plainLine(line.text).startsWith("error") &&
+        !diagnosticLine(line.text).startsWith("error") &&
         outside.ownsLine(line.text);
     }
     if (dropped) {
@@ -423,7 +474,7 @@ export function readJsonStep(
         : "cargo's JSON messages hold build-finished more than once",
     );
   }
-  const reported = (finished[0] as { success?: unknown }).success;
+  const reported = finished[0].success;
   if (reported !== (end.kind === "succeeded")) {
     return failEvery(
       crates,
@@ -493,203 +544,11 @@ export function readJsonStep(
 }
 
 /**
- * Reads the output of a `cargo test --no-fail-fast` that selected several
- * crates.
- *
- * The output counts only where it is whole: every crate fails, with a
- * message that says why, where cargo ended in a way that the reading cannot
- * explain ({@link CommandEnd}), or where the list of failed targets that
- * ends the output is not exactly what its first line announces, as when
- * cargo was stopped while it printed it, or a line after it is no entry of
- * the list. Only that last list counts: a line that a test prints, which
- * looks like the first line of a list, earlier in the output changes
- * nothing. Unknown counts as failed.
- *
- * When cargo succeeded, every crate passed. When it failed and printed its
- * list of failed targets, which names each package by its bare name, the
- * crates that the list names failed and the others passed; a name in the
- * list that is no crate of the command fails every crate, since the output
- * then cannot tell which crate it belongs to. When it failed without the
- * list, as after a compile error, which stops the run before any test runs,
- * every crate failed, and the message names the crates that did not compile
- * or whose build script failed, and says that the tests of the others were
- * not run, and, where cargo says that it denies warnings, gives `warnings`:
- * the packages with warnings and what denies them as a cause, and what to
- * fix.
- *
- * Each block of the output, from a `Running` or `Doc-tests` line to the next,
- * goes to the crates that have a target of the name in its header, or to
- * the crate that its line `to rerun pass \`-p <name> ...\`` names; a block
- * that it cannot attribute to one crate goes to every crate it could
- * belong to, and the lines before the first block and the closing list go
- * to every crate.
- */
-// @mara implements REQ-TEST-RUNNER
-export function readTestStep(
-  output: string,
-  end: CommandEnd,
-  crates: readonly OutputCrate[],
-  warnings?: { cause: string; fix: string },
-): CrateOutcome[] {
-  // Test output is text: a test may print anything, a line of JSON included.
-  const lines = output.split("\n");
-  if (lines.at(-1) === "") {
-    lines.pop();
-  }
-  // Cargo's list of failed targets is the last thing it prints. A test can
-  // print a line that looks like its first line, so only the last such line
-  // counts, and only where the list after it ends the output.
-  const headers = lines.flatMap((line, index) =>
-    /^error: \d+ targets? failed:$/.test(plainLine(line)) ? [index] : [],
-  );
-  const listStart = headers.length === 0 ? -1 : headers[headers.length - 1];
-  const body = listStart === -1 ? lines : lines.slice(0, listStart);
-  const list = listStart === -1 ? [] : lines.slice(listStart);
-  const parts = crates.map(() => [] as string[]);
-  const all = crates.map((_, index) => index);
-  let block: string[] = [];
-  let candidates: number[] = all;
-  const flush = () => {
-    const rerun = block
-      .map((line) => /to rerun pass `-p (\S+)/.exec(plainLine(line))?.[1])
-      .find((name) => name !== undefined);
-    const named = rerun === undefined ? -1 : crates.findIndex((crate) => crate.name === rerun);
-    for (const index of named === -1 ? candidates : [named]) {
-      parts[index].push(...block);
-    }
-    block = [];
-  };
-  for (const line of body) {
-    const header = testBlockTarget(line);
-    if (header !== undefined) {
-      flush();
-      const owners = all.filter((index) => hasTarget(crates[index], header));
-      candidates = owners.length === 0 ? all : owners;
-    }
-    block.push(line);
-  }
-  flush();
-  for (const part of parts) {
-    part.push(...list);
-  }
-  const texts = parts.map((part) => part.join("\n"));
-  if (end.kind === "unexplained") {
-    return failEvery(crates, texts, end.reason);
-  }
-  // Every line of the list after its first names one failed target, as
-  // `-p <package> <target flag>` in backquotes, and there are as many as the
-  // first line announces.
-  const entries = list
-    .slice(1)
-    .map(plainLine)
-    .filter((line) => line.trim() !== "");
-  const announced = listStart === -1 ? 0 : Number(/^error: (\d+)/.exec(plainLine(list[0]))?.[1]);
-  const malformed = entries.find((line) => !/^\s+`-p \S+ [^`]+`$/.test(line));
-  if (end.kind === "failed" && listStart !== -1 && malformed !== undefined) {
-    return failEvery(
-      crates,
-      texts,
-      `the list of failed test targets that ends cargo's output is malformed or does not end it: ${JSON.stringify(malformed)}`,
-    );
-  }
-  if (end.kind === "failed" && listStart !== -1 && entries.length !== announced) {
-    return failEvery(
-      crates,
-      texts,
-      `cargo announced ${announced} failed test ${announced === 1 ? "target" : "targets"} and listed ${entries.length}`,
-    );
-  }
-  const failedNames = entries.flatMap((line) => {
-    const name = /^\s+`-p (\S+)/.exec(line)?.[1];
-    return name === undefined ? [] : [name];
-  });
-  const notCompiled = [
-    ...new Set(
-      lines.flatMap((line) => {
-        const plain = plainLine(line);
-        const name =
-          /^error: could not compile `([^`]+)`/.exec(plain)?.[1] ??
-          /^error: failed to run custom build command for `(\S+) v/.exec(plain)?.[1];
-        return name === undefined ? [] : [name];
-      }),
-    ),
-  ];
-  const unknown = failedNames.filter((name) => !crates.some((crate) => crate.name === name));
-  return crates.map((crate, index) => {
-    const text = texts[index];
-    if (end.kind === "succeeded") {
-      return { passed: true, output: text };
-    }
-    if (listStart === -1) {
-      const causes = [
-        ...(notCompiled.length === 0
-          ? []
-          : [`${describeList(notCompiled.map((name) => `\`${name}\``))} did not compile`]),
-        ...(warnings === undefined ? [] : [warnings.cause]),
-      ];
-      const fix = [
-        ...(notCompiled.length === 0 ? [] : ["the crate that does not compile"]),
-        ...(warnings === undefined ? [] : [warnings.fix]),
-      ].join(" and ");
-      return {
-        passed: false,
-        output: text,
-        message:
-          causes.length === 0
-            ? `${crate.task}: cargo test failed before it printed which test targets failed, so its output does not show whether the tests of ${crate.name} passed.`
-            : `${crate.task}: the tests of ${crate.name} were not run: cargo test stopped before running any test, because ${causes.join(", and because ")}. The tests of every crate of this cargo command were not run. Fix ${fix} and run the tasks again.`,
-      };
-    }
-    if (unknown.length > 0) {
-      return {
-        passed: false,
-        output: text,
-        message: `${crate.task}: cargo test reported failed test targets of ${describeList(unknown.map((name) => `\`${name}\``))}, which is no crate of this cargo command, so its output does not show whether the tests of ${crate.name} passed.`,
-      };
-    }
-    const own = entries.filter((line) => new RegExp(`^\\s+\`-p ${escape(crate.name)} `).test(line));
-    return own.length === 0
-      ? { passed: true, output: text }
-      : {
-          passed: false,
-          output: text,
-          message: `${crate.task}: ${own.length === 1 ? "a test target" : `${own.length} test targets`} of ${crate.name} failed: ${own.map((line) => line.trim()).join(", ")}.`,
-        };
-  });
-}
-
-// The target that a line of `cargo test` that starts a block names: the
-// file name of the test executable without its hash, as in `Running
-// unittests src/lib.rs (target/debug/deps/good-1a2b3c)`, or the library of
-// `Doc-tests good`.
-function testBlockTarget(raw: string): string | undefined {
-  const line = plainLine(raw);
-  const doc = /^\s+Doc-tests (\S+)$/.exec(line);
-  if (doc !== undefined && doc !== null) {
-    return doc[1];
-  }
-  const running = /^\s+Running .*\(([^()]+)\)$/.exec(line);
-  if (running === null) {
-    return undefined;
-  }
-  const file = running[1].split(/[\\/]/).at(-1) ?? "";
-  return file.replace(/\.exe$/, "").replace(/-[0-9a-f]{16}$/, "");
-}
-
-// Whether a crate has a target whose name, as a test executable or a
-// library's doctests name it, is `name`.
-function hasTarget(crate: OutputCrate, name: string): boolean {
-  return (crate.package?.targets ?? []).some(
-    (target) => target.name.replace(/-/g, "_") === name.replace(/-/g, "_"),
-  );
-}
-
-/**
  * Whether a line of cargo's text output starts a block of its own: an
  * error, a warning or a note, or one of cargo's status lines.
  */
 export function startsBlock(raw: string): boolean {
-  const line = plainLine(raw);
+  const line = diagnosticLine(raw);
   return (
     /^(error|warning|note)(\[[^\]]*\])?: /.test(line) ||
     /^\s*(Compiling|Checking|Fresh|Finished|Running|Doc-tests|Documenting|Building|Blocking|Downloading|Downloaded|Updating|Locking|Adding|Removing|Packaging|Scraping|Waiting|Dirty|Ignored)\b/.test(
@@ -708,7 +567,7 @@ function textOwner(
   idsByName: ReadonlyMap<string, ReadonlySet<string>>,
 ): (line: string) => number | undefined {
   return (raw) => {
-    const line = plainLine(raw);
+    const line = diagnosticLine(raw);
     const status = /^\s*[A-Z][a-z]+ (\S+) v\S+ \(([^)]+)\)/.exec(line);
     const quoted = /`([A-Za-z0-9_-]+)(?: v[^ `]+(?: \(([^)]+)\))?)?`/.exec(line);
     const match = status ?? quoted;
@@ -753,12 +612,9 @@ function failedPackages(lines: readonly OutputLine[]): string[] {
     if (!("text" in line)) {
       continue;
     }
-    const text = plainLine(line.text);
-    const failed =
-      /^error: failed to run custom build command for `(\S+)/.exec(text) ??
-      /^error: could not compile `([^`]+)`/.exec(text);
-    if (failed !== null) {
-      names.push(failed[1]);
+    const name = compileFailure(diagnosticLine(line.text));
+    if (name !== undefined) {
+      names.push(name);
     }
   }
   return [...new Set(names)].map((name) => `\`${name}\``);
@@ -796,10 +652,6 @@ export function describeList(items: readonly string[]): string {
     : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /**
  * The files that cargo's JSON messages report for each package's `cdylib`
  * target, by the package's ID, as cargo names it in the messages and in
@@ -809,36 +661,16 @@ function escape(text: string): string {
  * selected, also the host's, so the artifact targets post-process the file
  * of this command, never one at a path that the plugin derives.
  */
-export function reportedCdylibFiles(output: string, file: RegExp): Map<string, string[]> {
+export function reportedCdylibFiles(
+  artifacts: readonly CargoArtifact[],
+  file: RegExp,
+): Map<string, string[]> {
   const libraries = new Map<string, string[]>();
-  for (const line of output.split("\n")) {
-    if (!line.startsWith("{")) {
-      continue;
+  for (const { packageId, kinds, files } of artifacts) {
+    if (kinds.includes("cdylib")) {
+      const matches = files.filter((name) => file.test(name));
+      libraries.set(packageId, [...(libraries.get(packageId) ?? []), ...matches]);
     }
-    let message: {
-      reason?: unknown;
-      package_id?: unknown;
-      target?: { kind?: unknown };
-      filenames?: unknown;
-    };
-    try {
-      message = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (
-      message.reason !== "compiler-artifact" ||
-      typeof message.package_id !== "string" ||
-      !Array.isArray(message.target?.kind) ||
-      !message.target.kind.includes("cdylib") ||
-      !Array.isArray(message.filenames)
-    ) {
-      continue;
-    }
-    const files = message.filenames.filter(
-      (name): name is string => typeof name === "string" && file.test(name),
-    );
-    libraries.set(message.package_id, [...(libraries.get(message.package_id) ?? []), ...files]);
   }
   return libraries;
 }

@@ -26,6 +26,7 @@ import {
   tomlString,
   withStage,
 } from "../src/executors/stage";
+import { parseJsonStep } from "../src/executors/cargo-output";
 import type { GroupInvocation } from "../src/executors/task";
 
 // Staged builds: the stage that a
@@ -217,7 +218,7 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
     const wasm = file("wasm32-unknown-unknown/debug/codec.wasm", "wasm");
     const output = [
       "   Compiling pa v0.1.0",
-      artifact("pa-id", ["bin"], [pa, dwp]),
+      "    Building [==>    ] 1/3: pa\r" + artifact("pa-id", ["bin"], [pa, dwp]),
       artifact("pc-id", ["cdylib", "staticlib", "rlib"], [so, a, rlib]),
       artifact(
         "pd-id",
@@ -231,7 +232,7 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
       "{not json",
     ].join("\n");
     const files = stagedFinalFiles(
-      output,
+      parseJsonStep(output).artifacts,
       stage,
       new Set(["pa-id", "pc-id", "pd-id", "pm-id", "codec-id"]),
     );

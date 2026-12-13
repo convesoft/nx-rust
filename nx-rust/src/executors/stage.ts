@@ -15,6 +15,7 @@ import type { CargoDirectories } from "../cargo/directories";
 import { targetCargoMetadataKey } from "../graph/targets";
 import type { GroupSelection } from "./groups";
 import type { GroupInvocation } from "./task";
+import type { CargoArtifact } from "./cargo-output";
 
 /**
  * The folder in the artifact directory that holds the stages of staged
@@ -206,7 +207,7 @@ export interface StagedFile {
 /**
  * The final artifacts of the packages `packageIds` that a staged `build`
  * command linked into `stage`:
- * from cargo's `compiler-artifact` messages in `output`, the files of each
+ * from cargo's `compiler-artifact` messages, the files of each
  * `bin`, `cdylib` and `staticlib` target that lie in the stage, the
  * split-debuginfo files among them, and never an `rlib`, `rmeta` or the
  * file of a `dylib` or proc macro; and the dependency record that cargo
@@ -217,7 +218,7 @@ export interface StagedFile {
  * command's to move.
  */
 export function stagedFinalFiles(
-  output: string,
+  artifacts: readonly CargoArtifact[],
   stage: Stage,
   packageIds: ReadonlySet<string>,
 ): StagedFile[] {
@@ -228,41 +229,17 @@ export function stagedFinalFiles(
       files.set(from, { from, to: join(stage.directories.artifact, inside), packageId });
     }
   };
-  for (const line of output.split("\n")) {
-    if (!line.startsWith("{")) {
+  for (const { packageId, kinds, files: filenames } of artifacts) {
+    if (!packageIds.has(packageId)) {
       continue;
     }
-    let message: {
-      reason?: unknown;
-      package_id?: unknown;
-      target?: { kind?: unknown };
-      filenames?: unknown;
-    };
-    try {
-      message = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (
-      message.reason !== "compiler-artifact" ||
-      typeof message.package_id !== "string" ||
-      !packageIds.has(message.package_id) ||
-      !Array.isArray(message.target?.kind) ||
-      !Array.isArray(message.filenames)
-    ) {
-      continue;
-    }
-    const kinds: unknown[] = message.target.kind;
-    for (const file of message.filenames) {
-      if (typeof file !== "string") {
-        continue;
-      }
+    for (const file of filenames) {
       if (finalArtifact(kinds, file)) {
-        add(file, message.package_id);
+        add(file, packageId);
       }
       const record = recordBeside(file);
       if (withinFolder(stage.path, file) !== undefined && existsSync(record)) {
-        add(record, message.package_id);
+        add(record, packageId);
       }
     }
   }

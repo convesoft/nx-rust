@@ -2,9 +2,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import type { CargoPackage } from "../src/cargo/metadata";
 import { commandEnd, type OutputCrate, type OutputScope } from "../src/executors/cargo-output";
-import { readTestStepWithWarnings } from "../src/executors/denied-warnings";
 import { nextestEnd, readNextestStep } from "../src/executors/nextest";
-import { readTestsBuildStep } from "../src/executors/test-steps";
+import { readTestStep, readTestsBuildStep } from "../src/executors/test-steps";
 import {
   type FileChanges,
   FixtureWorkspace,
@@ -102,8 +101,7 @@ describe("the reading of a test step that denied warnings stopped", () => {
   });
 
   it("leaves the text that a test prints after a carriage return to the readers that decide results, as before", () => {
-    // Only cargo's progress bars are left out, and only in the lines of
-    // denied warnings: a test's own progress line stays with its test.
+    // A test's own progress line stays with its test.
     const output = [
       "    Starting 1 test across 1 binary",
       "        FAIL [   0.002s] (1/1) b t::bad",
@@ -187,7 +185,7 @@ describe("the reading of a test step that denied warnings stopped", () => {
       "error: `a` (lib test) generated 1 warning (1 duplicate)",
       "error: warnings are denied by `build.warnings` configuration",
     ].join("\n");
-    const outcomes = readTestStepWithWarnings(
+    const outcomes = readTestStep(
       output,
       commandEnd(101, null),
       group,
@@ -207,7 +205,7 @@ describe("the reading of a test step that denied warnings stopped", () => {
       "error: warnings are denied by `build.warnings` configuration",
       "error: linking with `cc` failed: exit status: 1",
     ].join("\n");
-    const [a] = readTestStepWithWarnings(output, commandEnd(101, null), group, variable);
+    const [a] = readTestStep(output, commandEnd(101, null), group, variable);
     expect(a.message).toContain(
       "because cargo reported warnings in `a`, and warnings are denied: CARGO_BUILD_WARNINGS is deny, and because cargo reported further errors above. The tests of every crate of this cargo command were not run. Fix the warnings and the errors above and run the tasks again.",
     );
@@ -299,14 +297,7 @@ describe("test under workspace-build with warnings denied, through Nx", () => {
         workspace.reset(warningIn("a"), {
           "rust/.cargo/config.toml": '[build]\nwarnings = "deny"\n',
         });
-        const configured = await runNx(workspace, [
-          "run-many",
-          "-t",
-          "test",
-          "-p",
-          "a,b",
-          "--skip-nx-cache",
-        ]);
+        const configured = await runNx(workspace, testGroup);
         expect(configured.status).toBe(honours ? 1 : 0);
         for (const task of ["a:test", "b:test"]) {
           expect(

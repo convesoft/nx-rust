@@ -14,7 +14,7 @@ import {
 } from "../tools/napi-cli";
 import { missingToolMessage, optionalTools } from "../tools/optional-tools";
 import { cargoEnvironment } from "./cargo-invocation";
-import { describeList, plainLine, reportedCdylibFiles } from "./cargo-output";
+import { type CargoArtifact, describeList, plainLine, reportedCdylibFiles } from "./cargo-output";
 import { type GroupMember, type LiveOutput, type MemberResult, runGroup } from "./group-run";
 
 /** What a `napi-build` task needs beyond a `build` task, from its checks before cargo. */
@@ -261,7 +261,7 @@ export async function runNapiGroup(
       variables[`NAPI_FORCE_BUILD_${name.toUpperCase().replace(/-/g, "_")}`] = value;
     }
     // The compile's output, whose JSON messages report the libraries.
-    let compileOutput = "";
+    let artifacts: readonly CargoArtifact[] = [];
     const compiled = await runGroup(
       running.map(({ member }) => ({
         ...member,
@@ -269,11 +269,11 @@ export async function runNapiGroup(
       })),
       verbose,
       live,
-      (_step, output) => {
-        compileOutput = output;
+      (reported) => {
+        artifacts = reported;
       },
     );
-    const libraries = reportedLibraries(compileOutput);
+    const libraries = reportedLibraries(artifacts);
     for (const [at, { member, index }] of running.entries()) {
       const result = compiled[at];
       if (!result.success) {
@@ -404,8 +404,8 @@ function closure(nodes: ReadonlyMap<string, CrateNode>, root: string): string[] 
  * Cargo reports the file where it puts it, in the folder of a triple where
  * one is selected, also the host's.
  */
-export function reportedLibraries(output: string): Map<string, string[]> {
-  return reportedCdylibFiles(output, /\.(so|dylib|dll)$/);
+export function reportedLibraries(artifacts: readonly CargoArtifact[]): Map<string, string[]> {
+  return reportedCdylibFiles(artifacts, /\.(so|dylib|dll)$/);
 }
 
 /**

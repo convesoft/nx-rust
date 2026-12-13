@@ -7,9 +7,12 @@ import {
   type CommandEnd,
   commandEnd,
   type OutputCrate,
+  parseJsonStep,
   readJsonStep,
-  readTestStep,
+  reportedCdylibFiles,
 } from "../src/executors/cargo-output";
+import { withDeniedWarnings } from "../src/executors/denied-warnings";
+import { readTestStep } from "../src/executors/test-steps";
 import { type BatchReport, runBatch } from "../src/executors/batch";
 import { declaredOptionsOf } from "../src/executors/declared-options";
 import { formGroups, groupsShareCommands } from "../src/executors/groups";
@@ -553,6 +556,47 @@ describe("the output of a command for several crates, where it is not whole", ()
     expect(passedNames(readTestStep("", commandEnd(1, null), crates))).toEqual([]);
   });
 
+  // @mara verifies REQ-BATCHING
+  it("reads warnings and libraries behind progress bars without treating arbitrary prefixes as Cargo messages", () => {
+    const bar = "    Building [==>    ] 1/3: base\r";
+    const artifact = JSON.stringify({
+      reason: "compiler-artifact",
+      package_id: crates[0].spec,
+      target: { name: "base", kind: ["cdylib"] },
+      filenames: ["libbase.so", "libbase.rlib", "base.wasm"],
+    });
+    const warning = JSON.stringify({
+      reason: "compiler-message",
+      package_id: crates[0].spec,
+      message: { level: "warning", rendered: "warning: unused" },
+    });
+    const parsed = parseJsonStep(
+      [
+        "Download 50%\r" + artifact,
+        bar + artifact,
+        bar + warning,
+        '{"reason":"build-finished","success":true}',
+      ].join("\n"),
+    );
+    const outcomes = readJsonStep(parsed, { kind: "succeeded" }, crates, false);
+    expect(passedNames(outcomes)).toEqual(["base", "dep"]);
+    expect(outcomes[0].output).toContain("warning: unused");
+    const denied = withDeniedWarnings(
+      outcomes,
+      parsed.messages,
+      crates.map((crate) => crate.task),
+      () => ({ source: "CARGO_BUILD_WARNINGS is deny" }),
+    );
+    expect(passedNames(denied)).toEqual([]);
+    expect(denied[1].message).toContain("cargo reported warnings in `base`");
+    expect(reportedCdylibFiles(parsed.artifacts, /\.so$/).get(crates[0].spec)).toEqual([
+      "libbase.so",
+    ]);
+    expect(reportedCdylibFiles(parsed.artifacts, /\.wasm$/).get(crates[0].spec)).toEqual([
+      "base.wasm",
+    ]);
+  });
+
   it("fails every task of a JSON step whose messages end without build-finished, hold a line cut short, or contradict cargo's status", () => {
     const artifact = (name: string) =>
       JSON.stringify({
@@ -575,7 +619,7 @@ describe("the output of a command for several crates, where it is not whole", ()
       }) as never;
     const withPackages = crates.map((crate) => ({ ...crate, package: lib(crate.name) }));
     const read = (lines: string[], end: CommandEnd) =>
-      passedNames(readJsonStep(lines.join("\n"), end, withPackages, false));
+      passedNames(readJsonStep(parseJsonStep(lines.join("\n")), end, withPackages, false));
     // The control: both libraries built, cargo succeeded.
     expect(
       read([artifact("base"), artifact("dep"), finished(true)], { kind: "succeeded" }),

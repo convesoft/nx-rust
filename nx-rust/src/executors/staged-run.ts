@@ -3,6 +3,7 @@ import {
   DirectoryReportError,
   reportedDirectories,
 } from "../cargo/directories";
+import type { CargoArtifact } from "./cargo-output";
 import { physicalPath } from "../graph/real-path";
 import { type GroupMember, type LiveOutput, type MemberResult, runGroup } from "./group-run";
 import type { GroupSelection } from "./groups";
@@ -77,10 +78,10 @@ export async function runTargetGroup(
   const observe =
     target !== "build"
       ? undefined
-      : (_step: unknown, output: string): void => {
+      : (artifacts: readonly CargoArtifact[]): void => {
           for (const [id, problems] of moveStagedFiles(
             stage,
-            stagedFinalFiles(output, stage, packageIds),
+            stagedFinalFiles(artifacts, stage, packageIds),
           )) {
             moveProblems.set(id, [...(moveProblems.get(id) ?? []), ...problems]);
           }

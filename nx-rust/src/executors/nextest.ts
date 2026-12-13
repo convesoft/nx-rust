@@ -7,11 +7,12 @@ import {
   failEvery,
   type OutputCrate,
   type OutputScope,
+  type OutsideMembers,
   outsideMembers,
   plainLine,
 } from "./cargo-output";
-import { stoppedByWarnings } from "./denied-warnings";
-import { attributeText, failStopped, notCompiled, splitLines } from "./test-steps";
+import { buildFailure } from "./denied-warnings";
+import { attributeText, failStopped, splitLines } from "./test-steps";
 
 /**
  * How `cargo nextest run` ended, as the reading of its step trusts it: with 0, which
@@ -431,22 +432,21 @@ export function readNextestStep(
   setting: () => string | undefined = () => undefined,
 ): CrateOutcome[] {
   const lines = splitLines(output);
-  const stopped = end.kind === "build-failed" ? stoppedByWarnings(lines, setting) : undefined;
-  const texts = attributeNextest(lines, crates, scope, stopped !== undefined).map((part) =>
-    part.join("\n"),
+  const failure = end.kind === "build-failed" ? buildFailure(lines, setting) : undefined;
+  const outside = outsideMembers(crates, scope);
+  const texts = attributeNextest(lines, crates, outside, failure?.stopped !== undefined).map(
+    (part) => part.join("\n"),
   );
   if (end.kind === "unexplained") {
     return failEvery(crates, texts, end.reason);
   }
-  if (end.kind === "build-failed") {
+  if (failure !== undefined) {
     return failStopped(
       crates,
       texts,
-      notCompiled(lines),
-      outsideMembers(crates, scope).names,
+      failure,
+      scope === undefined ? undefined : outside.names,
       "cargo nextest run",
-      stopped,
-      scope !== undefined,
     );
   }
   const names = new Set(crates.map((crate) => crate.name));
@@ -620,14 +620,14 @@ const runHeader = /^\s*(?:Starting|Summary|Cancell?ing|Nextest run|Interrupted|A
 function attributeNextest(
   lines: readonly string[],
   crates: readonly OutputCrate[],
-  scope: OutputScope | undefined,
+  outside: OutsideMembers,
   warningsDenied: boolean,
 ): string[][] {
   const start = lines.findIndex((line) => /^\s*Starting \d+ tests? across /.test(plainLine(line)));
   const parts = attributeText(
     start === -1 ? lines : lines.slice(0, start),
     crates,
-    scope,
+    outside,
     warningsDenied,
   );
   if (start === -1) {
