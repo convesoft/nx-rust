@@ -49,6 +49,7 @@ describe("the warning about a rustfmt configuration outside the repository", () 
         ] as [string, () => string][])),
   ];
 
+  // @mara verifies REQ-INPUT-FILES
   it.each(cases)(
     "names %s when the graph is created and in the fmt-check and fmt tasks of the crates, in no other task and in no key",
     async (_case, location) => {

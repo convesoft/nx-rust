@@ -631,9 +631,9 @@ System libraries, linkers, and native tools can differ on hosts with the same tr
 
 To share cached results across machines, we accept that a change to local
 configuration can leave a stale result in the cache. The plugin warns when
-external Cargo settings can affect a build or check, or when rustfmt uses a
-per-user file outside the repository. Nx hashes neither the files nor the
-warnings by default.
+external or ignored Cargo settings can affect a build or check, or when
+rustfmt uses a configuration file outside the repository. Nx hashes neither
+the files nor the warnings by default.
 
 Changing `build.rustflags` in `$CARGO_HOME/config.toml` can leave the build
 key unchanged. Changing `tab_spaces` in `~/.rustfmt.toml` can do the same for

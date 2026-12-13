@@ -280,6 +280,7 @@ describe("the keys of a project's tasks", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
   it(
     "change with a [patch] that the Cargo home's configuration adds only through the edges it gives, not through its warning",
     async () => {
@@ -319,6 +320,7 @@ describe("the keys of a project's tasks", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
   it(
     "are the same in two checkouts, one with and one without a Cargo home whose configuration sets [build]",
     async () => {
@@ -566,6 +568,7 @@ describe("the warning about Cargo configuration that Nx does not hash", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-INPUT-FILES
   it(
     "is printed by every task of the workspace where a .cargo/config.toml that .gitignore leaves out sets [env], while a build cached before a change to it is restored until nx reset",
     async () => {
