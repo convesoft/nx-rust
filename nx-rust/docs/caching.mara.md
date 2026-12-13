@@ -534,9 +534,11 @@ entry holds the other crate's file, the plugin runs the `build` of those
 crates uncached, and their `test` too where integration tests run the binary,
 and says so when Nx creates the graph and at the start of those crates'
 tasks. Names that differ only in case count as one, because macOS takes them
-for one file. Their other targets stay cached. A crate that another
-installation of the plugin creates, registered in `nx.json` under another
-name, is not seen when Nx creates the graph; a cached build or test that
+for one file. Their other targets stay cached.
+
+The plugin recognizes aliases that resolve directly to separate installed
+copies of nx-rust. A wrapper that loads another copy can hide its projects
+during graph creation. If it does, a cached build or test that
 would share such a file then fails when it starts, naming the other project.
 
 On wasm, a binary and a `cdylib` named `cli` both write `cli.wasm` and
