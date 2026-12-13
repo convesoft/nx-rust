@@ -4,6 +4,7 @@ import {
   allOf,
   cargoHakariFolder,
   cargoIn,
+  expectStatus,
   type FileChanges,
   hackCrateFiles,
   hakariConfiguration,
@@ -43,7 +44,7 @@ const plain = "pub-plain:nx-release-publish";
 function relock(copy: PublishCopy): void {
   for (const folder of ["rust", "tools"]) {
     const { status, output } = cargoIn(copy, folder, "generate-lockfile");
-    expect({ status, output }).toMatchObject({ status: 0 });
+    expectStatus({ status, output }, 0);
   }
 }
 
@@ -136,7 +137,7 @@ describe("nx release publish with dependencies that are not published", () => {
 
         const { status, output } = await nxRelease(copy, ["publish"]);
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(output).toContain(unpublished);
         expect(output).not.toContain("cargo-hakari");
         // Which of the two messages pub-plain gets follows the order of the
@@ -168,7 +169,7 @@ describe("nx release publish with dependencies that are not published", () => {
 
           const run = await nxRelease(copy, ["publish", ...args], extra);
 
-          expect(run).toMatchObject({ status: 1 });
+          expectStatus(run, 1);
           expect(run.output).toContain(unpublished);
           expect(publishedCrates(copy)).not.toContain("pub-core");
           expect(publishedCrates(copy)).not.toContain("pub-plain");
@@ -189,7 +190,7 @@ describe("nx release publish with dependencies that are not published", () => {
       await withPublishCopy({ files, prepare: relock }, async (copy) => {
         const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-core"]);
 
-        expect({ status, output }).toMatchObject({ status: 1 });
+        expectStatus({ status, output }, 1);
         expect(output).toContain(
           `${core}: pub-core depends on pub-private through the entry in rust/Cargo.toml, which points to the registry \`nx-rust-test\`, and pub-private is not published there: its publish list in rust/crates/private/Cargo.toml, ["elsewhere"], does not hold \`nx-rust-test\`. Nothing was uploaded for pub-core`,
         );
@@ -217,7 +218,7 @@ describe("nx release publish with dependencies that are not published", () => {
 
           const { status, output } = await nxRelease(copy, args);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             `${core}: pub-core depends on pub-hack through the entry in rust/crates/core/Cargo.toml, which points to the registry \`nx-rust-test\`, and pub-hack is not published there: rust/crates/hack/Cargo.toml sets \`publish = false\`.`,
           );
@@ -243,7 +244,7 @@ describe("nx release publish with dependencies that are not published", () => {
         // its dependent as a real run does.
         const before = await nxRelease(copy, ["publish", "--dry-run"]);
 
-        expect(before).toMatchObject({ status: 1 });
+        expectStatus(before, 1);
         expect(before.output).toContain(
           `${core}: pub-core needs pub-hack 0.1.0, which is not in the registry \`nx-rust-test\` yet, so @convesoft/nx-rust does not publish pub-core, and nothing was uploaded for it: cargo would publish it against an older version of pub-hack that its requirement accepts. pub-hack is the hack crate of cargo-hakari, which @convesoft/nx-rust never publishes: publish its stub pub-hack 0.1.0 to the registry \`nx-rust-test\` once yourself, as https://docs.rs/cargo-hakari/latest/cargo_hakari/publishing describes, and run nx release publish again.`,
         );
@@ -258,7 +259,7 @@ describe("nx release publish with dependencies that are not published", () => {
 
         const { status, output } = await nxRelease(copy, ["publish"]);
 
-        expect({ status, output }).toMatchObject({ status: 0 });
+        expectStatus({ status, output }, 0);
         expect(publishedCrates(copy)).toEqual(["pub-base", "pub-core", "pub-tool"]);
         expect(uploadNames(copy)).toEqual([
           "nx-rust-test:pub-base@0.1.0",
@@ -296,9 +297,7 @@ if (hakari === undefined) {
               env,
               encoding: "utf8",
             });
-            expect({ status: run.status, output: `${run.stdout}${run.stderr}` }).toMatchObject({
-              status: 0,
-            });
+            expectStatus(run, 0);
           }
           relock(copy);
         };
@@ -310,7 +309,7 @@ if (hakari === undefined) {
 
           const { status, output } = await nxRelease(copy, ["publish", "--dry-run"]);
 
-          expect({ status, output }).toMatchObject({ status: 1 });
+          expectStatus({ status, output }, 1);
           for (const [task, crate] of [
             [base, "pub-base"],
             [core, "pub-core"],

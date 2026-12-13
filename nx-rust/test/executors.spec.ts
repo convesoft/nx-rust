@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 import { cargoSubcommandInstalled } from "../src/tools/optional-tools";
 import {
   CargoCall,
+  expectStatus,
   FileChanges,
   FixtureName,
   FixtureWorkspace,
@@ -154,7 +155,7 @@ describe("the cargo executor", () => {
           "core-lib",
         ]);
 
-        expect(result).toEqual({ status: 0, output: expect.any(String) });
+        expectStatus(result, 0);
         const calls = taskCalls(workspace);
         // The tasks of each target share their commands, which select the
         // whole workspace where they compile and each crate for cargo fmt.
@@ -185,7 +186,7 @@ describe("the cargo executor", () => {
       inFixture("mixed-folders", undefined, async (workspace) => {
         const result = await nx(workspace, ["run", "rust-engine:build"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(taskCalls(workspace)).toEqual([
           {
             cwd: "libs/rust",
@@ -224,7 +225,7 @@ describe("the cargo executor", () => {
         async (workspace) => {
           for (const [name] of runs) {
             const result = await nx(workspace, ["run", `core-lib:${name}`]);
-            expect({ name, status: result.status }).toEqual({ name, status: 0 });
+            expectStatus(result, 0, name);
           }
 
           expect(taskCalls(workspace)).toEqual(runs.map(([, command]) => rust(command)));
@@ -269,7 +270,7 @@ describe("the cargo executor", () => {
           ];
           for (const args of runs) {
             const result = await nx(workspace, args);
-            expect({ args, ...result }).toEqual({ args, status: 0, output: expect.any(String) });
+            expectStatus(result, 0, args.join(" "));
           }
 
           const flags = [
@@ -311,7 +312,7 @@ describe("the cargo executor", () => {
       inFixture("crate-shapes", undefined, async (workspace) => {
         const result = await nx(workspace, ["run", "core-lib:check", "--release", "--jobs=1"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(taskCalls(workspace)).toEqual([rust(workspaceArgs("check"))]);
       }),
     HARNESS_TIMEOUT,
@@ -323,8 +324,8 @@ describe("the cargo executor", () => {
       inFixture("crate-shapes", { "rust/deny.toml": "" }, (workspace) =>
         withToolStandIns(async (env) => {
           for (const task of ["rust:doc", "rust:update", "rust:audit", "rust:deny"]) {
-            const { status } = await nx(workspace, ["run", task], env);
-            expect({ task, status }).toEqual({ task, status: 0 });
+            const { status, output } = await nx(workspace, ["run", task], env);
+            expectStatus({ status, output }, 0, task);
           }
 
           expect(taskCalls(workspace)).toEqual([
@@ -344,7 +345,7 @@ describe("the cargo executor", () => {
       inFixture("crate-shapes", undefined, async (workspace) => {
         const result = await nx(workspace, ["run-many", "-t", "run"]);
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(sorted(taskCalls(workspace))).toEqual([
           rust(["run", ...select(workspace, "cli")]),
           rust(["run", ...select(workspace, "server")]),
@@ -385,7 +386,7 @@ describe("the cargo executor", () => {
         async (workspace) => {
           const result = await nx(workspace, ["run", "web:after"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(result.output).toMatch(/^42$/m);
           expect(result.output).toContain("the binary had exited");
           expect(taskCalls(workspace)).toEqual([rust(["run", ...select(workspace, "cli")])]);
@@ -407,7 +408,7 @@ describe("the cargo executor", () => {
         async (workspace) => {
           const result = await nx(workspace, ["run", "core-lib:build"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(taskCalls(workspace)).toEqual([rust(workspaceArgs("build"))]);
           // The file applies to a cargo started in the crate's folder.
           const inCrate = spawnSync("cargo", ["build"], {
@@ -415,7 +416,7 @@ describe("the cargo executor", () => {
             env: testEnvironment(),
             encoding: "utf8",
           });
-          expect(inCrate.status).not.toBe(0);
+          expectStatus(inCrate, "nonzero");
           expect(inCrate.stderr).toContain("nx-rust-no-such-toolchain");
         },
       ),
@@ -431,7 +432,7 @@ describe("the cargo executor", () => {
           RUSTUP_AUTO_INSTALL: undefined,
         });
 
-        expect(result.status).toBe(0);
+        expectStatus(result, 0);
         expect(workspace.cargo.callsWithEnv(workspace.root)).toEqual([
           // Graph creation sets the variable for its own cargo only.
           expect.objectContaining({
@@ -457,7 +458,7 @@ describe("the cargo executor", () => {
     () =>
       inFixture("crate-shapes", undefined, async (workspace) => {
         const passed = await nx(workspace, ["run-many", "-t", "build", "-p", "core-lib"]);
-        expect(passed.status).toBe(0);
+        expectStatus(passed, 0);
         expect(passed.output).toContain("Compiling core-lib v0.1.0");
 
         writeFileSync(
@@ -466,7 +467,7 @@ describe("the cargo executor", () => {
         );
         // Static output prints each task's output once it has finished.
         const failed = await nx(workspace, ["run-many", "-t", "build", "-p", "core-lib"]);
-        expect(failed.status).toBe(1);
+        expectStatus(failed, 1);
         expect(failed.output).toContain("error[E0308]: mismatched types");
         expect(failed.output).toContain("Failed tasks:");
 
@@ -475,7 +476,7 @@ describe("the cargo executor", () => {
           "pub fn answer()->u32{42}\n",
         );
         const unformatted = await nx(workspace, ["run", "core-lib:fmt-check"]);
-        expect(unformatted.status).toBe(1);
+        expectStatus(unformatted, 1);
         expect(unformatted.output).toContain("Diff in");
       }),
     HARNESS_TIMEOUT,
@@ -496,7 +497,7 @@ describe("the cargo executor", () => {
             "cli",
             "rust",
           ]);
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
         }
 
         const calls = taskCalls(workspace).map((call) => normalized(call).args.join(" "));
@@ -532,7 +533,7 @@ describe("the cargo executor", () => {
         async (workspace) => {
           const result = await nx(workspace, ["run", "core-lib:check", ...flags]);
 
-          expect(result.status).toBe(1);
+          expectStatus(result, 1);
           expect(result.output).toContain(
             'core-lib:check: the project carries no Cargo workspace in its metadata, which @convesoft/nx-rust gives each project that it creates. Make sure that a project.json or package.json in the folder rust/crates/core does not replace the project\'s "metadata".',
           );
@@ -558,7 +559,7 @@ describe("the cargo executor", () => {
         async (workspace) => {
           const result = await nx(workspace, ["run", "core-lib:extra", ...flags]);
 
-          expect(result.status).toBe(1);
+          expectStatus(result, 1);
           expect(result.output).toContain(
             "core-lib:extra: @convesoft/nx-rust:cargo runs only the targets that @convesoft/nx-rust infers",
           );
@@ -596,7 +597,7 @@ describe("a target that the plugin leaves uncached and the configuration caches"
         for (let run = 0; run < 2; run++) {
           const result = await nx(workspace, ["run", task]);
 
-          expect(result.status).toBe(1);
+          expectStatus(result, 1);
           expect(result.output).toContain(
             `${task}: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves \`${task.split(":")[1]}\` uncached in this project, because`,
           );
@@ -625,7 +626,7 @@ describe("a target that the plugin leaves uncached and the configuration caches"
           "--batch",
         ]);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           'core-lib:fmt: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves `fmt` uncached in this project, because',
         );
@@ -646,8 +647,8 @@ describe("a target that the plugin leaves uncached and the configuration caches"
           }),
         },
         async (workspace) => {
-          expect((await nx(workspace, ["run", "core-lib:fmt"])).status).toBe(0);
-          expect((await nx(workspace, ["run", "core-lib:fmt"])).status).toBe(0);
+          expectStatus(await nx(workspace, ["run", "core-lib:fmt"]), 0);
+          expectStatus(await nx(workspace, ["run", "core-lib:fmt"]), 0);
 
           expect(taskCalls(workspace)).toEqual([
             rust(["fmt", "-p", "core-lib"]),
@@ -674,7 +675,7 @@ describe("locked mode", () => {
         { ...env, ...standIns },
       ),
     );
-    expect(result.status).toBe(0);
+    expectStatus(result, 0);
     return [...taskCalls(workspace), ...lockfileCalls(workspace)]
       .map((call) => {
         expect(call.cwd).toBe("rust");
@@ -733,7 +734,7 @@ describe("locked mode", () => {
     "passes --locked as it says %s",
     (_case, options, env, passed) =>
       inFixture("crate-shapes", { "nx.json": pluginOptions(options) }, async (workspace) => {
-        expect((await nx(workspace, ["run", "perf:build"], env)).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "perf:build"], env), 0);
 
         const flag = passed ? ["--locked"] : [];
         expect(lockfileCalls(workspace)).toEqual([rust(["update", "--workspace", ...flag])]);
@@ -755,7 +756,7 @@ describe("locked mode", () => {
         });
         expect(workspace.cargoCalls().filter((call) => call.args[0] === "update")).toEqual([]);
 
-        expect(result.status).toBe(1);
+        expectStatus(result, 1);
         expect(result.output).toContain(
           'NX_RUST_LOCKED is "1", but it has to be true or false. Unset it to use the "locked" option of the @convesoft/nx-rust entry in nx.json.',
         );
@@ -792,7 +793,7 @@ describe("locked mode", () => {
     () =>
       inFixture("crate-shapes", newDependency, async (workspace) => {
         const before = lockfile(workspace);
-        expect((await nx(workspace, ["run", "internal:check"])).status).toBe(0);
+        expectStatus(await nx(workspace, ["run", "internal:check"]), 0);
         const afterTask = lockfile(workspace);
 
         writeFileSync(join(workspace.root, "rust/Cargo.lock"), before);
@@ -801,7 +802,7 @@ describe("locked mode", () => {
           env: testEnvironment(),
           encoding: "utf8",
         });
-        expect(plain.status).toBe(0);
+        expectStatus(plain, 0);
 
         expect(afterTask).not.toEqual(before);
         expect(afterTask).toEqual(lockfile(workspace));
@@ -820,19 +821,19 @@ describe("locked mode", () => {
         async (workspace) => {
           const before = lockfile(workspace);
           const check = await nx(workspace, ["run", "internal:check"]);
-          expect(check.status).toBe(1);
+          expectStatus(check, 1);
           // Cargo 1.91 writes "needs to be updated but --locked was passed",
           // later versions "cannot update ... because --locked was passed".
           expect(check.output).toContain("--locked was passed to prevent this");
           expect(lockfile(workspace)).toEqual(before);
 
           // fmt reads no lockfile, and passes.
-          expect((await nx(workspace, ["run", "internal:fmt-check"])).status).toBe(0);
+          expectStatus(await nx(workspace, ["run", "internal:fmt-check"]), 0);
           expect(lockfile(workspace)).toEqual(before);
 
-          expect((await nx(workspace, ["run", "rust:update"])).status).toBe(0);
+          expectStatus(await nx(workspace, ["run", "rust:update"]), 0);
           expect(lockfile(workspace)).not.toEqual(before);
-          expect((await nx(workspace, ["run", "internal:check"])).status).toBe(0);
+          expectStatus(await nx(workspace, ["run", "internal:check"]), 0);
         },
       ),
     HARNESS_TIMEOUT,
@@ -854,7 +855,7 @@ describe("locked mode", () => {
             const before = lockfile(workspace);
             const deny = await nx(workspace, ["run", "rust:deny"], env);
 
-            expect(deny.status).toBe(1);
+            expectStatus(deny, 1);
             expect(taskCalls(workspace)).toEqual([rust(["deny", "--locked", "check"])]);
             expect(lockfile(workspace)).toEqual(before);
           },
@@ -899,7 +900,7 @@ describe("fmt", () => {
 
           const result = await nx(workspace, ["run-many", "-t", "fmt"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(taskCalls(workspace)).toEqual([rust(["fmt", "-p", "lib"])]);
           const after = workspace.files();
           const changed = Object.keys(after).filter((path) => after[path] !== before[path]);
@@ -925,7 +926,7 @@ describe("a mixed repository", () => {
         async (workspace) => {
           const result = await nx(workspace, ["run-many", "-t", "lint"]);
 
-          expect(result.status).toBe(0);
+          expectStatus(result, 0);
           expect(result.output).toContain("web lint ran");
           // The four crates' lint tasks share one clippy of the whole workspace.
           expect(taskCalls(workspace)).toEqual([rust(workspaceArgs("clippy"))]);

@@ -1,4 +1,5 @@
 import {
+  expectStatus,
   type FileChanges,
   HARNESS_TIMEOUT,
   nxRelease,
@@ -31,7 +32,7 @@ it(
           ...copy.env,
           CARGO_REGISTRY_DEFAULT: registry,
         });
-        expect(result).toMatchObject({ status: 0 });
+        expectStatus(result, 0);
       }
       expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0", "beta:pub-base@0.1.0"]);
     });
@@ -48,7 +49,7 @@ it.each(["true", "false"])(
         NX_BATCH_MODE,
         NX_CACHE_DIRECTORY: ".nx/cache",
       });
-      expect(result).toMatchObject({ status: 1 });
+      expectStatus(result, 1);
       expect(result.output).toContain(target);
       expect(result.output).toContain("skip the upload");
       expect(result.output).toContain('Remove "cache": true');
@@ -80,16 +81,16 @@ module.exports = process.env.SEED_CACHE ? { createNodes: plugin.createNodes } : 
           CARGO_REGISTRY_DEFAULT: registry,
           SEED_CACHE: seed ? "1" : undefined,
         });
-      expect(await publish("nx-rust-test", true)).toMatchObject({ status: 0 });
+      expectStatus(await publish("nx-rust-test", true), 0);
       copy.workspace.cargo.clear();
       const hit = await publish("beta", true);
-      expect(hit).toMatchObject({ status: 0 });
+      expectStatus(hit, 0);
       expect(hit.output).toContain("Nx read the output from the cache");
       expect(registryCalls(copy)).toEqual([]);
       expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
 
       const result = await publish("beta");
-      expect(result).toMatchObject({ status: 1 });
+      expectStatus(result, 1);
       expect(result.output).toContain(target);
       expect(result.output).toContain('Remove "cache": true');
       expect(registryCalls(copy)).toEqual([]);
@@ -113,7 +114,7 @@ it.each([
     };
     await withPublishCopy({ files }, async (copy) => {
       const result = await copy.workspace.nx(["show", "projects"], copy.env);
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toMatch(/renamed:nx-release-publish.*cache = true/);
       expect(result.output).toContain(`${table} in ${manifest}`);
     });
@@ -140,7 +141,7 @@ it(
     };
     await withPublishCopy({ files }, async (copy) => {
       const result = await copy.workspace.nx(["show", "projects"], copy.env);
-      expect(result.status).toBe(1);
+      expectStatus(result, 1);
       expect(result.output).toMatch(/pub-base:nx-release-publish.*another plugin/);
     });
   },

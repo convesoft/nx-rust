@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync
 import { join, sep } from "node:path";
 import {
   Env,
+  expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   holdCargo,
@@ -91,7 +92,7 @@ async function taskGraph(
   // Beside the copy, in its own folder, so that Nx does not see it.
   const file = join(workspace.root, "..", "task-graph.json");
   const { status, output } = await workspace.nx([...args, `--graph=${file}`]);
-  expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+  expectStatus({ status, output }, 0);
   const { tasks } = JSON.parse(readFileSync(file, "utf8"));
   const ids = (edges: Record<string, (string | { id: string })[]> = {}) =>
     Object.fromEntries(
@@ -151,7 +152,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         const { status, output } = await run;
 
         expect(early).toBe(false);
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         // Task by task, each build that app:test waits for, app's among them,
         // runs its own cargo call of the group's command, and all of them run
         // before cargo test.
@@ -173,7 +174,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         }
         rmSync(join(workspace.root, executable));
         const again = await nx(workspace, ["run", "app:build"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restored(again.output, "app:build")).toBe(true);
         expect(calls(workspace)).toEqual([]);
         expect(lockfileCalls(workspace)).toHaveLength(1);
@@ -196,13 +197,13 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
       const workspace = FixtureWorkspace.create("binary-tests");
       try {
         const first = await nx(workspace, ["run", "app:test"]);
-        expect(first.status).toBe(0);
+        expectStatus(first, 0);
         // app's test waits for the build of every crate whose executables
         // its whole-workspace cargo test replaces, which share one command.
         expect(calls(workspace)).toEqual([buildCall, ...testCalls]);
 
         const second = await nx(workspace, ["run", "app:test"]);
-        expect(second.status).toBe(0);
+        expectStatus(second, 0);
         expect(restored(second.output, "app:build")).toBe(true);
         expect(restored(second.output, "app:test")).toBe(true);
         expect(calls(workspace)).toEqual([]);
@@ -211,7 +212,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         // showcase has a binary and an example only: its test waits for the
         // same builds, which Nx restores.
         const other = await nx(workspace, ["run", "showcase:test"]);
-        expect(other.status).toBe(0);
+        expectStatus(other, 0);
         expect(restored(other.output, "app:build")).toBe(true);
         expect(calls(workspace)).toEqual(testCalls);
       } finally {
@@ -241,7 +242,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
       try {
         const both = await nx(workspace, ["run-many", "-t", names.build, names.test, "-p", "app"]);
 
-        expect(both.status).toBe(1);
+        expectStatus(both, 1);
         expect(both.output).toContain(
           `app:${names.test}: cargo test replaces the executables that app:${names.build} declares as its outputs, because the crate has a binary and an integration test or a bench that cargo test builds, and this run holds app:${names.build} without the dependency of app:${names.test} on it that @convesoft/nx-rust infers.`,
         );
@@ -252,7 +253,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
 
         // Without app's build in the run, nothing can overlap.
         const alone = await nx(workspace, ["run", `app:${names.test}`]);
-        expect(alone.status).toBe(0);
+        expectStatus(alone, 0);
         expect(calls(workspace)).toEqual(testCalls);
       } finally {
         workspace.remove();
@@ -285,7 +286,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
       try {
         const run = await nx(workspace, ["run", "app:test"]);
 
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).not.toContain("cargo test replaces the executables");
         expect(calls(workspace)).toEqual([buildCall, ...testCalls]);
       } finally {
@@ -309,7 +310,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
       try {
         const run = await nx(workspace, ["run-many", "-t", "build", "test", "-p", "app"]);
 
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "app:test: cargo test replaces the executables that app:build declares as its outputs",
         );
@@ -347,7 +348,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
 
         const run = await nx(workspace, ["run", "app:test"]);
 
-        expect(run.status).toBe(1);
+        expectStatus(run, 1);
         expect(run.output).toContain(
           "app:test: cargo test replaces the executables that app:build declares as its outputs",
         );
@@ -460,7 +461,7 @@ describe("a test batch after the builds of its command", () => {
         rmSync(join(workspace.root, "dist"), { recursive: true, force: true });
         rmSync(join(workspace.root, executable));
         const again = await nx(workspace, ["run", "pack:pack"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(again.output).toMatch(/nx run pack:pack\s+\[local cache\]/);
         expect(restored(again.output, "app:build")).toBe(true);
         expect({ app: prints(workspace), pack: packed(workspace) }).toEqual({
@@ -492,13 +493,13 @@ describe("a test batch after the builds of its command", () => {
       const file = "..config/target/debug/app";
       try {
         const run = await nx(workspace, ["run-many", "-t", "build", "test", "-p", "app"]);
-        expect(run.status).toBe(0);
+        expectStatus(run, 0);
         expect(run.output).toContain("test runs_the_executable_that_cargo_test_built ... ok");
         expect(prints(workspace, file)).toBe("plain");
 
         rmSync(join(workspace.root, file));
         const again = await nx(workspace, ["run", "app:build"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restored(again.output, "app:build")).toBe(true);
         expect(prints(workspace, file)).toBe("plain");
       } finally {
@@ -574,7 +575,7 @@ describe("a test batch after the builds of its command", () => {
         meddle(workspace);
         hold.release();
         const { status, output } = await run;
-        expect(status).toBe(1);
+        expectStatus({ status, output }, 1);
         expect(output).toMatch(problem);
         expect(output).toContain(
           "The cargo commands of this task's group link again the files that builds of this command store, and the plugin keeps those files in a stage of the artifact directory and puts them back when the group ends, so that tasks that depend on the builds read what Nx stored for them; where it cannot, the tasks of the group fail. Check that the artifact directory can be written to and has space, and run the command again.",
@@ -594,7 +595,7 @@ describe("a test batch after the builds of its command", () => {
         // runs again.
         workspace.cargo.clear();
         const again = await nx(workspace, ["run", "app:test"]);
-        expect(again.status).toBe(0);
+        expectStatus(again, 0);
         expect(restored(again.output, "app:test")).toBe(false);
       } finally {
         hold.release();

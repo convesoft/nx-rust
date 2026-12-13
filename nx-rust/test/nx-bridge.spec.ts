@@ -34,6 +34,7 @@ import { nxGraphInternals, nxIgnoreRules } from "../src/graph/nx-internals";
 import { loadTargetDefaultsInternals } from "../src/graph/target-defaults";
 import { filesNxSees, foldersNxSees } from "../src/graph/visibility";
 import { pluginPackage } from "./harness/compiled-plugin";
+import { expectStatus } from "./harness/task-runs";
 
 /** Writes a minimal `nx` package under `<base>/node_modules/nx` with the given files. */
 function writeFakeNx(
@@ -152,7 +153,7 @@ describe("resolveFromRepository", () => {
       ],
       { encoding: "utf8" },
     );
-    expect(run.status).toBe(0);
+    expectStatus(run, 0);
     return JSON.parse(run.stdout.trim());
   }
 

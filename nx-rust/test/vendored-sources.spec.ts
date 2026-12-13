@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   applyFileChanges,
   CargoCall,
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -188,7 +189,7 @@ describe("crates that cargo vendor writes", () => {
 
   async function projectNames(copy: FixtureWorkspace): Promise<string[]> {
     const shown = await copy.nx(["show", "projects", "--json"]);
-    expect(shown.status).toBe(0);
+    expectStatus(shown, 0);
     return JSON.parse(shown.output.slice(shown.output.indexOf("["))).sort();
   }
 

@@ -16,6 +16,7 @@ import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  expectStatus,
   HARNESS_TIMEOUT,
   pinnedToolchain,
   pinnedToolchainAvailable,
@@ -262,7 +263,7 @@ describe("SparseRegistry", () => {
       });
 
       const locked = cargo(root, ["generate-lockfile"], registry.env());
-      expect(locked).toMatchObject({ status: 0 });
+      expectStatus(locked, 0);
       // crates.io has later 1.x versions; the replaced source keeps crates.io's name.
       expect(readFileSync(join(root, "Cargo.lock"), "utf8")).toContain(
         `name = "serde"\nversion = "1.0.0"\nsource = "registry+${cratesIoIndex}"\n`,
@@ -277,7 +278,7 @@ describe("SparseRegistry", () => {
       // A crate that crates.io has and this index does not is not found.
       writeFileSync(join(root, "Cargo.toml"), manifest("consumer", "0.1.0", 'rand = "0.8"'));
       const missing = cargo(root, ["generate-lockfile"], registry.env());
-      expect(missing.status).toBe(101);
+      expectStatus(missing, 101);
       expect(missing.output).toContain("no matching package named `rand` found");
       expect(missing.output).toContain(
         `\`${registryName}\` index (which is replacing registry \`crates-io\`)`,
@@ -300,7 +301,7 @@ describe("SparseRegistry", () => {
         [...once, "publish", "--dry-run", "--no-verify", "--registry", "crates-io"],
         registry.env(),
       );
-      expect(cratesIo.status).toBe(101);
+      expectStatus(cratesIo, 101);
       expect(cratesIo.output).toContain("CONNECT tunnel failed, response 403");
       expect(registry.requests()).toEqual([
         { method: "CONNECT", url: "index.crates.io:443", status: 403, authorization: null },
@@ -333,7 +334,7 @@ describe("SparseRegistry", () => {
           }
         }
       }
-      expect(other.status).toBe(101);
+      expectStatus(other, 101);
       expect(other.output).toContain("CONNECT tunnel failed, response 403");
       expect(registry.requests().at(-1)).toEqual({
         method: "CONNECT",
@@ -379,14 +380,14 @@ describe("SparseRegistry", () => {
         "Cargo.toml": manifest("consumer", "0.1.0", 'seeded = "1"'),
         "src/lib.rs": "pub fn consume() -> u32 {\n    seeded::answer()\n}\n",
       });
-      expect(cargo(root, ["generate-lockfile"], registry.env())).toMatchObject({ status: 0 });
+      expectStatus(cargo(root, ["generate-lockfile"], registry.env()), 0);
       expect(readFileSync(join(root, "Cargo.lock"), "utf8")).toContain(
         'name = "seeded"\nversion = "1.1.0"\n',
       );
 
       // Cargo downloads the version with a file, checks its checksum and builds against it.
       writeFileSync(join(root, "Cargo.toml"), manifest("consumer", "0.1.0", 'seeded = "=1.0.0"'));
-      expect(cargo(root, ["build"], registry.env())).toMatchObject({ status: 0 });
+      expectStatus(cargo(root, ["build"], registry.env()), 0);
       expect(registry.requests()).toEqual(
         expect.arrayContaining(
           ["base", "seeded"].map((name) => ({
@@ -413,9 +414,7 @@ describe("SparseRegistry", () => {
         const root = workspace(twoCrates);
         const env = { ...registry.env(), ...toolchain };
 
-        expect(cargo(root, ["publish", "-p", "rega", "-p", "regb"], env)).toMatchObject({
-          status: 0,
-        });
+        expectStatus(cargo(root, ["publish", "-p", "rega", "-p", "regb"], env), 0);
 
         const uploads = registry.uploads();
         expect(uploads.map((upload) => `${upload.name}@${upload.vers}`)).toEqual([
@@ -484,11 +483,11 @@ describe("SparseRegistry", () => {
         // Cargo reads both back, as the plugin's check before a publish does.
         for (const name of ["rega", "regb"]) {
           const info = cargo(root, ["info", `${name}@0.1.0`, "--registry", registryName], env);
-          expect(info).toMatchObject({ status: 0 });
+          expectStatus(info, 0);
           expect(info.output).toContain("version: 0.1.0");
         }
         const missing = cargo(root, ["info", "rega@0.1.1", "--registry", registryName], env);
-        expect(missing.status).toBe(101);
+        expectStatus(missing, 101);
         expect(missing.output).toContain("could not find `rega@0.1.1`");
       },
       HARNESS_TIMEOUT,
@@ -505,7 +504,7 @@ describe("SparseRegistry", () => {
           ...registry.env(),
           ...toolchain,
         });
-        expect(existing.status).toBe(101);
+        expectStatus(existing, 101);
         expect(existing.output).toContain(
           `crate rega@0.1.0 already exists on \`${registryName}\` index`,
         );
@@ -523,7 +522,7 @@ describe("SparseRegistry", () => {
         const env = { ...registry.env(), ...toolchain, ...shortPublishTimeout(1) };
 
         const timedOut = cargo(root, ["publish", "-p", "rega", "-p", "regb"], env);
-        expect(timedOut.status).toBe(101);
+        expectStatus(timedOut, 101);
         expect(timedOut.output).toContain("timed out waiting for rega v0.1.0");
         expect(timedOut.output).toContain(
           "unable to publish regb v0.1.0 due to a timeout while waiting for published dependencies",
@@ -533,7 +532,7 @@ describe("SparseRegistry", () => {
 
         // Cargo does not find it in the index and uploads it again; crates.io's refusal.
         const again = cargo(root, ["publish", "-p", "rega", "--no-verify"], env);
-        expect(again.status).toBe(101);
+        expectStatus(again, 101);
         expect(again.output).toContain(
           "the remote server responded with an error (status 400 Bad Request): crate version `0.1.0` is already uploaded",
         );
@@ -559,7 +558,7 @@ describe("SparseRegistry", () => {
 
         const published = await publishing;
         const finished = Date.now();
-        expect(published).toMatchObject({ status: 0 });
+        expectStatus(published, 0);
         expect(published.output).toContain("waiting for rega v0.1.0 to be available");
         expect(published.output).toContain("Published rega v0.1.0");
         expect(finished - upload.receivedAt).toBeGreaterThanOrEqual(indexDelay);
@@ -618,7 +617,7 @@ describe("SparseRegistry", () => {
         );
         await settle();
         expect(other.connections).toEqual([]);
-        expect(aimed.status).toBe(101);
+        expectStatus(aimed, 101);
         expect(registry.requests()).toContainEqual({
           method: "GET",
           url: `http://127.0.0.1:${other.port}/config.json`,
@@ -627,9 +626,7 @@ describe("SparseRegistry", () => {
         });
 
         // The Cargo home's registry, index and token, and no credential provider of the file.
-        expect(await startCargo(root, ["publish", "--no-verify"], env)).toMatchObject({
-          status: 0,
-        });
+        expectStatus(await startCargo(root, ["publish", "--no-verify"], env), 0);
         expect(registry.uploads().map((upload) => upload.name)).toEqual(["rega"]);
         expect(existsSync(ran)).toBe(false);
 
@@ -656,7 +653,7 @@ describe("SparseRegistry", () => {
             env: testEnvironment(),
             encoding: "utf8",
           });
-          expect(result).toMatchObject({ status: 0 });
+          expectStatus(result, 0);
         }
         // Takes precedence over the Cargo home; the environment pins it back.
         const outer = workspace({
@@ -703,14 +700,12 @@ describe("SparseRegistry", () => {
         await settle();
         expect(other.connections).toEqual([]);
         for (const [transport, result] of refused) {
-          expect(result).toMatchObject({ status: 101 });
+          expectStatus(result, 101);
           expect(result.output).toContain(`transport '${transport}' not allowed`);
         }
 
         // A git dependency on local files still resolves.
-        expect(await resolveWith(`localdep = { git = "file://${local}" }`)).toMatchObject({
-          status: 0,
-        });
+        expectStatus(await resolveWith(`localdep = { git = "file://${local}" }`), 0);
         expect(readFileSync(join(root, "Cargo.lock"), "utf8")).toContain(
           `source = "git+file://${local}#`,
         );
@@ -732,7 +727,7 @@ describe("SparseRegistry", () => {
           ...toolchain,
           CARGO_REGISTRIES_NX_RUST_TEST_TOKEN: "not-the-token",
         });
-        expect(refused.status).toBe(101);
+        expectStatus(refused, 101);
         expect(refused.output).toContain("(status 403 Forbidden): authentication failed");
         expect(registry.uploads()).toEqual([]);
         expect(registry.requests().filter((request) => request.method === "PUT")).toEqual([
@@ -780,12 +775,8 @@ describe("SparseRegistry", () => {
         };
         expect(env.CARGO_REGISTRY_DEFAULT).toBeUndefined();
         expect(env.CARGO_HOME).not.toBe(registry.cargoHome);
-        expect(
-          cargo(root, ["publish", "--no-verify", "-p", "alpa", "-p", "alpb"], env),
-        ).toMatchObject({ status: 0 });
-        expect(cargo(root, ["publish", "--no-verify", "-p", "betc"], env)).toMatchObject({
-          status: 0,
-        });
+        expectStatus(cargo(root, ["publish", "--no-verify", "-p", "alpa", "-p", "alpb"], env), 0);
+        expectStatus(cargo(root, ["publish", "--no-verify", "-p", "betc"], env), 0);
         const summary = (registryName?: "alpha" | "beta") =>
           registry.uploads(registryName).map((upload) => ({
             registry: upload.registry,

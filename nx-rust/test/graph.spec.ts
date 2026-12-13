@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   applyFileChanges,
   CargoCall,
+  expectStatus,
   FileChanges,
   FixtureGraph,
   FixtureName,
@@ -800,7 +801,7 @@ describe("a path dependency through a symbolic link", () => {
         expect(
           workspace.cargoCalls().filter((call) => call.args.join(" ").includes("alias")),
         ).toEqual([]);
-        expect(affected.status).toBe(0);
+        expectStatus(affected, 0);
         // The JSON is the last line, after any warning of graph creation.
         expect(JSON.parse(affected.output.trim().split("\n").pop()).sort()).toEqual([
           "api",

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { parse } from "smol-toml";
 import {
   changedFiles,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -273,7 +274,7 @@ describe("nx release version with the plugin's version actions", () => {
 
           const { status, output } = await releaseVersion(workspace, ["major"]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expectOnly(workspace, before, {
             "rust/Cargo.toml": [
               ['version = "0.1.0"\nedition = "2024"', 'version = "0.2.0"\nedition = "2024"'],
@@ -326,7 +327,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, ["major"]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               "The crates api and core of the Cargo workspace rust/Cargo.toml inherit version.workspace = true, so they share the one version in [workspace.package]",
             );
@@ -365,7 +366,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const asDependent = await releaseVersion(workspace, ["patch", "--projects", "base"]);
 
-            expect(asDependent.status).toBe(1);
+            expectStatus(asDependent, 1);
             expect(asDependent.output).toContain(
               "nx release version would version core but not api, although they inherit version.workspace = true from rust/Cargo.toml and share one version.",
             );
@@ -374,7 +375,7 @@ describe("nx release version with the plugin's version actions", () => {
             // Nx itself refuses a part of a fixed group.
             const filtered = await releaseVersion(workspace, ["patch", "--projects", "core"]);
 
-            expect(filtered.status).toBe(1);
+            expectStatus(filtered, 1);
             expect(filtered.output).toContain(
               'Cannot filter to a subset of projects within fixed release group "crates". Filtered projects: [core], All projects in group: [core, api].',
             );
@@ -404,7 +405,10 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, ["patch"]);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expect({ status, output: status === 0 ? "" : output }).toEqual({
+              status: 0,
+              output: "",
+            });
             expectOnly(workspace, before, {
               "rust/crates/cli/Cargo.toml": [packageVersion("cli", "0.3.0", "0.5.1")],
             });
@@ -430,7 +434,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               'The crate cli has no version in rust/crates/cli/Cargo.toml, so nx release version cannot version it; cargo takes it as 0.0.0. Give its [package] table a version, such as version = "0.1.0", or leave the project "cli" out of the release groups in nx.json.',
             );
@@ -453,7 +457,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, ["patch"]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               'The project "base" reads its current version from a registry ("currentVersionResolver": "registry"), which nx-rust does not support.',
             );
@@ -497,7 +501,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(projectsOnLinesWith(output, "because a dependency was bumped")).toEqual(
             dependentsOfBase,
           );
@@ -553,7 +557,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             expect(projectsOnLinesWith(output, "because a dependency was bumped")).toContain(
               "target-user",
             );
@@ -577,7 +581,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           const requirement = (from: string, to: string): [string, string] => [
             `version = "${from}" }`,
             `version = "${to}" }`,
@@ -699,11 +703,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect({ preserved, status, output }).toEqual({
-              preserved,
-              status: 0,
-              output: expect.any(String),
-            });
+            expectStatus({ status, output }, 0, JSON.stringify({ preserved }));
             expectOnly(workspace, before, changesFor(preserved));
             expect(resolves(workspace, "rust")).toBe("resolves");
           });
@@ -741,7 +741,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             expect(linesWith(output, "Kept the requirement")).toEqual([
               'base Kept the requirement ">=0.1, <0.2" on base in rust/crates/normal-user/Cargo.toml [dependencies]: 0.1.4 matches it, and nx-rust rewrites bare, ^, ~ and = requirements only',
               'base Kept the requirement "*" on base in rust/crates/star-user/Cargo.toml [dependencies]: 0.1.4 matches it, and nx-rust rewrites bare, ^, ~ and = requirements only',
@@ -773,7 +773,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expectLinesInOrder(output, [
             "The new version 0.2.0 of base leaves requirements on it that nx release version cannot rewrite, because only a bare, ^, ~ or = requirement inside the repository can be rewritten without inventing bounds:",
             '- ">=0.1, <0.2" in rust/crates/normal-user/Cargo.toml [dependencies]',
@@ -885,7 +885,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expectOnly(workspace, before, {
             ...expectedLayoutChanges,
             // The fixture's own layout in the crates that this test leaves as they are.
@@ -934,7 +934,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             expect(output).toContain(
               'base ✍️  Updated the requirement on base in rust/Cargo.toml [patch.crates-io] from "=0.1.0" to "=0.2.0"',
             );
@@ -968,7 +968,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain('- ">=0.1, <0.2" in rust/Cargo.toml [patch.crates-io]');
             expect(repositoryState(workspace)).toEqual(before);
           },
@@ -994,7 +994,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           expect(trackedFiles(workspace).get("rust/.cargo/config.toml")).toBe(
             (before.get("rust/.cargo/config.toml") ?? "").replace(
               'version = "0.1.0" }',
@@ -1022,7 +1022,7 @@ describe("nx release version with the plugin's version actions", () => {
               { CARGO_HOME: cargoHome },
             );
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               `- "0.1.0" in ${join(cargoHome, "config.toml")} [patch.crates-io], which lies outside the repository, where nx release version writes nothing; it has to become "0.2.0"`,
             );
@@ -1051,7 +1051,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               "nx release version cannot give base the new version 0.2.0 while:",
             );
@@ -1084,7 +1084,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               '- the requirement "^0.1" of registry-user on base from crates-io, in rust/crates/registry-user/Cargo.toml, which the [patch] entry in rust/Cargo.toml redirects to base\'s folder, does not accept 0.2.0, so cargo would take base from the registry instead',
             );
@@ -1140,7 +1140,7 @@ describe("nx release version with the plugin's version actions", () => {
                 "base",
               ]);
 
-              expect({ key, status }).toEqual({ key, status: 1 });
+              expectStatus({ status, output }, 1, key);
               expect(output).toContain(
                 `- the requirement "^0.1" of registry-user on base from ${source}, in rust/crates/registry-user/Cargo.toml, which the [patch] entry in rust/Cargo.toml redirects to base's folder, does not accept 0.2.0`,
               );
@@ -1172,7 +1172,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             `- [profile.dev.package."${specs[0]}"] in rust/Cargo.toml names base 0.1.0, which 0.2.0 does not match`,
           );
@@ -1209,7 +1209,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expectLinesInOrder(output, [
               "The new version 0.2.0 of base changes files that symbolic links lead outside the repository, where nx release version writes nothing:",
               `- rust/.cargo/config.toml leads to ${realpathSync(outside)}`,
@@ -1237,7 +1237,7 @@ describe("nx release version with the plugin's version actions", () => {
             "base",
           ]);
 
-          expect(status).toBe(1);
+          expectStatus({ status, output }, 1);
           expect(output).toContain(
             `- rust/crates/normal-user/Cargo.toml leads to ${join(realpathSync(outside), "Cargo.toml")}`,
           );
@@ -1263,7 +1263,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expect(output).toContain(
               "nx release version cannot write rust/crates/normal-user/Cargo.toml, which the new version 0.1.1 of normal-user changes: make it writable and run the command again.",
             );
@@ -1321,7 +1321,7 @@ describe("nx release version with the plugin's version actions", () => {
               "base",
             ]);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             // The links stay as they were, and what they lead to changed in
             // its version strings only, and is in Nx's commit.
             const after = trackedFiles(workspace);
@@ -1381,7 +1381,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, []);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             expect(linesWith(output, "⚠️")).toEqual([
               'dev-user ⚠️  Nx bumps the fixed release group "apps" as a whole, because the project graph has an edge from dev-user to base, whose release group "core" it bumped before. In Cargo, dev-user depends on base through a dev-dependency. nx-rust\'s guide lists this as a known limit of Nx release.',
             ]);
@@ -1414,7 +1414,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, []);
 
-            expect(status).toBe(1);
+            expectStatus({ status, output }, 1);
             expectLinesInOrder(output, [
               "nx release version would rewrite requirements of crates in the release on crates that it bumps, without bumping those crates:",
               '- cli, in the release group "apps": its requirement on api in rust/crates/cli/Cargo.toml [dependencies] becomes "0.2.0", but Nx gives cli no new version',
@@ -1434,7 +1434,7 @@ describe("nx release version with the plugin's version actions", () => {
 
             const { status, output } = await releaseVersion(workspace, []);
 
-            expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+            expectStatus({ status, output }, 0);
             expectOnly(workspace, before, {
               "rust/Cargo.toml": [
                 ['version = "0.1.0"\nedition = "2024"', 'version = "0.2.0"\nedition = "2024"'],
@@ -1469,7 +1469,7 @@ describe("nx release version with the plugin's version actions", () => {
             "--dry-run",
           ]);
 
-          expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+          expectStatus({ status, output }, 0);
           // Nx shows what would change.
           expect(linesWith(output, "UPDATE rust/crates/base/Cargo.toml")).toEqual([
             "UPDATE rust/crates/base/Cargo.toml [dry-run]",

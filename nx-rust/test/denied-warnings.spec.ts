@@ -13,6 +13,7 @@ import {
 } from "../src/executors/task";
 import { cargoExecutor, cargoOutputsExecutor, outputsTargets } from "../src/graph/targets";
 import {
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -306,11 +307,11 @@ describe("a task run through Nx with warnings denied", () => {
       try {
         const honours = honoursWarnings(workspace, workspace.cargo.environment(testEnvironment()));
         const allowed = await runNx(workspace, ["run", "a:check"]);
-        expect(allowed.status).toBe(0);
+        expectStatus(allowed, 0);
         const denied = await runNx(workspace, ["run", "a:check"], { CARGO_BUILD_WARNINGS: "deny" });
         const output = taskOutput(denied.output, "a:check");
         expect(output).not.toMatch(/local cache|existing outputs match the cache/);
-        expect(denied.status).toBe(honours ? 1 : 0);
+        expectStatus(denied, honours ? 1 : 0);
         expect(output.includes("cargo reported warnings in `a`, and warnings are denied")).toBe(
           honours,
         );
@@ -331,7 +332,7 @@ describe("a task run through Nx with warnings denied", () => {
         const denied = await runNx(workspace, ["run", "api:check", "--skip-nx-cache"], {
           CARGO_BUILD_WARNINGS: "deny",
         });
-        expect(denied.status).toBe(honours ? 1 : 0);
+        expectStatus(denied, honours ? 1 : 0);
         expect(
           taskOutput(denied.output, "api:check").includes("cargo reported warnings in `model`"),
         ).toBe(honours);

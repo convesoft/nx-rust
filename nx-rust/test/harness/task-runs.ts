@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CargoCall } from "./cargo-wrapper";
@@ -126,13 +126,14 @@ export function linesWith(output: string, text: string): string[] {
  * @param label Names the command in the message, such as the run of a loop.
  */
 export function expectStatus(
-  result: { status: number | null; output: string },
-  status: number,
+  result: { status: number | null; output: string } | SpawnSyncReturns<string | Buffer>,
+  status: number | "nonzero",
   label?: string,
 ): void {
-  if (result.status !== status) {
+  if (status === "nonzero" ? result.status === 0 : result.status !== status) {
+    const output = "stdout" in result ? `${result.stdout}${result.stderr}` : result.output;
     throw new Error(
-      `${label === undefined ? "The command" : label} ended with status ${result.status}, not ${status}. Its output:\n${result.output}`,
+      `${label === undefined ? "The command" : label} ended with status ${result.status}, not ${status}. Its output:\n${output}`,
     );
   }
 }

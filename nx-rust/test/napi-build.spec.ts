@@ -14,6 +14,7 @@ import { platformArchAbi } from "../src/graph/napi";
 import {
   backdateSources,
   buildFreshness,
+  expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -580,7 +581,7 @@ describe("napi-build", () => {
         workspace.reset(header("../../../../outside.d.ts"));
         linkCli(workspace);
         const outside = await nx(workspace, ["run", "addon-a:napi-build"]);
-        expect(outside.status).not.toBe(0);
+        expectStatus(outside, "nonzero");
         expect(outside.output).toContain(
           `addon-a:napi-build: the napi settings in the package.json of addon-a name the dtsHeaderFile ${join(workspace.root, "..", "outside.d.ts")}, which lies outside the repository`,
         );
@@ -601,7 +602,7 @@ describe("napi-build", () => {
       });
       try {
         const run = await nx(workspace, ["run", "addon-a:napi-build", "--skip-nx-cache"]);
-        expect(run.status).not.toBe(0);
+        expectStatus(run, "nonzero");
         expect(run.output).toContain(
           "addon-a:napi-build: core-napi, which the addon is or depends on, uses napi-derive but wrote no type information",
         );
@@ -661,7 +662,7 @@ describe("napi-build", () => {
         expect(read(workspace, `${addonB}/index.d.ts`)).toContain("helperFn");
         // Forcing does not reach it after that.
         const second = await nx(workspace, ["run", "addon-b:napi-build", "--skip-nx-cache"]);
-        expect(second.status).not.toBe(0);
+        expectStatus(second, "nonzero");
         expect(second.output).toContain(
           "addon-b:napi-build: helper, which the addon is or depends on, uses napi-derive but wrote no type information",
         );
@@ -682,7 +683,7 @@ describe("napi-build", () => {
       });
       try {
         const run = await nx(workspace, ["run-many", "-t", "napi-build"]);
-        expect(run.status).not.toBe(0);
+        expectStatus(run, "nonzero");
         for (const [task, other] of [
           ["addon-a:napi-build", "addon-b"],
           ["addon-b:napi-build", "addon-a"],
@@ -740,7 +741,7 @@ describe("napi-build", () => {
       const workspace = FixtureWorkspace.create("napi-addons");
       try {
         const missing = await nx(workspace, ["run", "addon-a:napi-build"]);
-        expect(missing.status).not.toBe(0);
+        expectStatus(missing, "nonzero");
         expect(missing.output).toContain(
           "addon-a:napi-build: The napi CLI is not installed, but the napi-build target of the crate addon-a needs it.",
         );
@@ -753,7 +754,7 @@ describe("napi-build", () => {
         );
         linkCli(workspace, old);
         const older = await nx(workspace, ["run", "addon-a:napi-build"]);
-        expect(older.status).not.toBe(0);
+        expectStatus(older, "nonzero");
         expect(older.output).toContain(
           "addon-a:napi-build: the installed @napi-rs/cli is 3.3.0, but",
         );
@@ -773,7 +774,7 @@ describe("napi-build", () => {
         });
         linkCli(workspace);
         const derive = await nx(workspace, ["run", "old-addon:napi-build"]);
-        expect(derive.status).not.toBe(0);
+        expectStatus(derive, "nonzero");
         expect(derive.output).toContain(
           "old-addon:napi-build: old-addon depends on napi-derive 2.16.13, but napi-build builds Node addons of napi-rs 3",
         );
@@ -781,7 +782,7 @@ describe("napi-build", () => {
         const triple = await nx(workspace, ["run", "addon-a:napi-build"], {
           CARGO_BUILD_TARGET: "wasm32-unknown-unknown",
         });
-        expect(triple.status).not.toBe(0);
+        expectStatus(triple, "nonzero");
         expect(triple.output).toContain(
           `addon-a:napi-build: napi-build builds Node addons for the host, ${host}, only`,
         );

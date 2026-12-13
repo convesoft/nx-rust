@@ -7,6 +7,7 @@ import { cargoMetadataOf } from "../src/graph/collisions";
 import {
   compareCacheKeys,
   Env,
+  expectStatus,
   FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -69,7 +70,7 @@ async function showProjectsAfter(
   try {
     prepare(workspace.root);
     const { status, output } = await workspace.nx(["show", "projects"]);
-    expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
+    expectStatus({ status, output }, 0);
     return withoutColours(output);
   } finally {
     workspace.remove();
@@ -131,7 +132,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
       try {
         const { status, output } = await workspace.nx(["show", "projects"]);
 
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         expect(
           occurrences(
             withoutColours(output),
@@ -329,7 +330,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
 
         const { status, output } = await workspace.nx(["show", "projects"], env);
 
-        expect(status).toBe(0);
+        expectStatus({ status, output }, 0);
         const shown = withoutColours(output);
         expect(occurrences(shown, rustTarget)).toBe(1);
         expect(shown.includes("probe-in-target")).toBe(readByNx);
@@ -386,7 +387,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
           ] as const) {
             const { status, output } = await runNx(workspace, ["run", task], env);
 
-            expect({ task, status }).toEqual({ task, status: 0 });
+            expectStatus({ status, output }, 0, task);
             expect({ task, printed: occurrences(output, rustTarget) }).toEqual({
               task,
               printed: printed - 1 + tasks,
@@ -445,7 +446,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
           const shown = await runNx(workspace, ["show", "projects"]);
           const { projects } = await workspace.graph();
 
-          expect(shown.status).toBe(0);
+          expectStatus(shown, 0);
           expect(warnings(shown.output)).toEqual([
             "root shares target",
             "tools picks host-tuple",
@@ -465,7 +466,7 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
           try {
             const task = await runNx(workspace, ["run", "scaffold:fmt-check"], daemon);
 
-            expect(task.status).toBe(0);
+            expectStatus(task, 0);
             expect(warnings(task.output)).toEqual([
               "tools picks host-tuple",
               "tools shares target",

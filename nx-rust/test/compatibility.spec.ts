@@ -16,6 +16,7 @@ import {
 import {
   CargoCall,
   defaultToolchain,
+  expectStatus,
   fakeNxPackage,
   FileChanges,
   FixtureWorkspace,
@@ -264,7 +265,7 @@ describe("graph creation with an unsupported Nx", () => {
         });
         const output = withoutColours(allowed.output);
 
-        expect(allowed.status).toBe(0);
+        expectStatus(allowed, 0);
         expect(output).toContain("api");
         expect(occurrences(output, untested(newerNx))).toBe(1);
         expect(output).toContain(
@@ -274,7 +275,7 @@ describe("graph creation with an unsupported Nx", () => {
 
         // The positive control: the same command without the variable fails.
         const stopped = await workspace.nx(["show", "projects"], env);
-        expect(stopped.status).toBe(1);
+        expectStatus(stopped, 1);
         expect(withoutColours(stopped.output)).toContain(untested(newerNx));
       }),
     HARNESS_TIMEOUT,
@@ -288,14 +289,14 @@ describe("graph creation with an unsupported Nx", () => {
         const daemon = { NX_DAEMON: "true" };
         try {
           const first = await workspace.nx(["show", "projects"], daemon);
-          expect(first.status).toBe(1);
+          expectStatus(first, 1);
           expect(withoutColours(first.output)).toContain(untested(newerNx));
 
           const allowed = await workspace.nx(["show", "projects"], {
             ...daemon,
             NX_RUST_ALLOW_UNSUPPORTED_NX: "true",
           });
-          expect(allowed.status).toBe(0);
+          expectStatus(allowed, 0);
           // The daemon created the graph: the warning is in its log.
           const log = workspace.daemonLog();
           expect(log).toContain(`[NX v${newerNx} Daemon Server]`);
@@ -303,7 +304,7 @@ describe("graph creation with an unsupported Nx", () => {
           expect(log).toContain("It continues because NX_RUST_ALLOW_UNSUPPORTED_NX is true");
 
           const again = await workspace.nx(["show", "projects"], daemon);
-          expect(again.status).toBe(1);
+          expectStatus(again, 1);
           expect(withoutColours(again.output)).toContain(untested(newerNx));
         } finally {
           await workspace.nx(["daemon", "--stop"], daemon);
@@ -323,9 +324,9 @@ describe("graph creation with an unsupported Nx", () => {
           NX_RUST_ALLOW_UNSUPPORTED_NX: "true",
         });
 
-        expect(shown.status).toBe(0);
+        expectStatus(shown, 0);
         expect(shown.output).not.toContain("nx-rust");
-        expect(task.status).toBe(0);
+        expectStatus(task, 0);
         expect(withoutColours(task.output)).not.toContain("has not been checked");
       }),
     HARNESS_TIMEOUT,
@@ -350,7 +351,7 @@ describe("a task with an Nx major newer than the supported ones", () => {
             allowed,
           );
 
-          expect(status).toBe(0);
+          expectStatus({ status, output }, 0);
           expect(occurrences(withoutColours(output), untested(newerNx))).toBe(printed);
           // Only the daemon has a log, where graph creation printed it.
           expect(workspace.daemonLog().includes(untested(newerNx))).toBe(env.NX_DAEMON === "true");
@@ -509,7 +510,7 @@ describe("a task whose .env selects another Cargo", () => {
             `--batch=${projects.length > 1}`,
           ]);
 
-          expect(result.status).toBe(1);
+          expectStatus(result, 1);
           for (const project of projects) {
             expect(result.output).toContain(
               `${project}:${target}: nx-rust needs Cargo 1.91 or later`,
@@ -534,7 +535,7 @@ describe("a task whose .env selects another Cargo", () => {
           async (workspace) => {
             const result = await runNx(workspace, ["run", "model:check"]);
 
-            expect(result.status).toBe(0);
+            expectStatus(result, 0);
             expect(taskCalls(workspace).map((call) => call.args[0])).toEqual(["check"]);
           },
         ),
