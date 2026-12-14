@@ -1,14 +1,17 @@
-import {
-  readCachedProjectGraph,
-  type PostTasksExecutionContext,
-  type PreTasksExecutionContext,
-  type ProjectGraph,
-  type TargetConfiguration,
+import type {
+  PostTasksExecutionContext,
+  PreTasksExecutionContext,
+  ProjectGraph,
+  TargetConfiguration,
 } from "@nx/devkit";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { loadDevkitInternals, loadNxYargsParser } from "../compatibility/nx-bridge";
+import {
+  loadDevkitInternals,
+  loadNxYargsParser,
+  loadReadCachedProjectGraph,
+} from "../compatibility/nx-bridge";
 import {
   commandIdVariable,
   commandsFolderName,
@@ -109,7 +112,7 @@ function hasBatchDependency({ argv, workspaceRoot }: PreTasksExecutionContext): 
   if (flags.skipNxCache || args.includes("--batch=false")) return false;
   let graph: ProjectGraph;
   try {
-    graph = readCachedProjectGraph();
+    graph = loadReadCachedProjectGraph(workspaceRoot)();
   } catch {
     // NX_CACHE_PROJECT_GRAPH=false can leave us without a graph.
     return false;

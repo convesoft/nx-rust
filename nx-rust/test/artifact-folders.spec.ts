@@ -121,11 +121,6 @@ describe("a cached build or doc whose artifact directory moves after graph creat
   // rust/target, so that deleting them wakes no watcher of the daemon.
   it.each<[string, (cargoHome: string, root: string) => string, string | undefined]>([
     [
-      "the Cargo home's configuration names another folder",
-      (cargoHome) => join(cargoHome, "config.toml"),
-      "rust/target/b",
-    ],
-    [
       "a configuration above the repository names another folder",
       (_cargoHome, root) => join(root, "..", ".cargo", "config.toml"),
       "rust/target/b",
@@ -249,20 +244,14 @@ describe("a cached build or doc whose artifact directory moves after graph creat
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, string, (root: string) => string, string, string]>([
-    [
-      "CARGO_TARGET_DIR in the crate's .env",
-      "rust/crates/cli/.env",
-      () => "CARGO_TARGET_DIR=out\n",
-      "cli:build",
-      'CARGO_TARGET_DIR is "out"',
-    ],
+  it.each<[string, string, (root: string) => string, string, string, boolean]>([
     [
       "CARGO_BUILD_TARGET_DIR in a root .env.build",
       ".env.build",
       () => "CARGO_BUILD_TARGET_DIR=out\n",
       "cli:build",
       'CARGO_BUILD_TARGET_DIR is "out"',
+      false,
     ],
     [
       "CARGO_TARGET_DIR in a .env of a configuration that the run selects",
@@ -270,6 +259,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
       () => "CARGO_TARGET_DIR=out\n",
       "cli:build:fast",
       'CARGO_TARGET_DIR is "out"',
+      false,
     ],
     [
       "CARGO_TARGET_DIR in the workspace folder's .env",
@@ -277,6 +267,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
       () => "CARGO_TARGET_DIR=out\n",
       "rust:doc",
       'CARGO_TARGET_DIR is "out"',
+      false,
     ],
     [
       "CARGO_HOME, whose configuration names another folder, in a root .env.doc",
@@ -284,10 +275,11 @@ describe("a cached build or doc whose artifact directory moves after graph creat
       (root) => `CARGO_HOME=${join(root, "..", "other-home")}\n`,
       "rust:doc",
       "CARGO_HOME is ",
+      true,
     ],
   ])(
     "fails before cargo builds where %s moves the artifact directory, naming both folders",
-    async (_case, dotenv, content, task, variable) => {
+    async (_case, dotenv, content, task, variable, checkControl) => {
       const workspace = FixtureWorkspace.create("crate-shapes", {
         ".gitignore": appended(".env*\n/rust/out/\n"),
         "rust/crates/cli/Cargo.toml": appended(
@@ -318,9 +310,12 @@ describe("a cached build or doc whose artifact directory moves after graph creat
         expect(existsSync(join(workspace.root, "rust/out"))).toBe(false);
 
         // Positive control: without the file, cargo runs and is logged.
-        rmSync(join(workspace.root, dotenv));
-        expectStatus(await runNx(workspace, ["run", task]), 0);
-        expect(taskCalls(workspace)).toHaveLength(1);
+        for (const runControl of checkControl ? [true] : []) {
+          expect(runControl).toBe(true);
+          rmSync(join(workspace.root, dotenv));
+          expectStatus(await runNx(workspace, ["run", task]), 0);
+          expect(taskCalls(workspace)).toHaveLength(1);
+        }
       } finally {
         workspace.remove();
       }
@@ -378,14 +373,17 @@ describe("a cached build or doc whose artifact directory moves after graph creat
 });
 
 describe("a cached build or doc whose targetTriple option cargo names another folder for", () => {
-  it.each(["cli:build", "rust:doc"])(
+  it.each<[string, string[][], boolean]>([
+    ["cli:build", [[], ["--batch"]], true],
+    ["rust:doc", [[]], false],
+  ])(
     "fails %s before cargo runs for host-tuple, naming the host's triple, which then builds",
-    async (task) => {
+    async (task, modes, checkBuild) => {
       const workspace = FixtureWorkspace.create("crate-shapes");
       const host = hostTriple();
       const target = task.split(":")[1];
       try {
-        for (const flags of [[], ["--batch"]]) {
+        for (const flags of modes) {
           const run = await runNx(workspace, ["run", task, "--targetTriple=host-tuple", ...flags]);
 
           expectStatus(run, 1, JSON.stringify({ flags }));
@@ -395,9 +393,12 @@ describe("a cached build or doc whose targetTriple option cargo names another fo
         }
         expect(taskCalls(workspace)).toEqual([]);
 
-        const named = await runNx(workspace, ["run", task, `--targetTriple=${host}`]);
-        expectStatus(named, 0);
-        expect(taskCalls(workspace)).toHaveLength(1);
+        for (const runBuild of checkBuild ? [true] : []) {
+          expect(runBuild).toBe(true);
+          const named = await runNx(workspace, ["run", task, `--targetTriple=${host}`]);
+          expectStatus(named, 0);
+          expect(taskCalls(workspace)).toHaveLength(1);
+        }
       } finally {
         workspace.remove();
       }

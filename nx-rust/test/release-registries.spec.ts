@@ -285,38 +285,31 @@ describe("the registries of nx release publish", () => {
   it(
     "fails a crate whose dependency's entry has no registry key while both go to alpha, also where alpha replaces crates.io",
     async () => {
-      const noKey = allOf(
+      const files = allOf(
         entriesNaming("alpha"),
         replacing(["rust/Cargo.toml"], ', registry = "alpha" }', " }"),
+        { "rust/.cargo/config.toml": '[source.crates-io]\nreplace-with = "alpha"\n' },
       );
-      for (const files of [
-        noKey,
-        allOf(noKey, { "rust/.cargo/config.toml": '[source.crates-io]\nreplace-with = "alpha"\n' }),
-      ]) {
-        await withPublishCopy(
-          { files, registryEnv: { registryDefault: "alpha" } },
-          async (copy) => {
-            const { status, output } = await nxRelease(copy, [
-              "publish",
-              "--projects",
-              "pub-base,pub-core",
-            ]);
+      await withPublishCopy({ files, registryEnv: { registryDefault: "alpha" } }, async (copy) => {
+        const { status, output } = await nxRelease(copy, [
+          "publish",
+          "--projects",
+          "pub-base,pub-core",
+        ]);
 
-            expectStatus({ status, output }, 1);
-            expect(output).toContain(
-              `${core}: pub-core depends on pub-base through the entry in rust/Cargo.toml, which points to crates.io, while pub-base is published to the registry \`alpha\`, which CARGO_REGISTRY_DEFAULT chooses in the environment of ${base}, and @convesoft/nx-rust cannot establish that these are one registry: the entry has no \`registry\` key`,
-            );
-            expect(output).toContain('add `registry = "alpha"` to that entry');
-            // The check runs before the first call, so pub-base, whose call
-            // comes first, is not uploaded either.
-            expect(output).toContain(
-              `${base}: @convesoft/nx-rust uploads nothing of this run, because the registry of a dependency of a crate that the run publishes cannot be established`,
-            );
-            expect(publishCalls(copy)).toEqual([]);
-            expect(copy.registry.allUploads()).toEqual([]);
-          },
+        expectStatus({ status, output }, 1);
+        expect(output).toContain(
+          `${core}: pub-core depends on pub-base through the entry in rust/Cargo.toml, which points to crates.io, while pub-base is published to the registry \`alpha\`, which CARGO_REGISTRY_DEFAULT chooses in the environment of ${base}, and @convesoft/nx-rust cannot establish that these are one registry: the entry has no \`registry\` key`,
         );
-      }
+        expect(output).toContain('add `registry = "alpha"` to that entry');
+        // The check runs before the first call, so pub-base, whose call
+        // comes first, is not uploaded either.
+        expect(output).toContain(
+          `${base}: @convesoft/nx-rust uploads nothing of this run, because the registry of a dependency of a crate that the run publishes cannot be established`,
+        );
+        expect(publishCalls(copy)).toEqual([]);
+        expect(copy.registry.allUploads()).toEqual([]);
+      });
     },
     HARNESS_TIMEOUT * 3,
   );

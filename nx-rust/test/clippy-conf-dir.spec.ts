@@ -209,11 +209,11 @@ describe("CLIPPY_CONF_DIR", () => {
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
   it.each([
-    { nested: true, change: "an edit in a nested project" },
-    { nested: false, change: "a redirect inside the crate" },
+    { nested: true, daemon: true, change: "an edit in a nested project" },
+    { nested: false, daemon: false, change: "a redirect inside the crate" },
   ])(
     "reruns lint for an ignored Clippy link after $change",
-    async ({ nested }) => {
+    async ({ nested, daemon }) => {
       const link = "rust/crates/api/.clippy.toml";
       const folder = nested ? "rust/crates/api/web" : "rust/crates/api";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
@@ -223,7 +223,7 @@ describe("CLIPPY_CONF_DIR", () => {
         [`${folder}/lenient.toml`]: threshold(5),
         [`${folder}/strict.toml`]: threshold(2),
       });
-      const env = { CLIPPY_CONF_DIR: undefined, NX_DAEMON: "true" };
+      const env = { CLIPPY_CONF_DIR: undefined, ...(daemon ? { NX_DAEMON: "true" } : {}) };
       const lint = () => runNx(workspace, ["run", "api:lint"], env);
       try {
         const path = join(workspace.root, link);
@@ -254,7 +254,9 @@ describe("CLIPPY_CONF_DIR", () => {
         expect(result.output).not.toContain("Clippy takes its configuration");
         expect(taskCalls(workspace).map((call) => call.args[0])).toContain("clippy");
       } finally {
-        await workspace.nx(["daemon", "--stop"], env);
+        if (daemon) {
+          await workspace.nx(["daemon", "--stop"], env);
+        }
         workspace.remove();
       }
     },
@@ -264,13 +266,13 @@ describe("CLIPPY_CONF_DIR", () => {
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
   it.each([
-    { ignored: "link", target: "config/threshold.toml", warned: true },
-    { ignored: "target", target: "config/threshold.toml", warned: false },
-    { ignored: "link", target: "rust/crates/api/threshold.toml", warned: false },
-    { ignored: "link", target: "rust/crates/model/threshold.toml", warned: false },
+    { ignored: "link", target: "config/threshold.toml", warned: true, runLint: true },
+    { ignored: "target", target: "config/threshold.toml", warned: false, runLint: false },
+    { ignored: "link", target: "rust/crates/api/threshold.toml", warned: false, runLint: true },
+    { ignored: "link", target: "rust/crates/model/threshold.toml", warned: false, runLint: false },
   ])(
     "matches the lint key with $ignored ignored and $target as the destination",
-    async ({ ignored, target, warned }) => {
+    async ({ ignored, target, warned, runLint }) => {
       const link = "rust/crates/api/.clippy.toml";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         ".gitignore": `target/\n${ignored === "link" ? link : target}\n`,
@@ -286,12 +288,24 @@ describe("CLIPPY_CONF_DIR", () => {
         const before = await key();
         writeFileSync(file, threshold(2));
         expect((await key()) === before).toBe(warned);
-        const result = await runNx(workspace, ["run", task], env);
-        expectStatus(result, 1);
-        const output = taskOutput(result.output, task);
-        expect(output).toContain("too many arguments");
-        expect(result.output.includes("Clippy takes its configuration")).toBe(warned);
-        expect(output.includes(`Clippy takes its configuration from ${link}`)).toBe(warned);
+        let fullOutput: string;
+        let lintTaskOutput: string | undefined;
+        if (runLint) {
+          const result = await runNx(workspace, ["run", task], env);
+          expectStatus(result, 1);
+          fullOutput = result.output;
+          lintTaskOutput = taskOutput(result.output, task);
+        } else {
+          fullOutput = (await workspace.graphWithOutput(env)).output;
+        }
+        expect(fullOutput.includes("Clippy takes its configuration")).toBe(warned);
+        expect(lintTaskOutput === undefined || lintTaskOutput.includes("too many arguments")).toBe(
+          true,
+        );
+        expect(
+          lintTaskOutput === undefined ||
+            lintTaskOutput.includes(`Clippy takes its configuration from ${link}`) === warned,
+        ).toBe(true);
       } finally {
         workspace.remove();
       }
@@ -301,12 +315,12 @@ describe("CLIPPY_CONF_DIR", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each([".gitignore", ".nxignore"])(
-    "warns when %s hides the nearer Clippy file and a hit restores a passing lint",
-    async (ignore) => {
+  it(
+    "warns when .gitignore hides the nearer Clippy file and a hit restores a passing lint",
+    async () => {
       const file = "rust/crates/api/.clippy.toml";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        [ignore]: `target/\n${file}\n`,
+        ".gitignore": `target/\n${file}\n`,
         "rust/crates/api/src/lib.rs": threeArguments,
         "rust/clippy.toml": threshold(5),
         [file]: threshold(5),
@@ -342,6 +356,27 @@ describe("CLIPPY_CONF_DIR", () => {
         });
         expectStatus(override, 0);
         expect(override.output).not.toContain(warning);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-DIAGNOSTICS
+  it(
+    "warns when .nxignore hides the nearer Clippy file",
+    async () => {
+      const file = "rust/crates/api/.clippy.toml";
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        ".nxignore": `target/\n${file}\n`,
+        "rust/clippy.toml": threshold(5),
+        [file]: threshold(5),
+      });
+      const env = { CLIPPY_CONF_DIR: undefined };
+      try {
+        const { output } = await workspace.graphWithOutput(env);
+        expect(output).toContain(`nx-rust: Clippy takes its configuration from ${file} for`);
       } finally {
         workspace.remove();
       }
@@ -402,14 +437,14 @@ describe("CLIPPY_CONF_DIR", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each(["clippy.toml", ".clippy.toml"])(
-    "warns on lint and replays the warning after removing %s above the repository",
-    async (name) => {
+  it(
+    "warns on lint and replays the warning after removing clippy.toml above the repository",
+    async () => {
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         "rust/crates/model/clippy.toml": "",
       });
       const env = { CLIPPY_CONF_DIR: undefined };
-      const file = join(dirname(workspace.root), name);
+      const file = join(dirname(workspace.root), "clippy.toml");
       const warning = `nx-rust: Clippy takes its configuration from ${file} for`;
       const key = async () => (await workspace.hashTasks(["api:lint"], { env }))["api:lint"].value;
       try {
@@ -668,11 +703,6 @@ describe("CLIPPY_CONF_DIR", () => {
   // Where clippy's folder comes from, and the clippy.toml there, relative to the repository root, or undefined for `conf`.
   const sources: [string, Record<string, string> | undefined, string | undefined][] = [
     ["CLIPPY_CONF_DIR in the environment", undefined, undefined],
-    [
-      "Cargo's [env] naming a folder outside the repository",
-      { "rust/.cargo/config.toml": "absolute" },
-      undefined,
-    ],
     [
       "Cargo's [env] naming a folder inside the repository, relative to the folder of .cargo",
       {

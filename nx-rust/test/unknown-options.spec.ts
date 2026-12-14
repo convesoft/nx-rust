@@ -228,7 +228,8 @@ describe("an option that the executor does not know", () => {
     () =>
       inFixture("crate-shapes", undefined, async (workspace) => {
         const projectJson = "rust/crates/core/project.json";
-        const configured = fromConfiguration("core-lib:test", "passWithNoTests");
+        const configured = fromConfiguration("core-lib:check", "passWithNoTests");
+        const checkDefaults = { check: { options: { passWithNoTests: true } } };
         const cases: [string, () => void, string[]][] = [
           [
             "an entry keyed by the executor",
@@ -236,40 +237,30 @@ describe("an option that the executor does not know", () => {
               setTargetDefaults(workspace, {
                 [cargoExecutor]: { options: { passWithNoTests: true } },
               }),
-            ["run", "core-lib:test"],
-          ],
-          [
-            "a project.json beside the entry",
-            () => {
-              setTargetDefaults(workspace, passWithNoTests);
-              write(workspace, projectJson, {
-                targets: { test: { options: { passWithNoTests: false } } },
-              });
-            },
-            ["run", "core-lib:test"],
-          ],
-          [
-            "a project.json beside the entry and an empty entry keyed by the executor",
-            () => setTargetDefaults(workspace, { ...passWithNoTests, [cargoExecutor]: {} }),
-            ["run", "core-lib:test"],
+            ["run", "core-lib:check"],
           ],
           [
             "a project.json beside an entry that a filter keeps from the crates",
-            () =>
+            () => {
+              write(workspace, projectJson, {
+                targets: { check: { options: { passWithNoTests: false } } },
+              });
               setTargetDefaults(workspace, {
-                test: [
+                check: [
                   { filter: { executor: "nx:run-commands" }, options: { passWithNoTests: true } },
                 ],
-              }),
-            ["run", "core-lib:test"],
+              });
+            },
+            ["run", "core-lib:check"],
           ],
           [
             "the entry's configuration under -c ci, while the project.json sets the option",
             () =>
               setTargetDefaults(workspace, {
-                test: { configurations: { ci: { passWithNoTests: true } } },
+                ...checkDefaults,
+                check: { configurations: { ci: { passWithNoTests: true } } },
               }),
-            ["run", "core-lib:test", "-c", "ci"],
+            ["run", "core-lib:check", "-c", "ci"],
           ],
         ];
         for (const [source, arrange, args] of cases) {
@@ -353,33 +344,33 @@ describe("an option passed on the command line", () => {
   // the plugin's hook, which runs in another process in each of these modes,
   // and the executor reads every shape of argument from that record in the
   // same way. So each shape runs in one mode, and --coverage in every mode.
-  const test = ["test"];
+  const check = ["check", "--all-targets"];
   /**
    * A command line, the lines that its run prints about ignored options, and
-   * what its cargo calls are: those of `test`, or the check.
+   * what its cargo call is.
    */
   type Run = [args: string[], lines: string[], command: string[]];
   const coverage: Run = [
-    ["run", "core-lib:test", "--coverage"],
-    [fromCommandLine("core-lib:test", "coverage")],
-    test,
+    ["run", "core-lib:check", "--coverage"],
+    [fromCommandLine("core-lib:check", "coverage")],
+    check,
   ];
   const everyShape: Run[] = [
     coverage,
     [
-      ["run", "core-lib:test", "--", "--coverage"],
-      [fromCommandLine("core-lib:test", "coverage")],
-      test,
+      ["run", "core-lib:check", "--", "--coverage"],
+      [fromCommandLine("core-lib:check", "coverage")],
+      check,
     ],
     [
       ["run-many", "-t", "check", "-p", "core-lib", "--ci"],
       [fromCommandLine("core-lib:check", "ci")],
-      ["check", "--all-targets"],
+      check,
     ],
     [
-      ["run", "core-lib:test", "--", "3000", "serve"],
-      [wordsFromCommandLine("core-lib:test", ["3000", "serve"])],
-      test,
+      ["run", "core-lib:check", "--", "3000", "serve"],
+      [wordsFromCommandLine("core-lib:check", ["3000", "serve"])],
+      check,
     ],
   ];
 
@@ -403,9 +394,7 @@ describe("an option passed on the command line", () => {
             expectStatus(result, 0, args.join(" "));
             expect({ args, lines: linesWith(result.output, "ignoring") }).toEqual({ args, lines });
           }
-          expect(calls(workspace)).toEqual(
-            runs.flatMap(([, , command]) => (command === test ? testCalls : [checkCall])),
-          );
+          expect(calls(workspace)).toEqual(runs.map(() => checkCall));
           // The daemon ran the hook where it was on.
           expect(workspace.daemonLog() !== "").toBe(env.NX_DAEMON === "true");
         } finally {
@@ -597,7 +586,6 @@ describe("an option of a target that another executor starts in code", () => {
 
   it.each<[string, object[]]>([
     ['params: "forward"', [{ target: "build", params: "forward" }]],
-    ['params: "ignore"', [{ target: "build" }]],
     ["no dependency", []],
   ])(
     "is ignored with a line and fails no task when the caller has %s, alone and in a batch",

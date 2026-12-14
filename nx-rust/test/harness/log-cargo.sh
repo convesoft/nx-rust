@@ -19,9 +19,11 @@
 #   caller. A shell that inherits no PATH searches folders of its own
 #   instead, which cargo would get behind its folder; log-cargo.cjs gives
 #   cargo its folder only, as it does for an empty PATH;
-# - its folder, every argument and the value of RUSTUP_AUTO_INSTALL hold
-#   only printable ASCII characters other than `"` and `\`, so that
-#   JSON.stringify writes each of them unchanged between quotes;
+# - its folder and the value of RUSTUP_AUTO_INSTALL hold only printable ASCII
+#   characters other than `"` and `\`, and every argument holds only printable
+#   ASCII characters other than `\` (`"` in arguments, such as `--config
+#   build.build-dir="..."`, is escaped here), so that the written JSON matches
+#   JSON.stringify;
 # - PWD is the folder that Node's process.cwd() returns: absolute, without an
 #   empty, `.` or `..` component, without a symbolic link, because a shell
 #   keeps an inherited PWD that names its folder through a link, and naming
@@ -45,7 +47,7 @@
 # Only what a POSIX sh has is used, so that it runs as /bin/sh on Linux and
 # macOS: case, test, printf, exec and parameter expansion.
 
-case ${nx_rust_plain+x}${nx_rust_safe+x}${nx_rust_folder+x}${nx_rust_line+x}${nx_rust_comma+x}${nx_rust_arg+x} in
+case ${nx_rust_plain+x}${nx_rust_safe+x}${nx_rust_folder+x}${nx_rust_line+x}${nx_rust_comma+x}${nx_rust_arg+x}${nx_rust_rest+x}${nx_rust_part+x} in
 ?*) exec @NODE@ @SCRIPT@ @CARGO@ @LOG@ "$@" ;;
 esac
 
@@ -64,11 +66,15 @@ case :${PATH-}: in
 esac
 
 # Every printable ASCII character but `"` and `\`, listed one by one because
-# a range depends on the locale, with `]` first and `-` last, where both stand
-# for themselves in a bracket expression.
-nx_rust_safe=']abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !#$%&'\''()*+,./:;<=>?@[^_`{|}~-'
-case "${PWD-}/${RUSTUP_AUTO_INSTALL-}/$*" in
-*[!$nx_rust_safe]*) nx_rust_plain= ;;
+# a range depends on the locale, with `]` first and `-` last in each bracket
+# expression so both stand for themselves. Arguments may also hold `"`, which
+# the loop below escapes.
+nx_rust_safe=']abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !#$%&'\''()*+,./:;<=>?@[^_`{|}~'
+case "${PWD-}/${RUSTUP_AUTO_INSTALL-}" in
+*[!$nx_rust_safe-]*) nx_rust_plain= ;;
+esac
+case "$*" in
+*[!$nx_rust_safe\"-]*) nx_rust_plain= ;;
 esac
 
 case ${PWD-} in
@@ -98,6 +104,25 @@ if [ -n "$nx_rust_plain" ]; then
   nx_rust_line="{\"cwd\":\"$PWD\",\"args\":["
   nx_rust_comma=
   for nx_rust_arg in "$@"; do
+    case $nx_rust_arg in
+    *\"*)
+      nx_rust_rest=$nx_rust_arg
+      nx_rust_arg=
+      while :; do
+        case $nx_rust_rest in
+        *\"*)
+          nx_rust_part=${nx_rust_rest%%\"*}
+          nx_rust_arg="$nx_rust_arg$nx_rust_part\\\""
+          nx_rust_rest=${nx_rust_rest#*\"}
+          ;;
+        *)
+          nx_rust_arg="$nx_rust_arg$nx_rust_rest"
+          break
+          ;;
+        esac
+      done
+      ;;
+    esac
     nx_rust_line="$nx_rust_line$nx_rust_comma\"$nx_rust_arg\""
     nx_rust_comma=,
   done
@@ -113,11 +138,11 @@ fi
 
 if [ -n "$nx_rust_plain" ]; then
   printf '%s\n' "$nx_rust_line" >>@LOG@ || exit 1
-  unset nx_rust_plain nx_rust_safe nx_rust_folder nx_rust_line nx_rust_comma nx_rust_arg
+  unset nx_rust_plain nx_rust_safe nx_rust_folder nx_rust_line nx_rust_comma nx_rust_arg nx_rust_rest nx_rust_part
   PATH=@CARGO_FOLDER@:$PATH
   export PATH
   exec @CARGO@ "$@"
 fi
 
-unset nx_rust_plain nx_rust_safe nx_rust_folder nx_rust_line nx_rust_comma nx_rust_arg
+unset nx_rust_plain nx_rust_safe nx_rust_folder nx_rust_line nx_rust_comma nx_rust_arg nx_rust_rest nx_rust_part
 exec @NODE@ @SCRIPT@ @CARGO@ @LOG@ "$@"

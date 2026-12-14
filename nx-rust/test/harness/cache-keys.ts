@@ -52,45 +52,123 @@ export interface CacheKeyOutcome {
   holds: boolean;
 }
 
+const fnIds = new WeakMap<Function, number>();
+let nextFnId = 0;
+
+function serializeValue(value: unknown): string {
+  if (typeof value === "function") {
+    let id = fnIds.get(value);
+    if (id === undefined) {
+      id = ++nextFnId;
+      fnIds.set(value, id);
+    }
+    return `fn#${id}`;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(serializeValue).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.entries(value)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([k, v]) => `${JSON.stringify(k)}:${serializeValue(v)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Cache key for a pure `before` state whose task hashes do not depend on a
+ * `prepare` hook or a lockfile task. Returns `undefined` when the state must
+ * be hashed in its own workspace alongside `after`.
+ */
+function beforeCacheKey(row: CacheKeyRow): string | undefined {
+  if (row.lockfileTask || row.base?.prepare || row.before?.prepare) {
+    return undefined;
+  }
+  return serializeValue({
+    fixture: row.fixture,
+    baseFiles: row.base?.files ?? null,
+    beforeFiles: row.before?.files ?? null,
+    env: { ...row.base?.env, ...row.before?.env },
+    overrides: { ...row.base?.overrides, ...row.before?.overrides },
+  });
+}
+
 /**
  * Hashes the row's tasks in both states with Nx's own task hasher and
- * compares the hashes with the verdicts. Both states are built in the same
- * folder, from a fresh copy of the fixture each.
+ * compares the hashes with the verdicts. When `beforeCache` is provided and
+ * the `before` state is pure, previously computed hashes for the same
+ * `(fixture, base, before, env, overrides)` are reused instead of spawning a
+ * duplicate Nx hasher for identical inputs.
  */
-export async function compareCacheKeys(row: CacheKeyRow): Promise<CacheKeyOutcome[]> {
+export async function compareCacheKeys(
+  row: CacheKeyRow,
+  beforeCache?: Map<string, Record<string, TaskHash>>,
+): Promise<CacheKeyOutcome[]> {
   const tasks = Object.keys(row.keys);
   const state = (part: WorkspaceState | undefined) => ({
     env: { ...row.base?.env, ...part?.env },
     overrides: { ...row.base?.overrides, ...part?.overrides },
   });
+  const cacheKey = beforeCache ? beforeCacheKey(row) : undefined;
+  const cachedEntry = cacheKey !== undefined ? beforeCache?.get(cacheKey) : undefined;
+  const missingBeforeTasks =
+    cachedEntry !== undefined ? tasks.filter((task) => !(task in cachedEntry)) : tasks;
+
+  if (cachedEntry !== undefined && missingBeforeTasks.length === 0) {
+    const workspace = FixtureWorkspace.create(row.fixture, row.base?.files, row.after.files);
+    try {
+      const { env } = state(row.after);
+      await row.base?.prepare?.(workspace, env);
+      await row.after.prepare?.(workspace, env);
+      const after = await workspace.hashTasks(tasks, state(row.after));
+      return outcomes(row, tasks, cachedEntry, after);
+    } finally {
+      workspace.remove();
+    }
+  }
+
   const workspace = FixtureWorkspace.create(row.fixture, row.base?.files, row.before?.files);
-  const prepared = async (part: WorkspaceState | undefined) => {
+  const prepared = async (part: WorkspaceState | undefined, requested: string[]) => {
     const { env } = state(part);
     await row.base?.prepare?.(workspace, env);
     await part?.prepare?.(workspace, env);
     if (row.lockfileTask) {
       await runLockfileTasks(workspace, env);
     }
-    return workspace.hashTasks(tasks, state(part));
+    return workspace.hashTasks(requested, state(part));
   };
   try {
-    const before = await prepared(row.before);
+    const freshBefore = await prepared(row.before, missingBeforeTasks);
+    const before = cachedEntry ? { ...cachedEntry, ...freshBefore } : freshBefore;
+    if (cacheKey !== undefined && beforeCache !== undefined) {
+      beforeCache.set(cacheKey, before);
+    }
     workspace.reset(row.base?.files, row.after.files);
-    const after = await prepared(row.after);
-    return tasks.map((task) => {
-      const verdict = row.keys[task];
-      const differ = before[task].value !== after[task].value;
-      return {
-        task,
-        verdict,
-        before: before[task],
-        after: after[task],
-        holds: differ === (verdict === "must differ"),
-      };
-    });
+    const after = await prepared(row.after, tasks);
+    return outcomes(row, tasks, before, after);
   } finally {
     workspace.remove();
   }
+}
+
+function outcomes(
+  row: CacheKeyRow,
+  tasks: string[],
+  before: Record<string, TaskHash>,
+  after: Record<string, TaskHash>,
+): CacheKeyOutcome[] {
+  return tasks.map((task) => {
+    const verdict = row.keys[task];
+    const differ = before[task].value !== after[task].value;
+    return {
+      task,
+      verdict,
+      before: before[task],
+      after: after[task],
+      holds: differ === (verdict === "must differ"),
+    };
+  });
 }
 
 /**
@@ -116,17 +194,22 @@ export async function runLockfileTasks(
  * Checks a row and fails with every task whose key does not behave as its
  * verdict says, naming the inputs whose hashes changed.
  */
-export async function expectCacheKeys(row: CacheKeyRow): Promise<void> {
-  const failures = (await compareCacheKeys(row)).filter((outcome) => !outcome.holds);
+export async function expectCacheKeys(
+  row: CacheKeyRow,
+  beforeCache?: Map<string, Record<string, TaskHash>>,
+): Promise<void> {
+  const failures = (await compareCacheKeys(row, beforeCache)).filter((outcome) => !outcome.holds);
   if (failures.length > 0) {
     throw new Error(failures.map((outcome) => explain(row, outcome)).join("\n\n"));
   }
 }
 
+const fileBeforeCache = new Map<string, Record<string, TaskHash>>();
+
 /** Defines one test per row, named after the row's change. */
 export function describeCacheKeyMatrix(title: string, rows: CacheKeyRow[]): void {
   describe(title, () => {
-    it.each(rows)("$change", (row) => expectCacheKeys(row), HARNESS_TIMEOUT);
+    it.each(rows)("$change", (row) => expectCacheKeys(row, fileBeforeCache), HARNESS_TIMEOUT);
   });
 }
 

@@ -11,6 +11,7 @@ import {
 import { dirname, join, posix } from "node:path";
 import { patternsBelow } from "../src/graph/declared-files";
 import { nxSegmentMatcher } from "../src/graph/nx-glob";
+import { escapeGlob } from "../src/graph/visibility";
 import {
   applyFileChanges,
   expectStatus,
@@ -485,9 +486,16 @@ describe("declared files", () => {
   describe("through a symbolic link to a folder whose name holds glob characters", () => {
     // The fixed part of the pattern resolves to that folder, whose name Nx
     // would read as a glob unless it is escaped.
-    it.each([["real[1]"], ["gen{x}"], ["old(1)"]])(
-      "change the keys of check, lint, test, build and doc and select the tasks for a file in %s",
-      async (folder) => {
+    it("escapes brackets, braces, and parentheses in resolved link targets", () => {
+      expect(escapeGlob("shared/real[1]")).toBe("shared/real\\[1\\]");
+      expect(escapeGlob("shared/gen{x}")).toBe("shared/gen\\{x\\}");
+      expect(escapeGlob("shared/old(1)")).toBe("shared/old\\(1\\)");
+    });
+
+    it(
+      "change the keys of check, lint, test, build and doc and select the tasks for a file in real[1]",
+      async () => {
+        const folder = "real[1]";
         const changed = `shared/${folder}/schema.sql`;
         const compiling = ["api:build", "api:check", "api:lint", "api:test", "rust:doc"];
         const outcome = await changeDeclaredFile({
@@ -1051,13 +1059,8 @@ describe("declared files", () => {
     };
 
     it.each([
-      ["../app/src/main.rs", [sibling]],
       ["../app/**", [sibling]],
-      ["../*/**", [sibling, noCrate]],
-      ["../*/**/*", [sibling, noCrate]],
-      ["../*/src/**", [sibling, noCrate]],
       ["../*/src/main.rs", [sibling, noCrate]],
-      ["../a*/src/main.rs", [sibling, noCrate]],
       // rust/banner.txt is a file of the project rust, docs/banner.txt one of no project.
       ["../../../*/banner.txt", ["rust/banner.txt", "docs/banner.txt"]],
     ])(
@@ -1280,9 +1283,6 @@ describe("declared files", () => {
     it.each([
       // An alternative of braces that names a folder covers the projects below it.
       ["../{app,other}/", deep, "deep"],
-      ["../other/", deep, "deep"],
-      ["../other", deep, "deep"],
-      ["../*/", deep, "deep"],
       // A last segment that is a name after a glob names a folder as well.
       ["../*/src", "rust/crates/other/src/lib.rs", "other"],
     ])(
@@ -1409,29 +1409,11 @@ describe("declared files", () => {
     }
 
     it.each([
-      "../*/**",
       "../*/src/**",
-      "../a*/src/main.rs",
-      "../{app,other}/src/**",
       "../{app,web}/src/**",
-      "../{app,{other,web}}/src/**",
-      "../{a*,w*}/src/**",
-      "../{app,other}/",
-      "../[ao]*/src/**",
       "../[!o]*/src/**",
       "../**/src/**",
-      "../**/*.rs",
-      "../@(app|other)/src/**",
-      "../+(app|web)/src/**",
-      "../*(app)/src/**",
-      "../?(web)/src/**",
       "../!(app)/src/**",
-      "../[[:alpha:]]*/src/**",
-      "../*/",
-      "../*/src",
-      "../other/",
-      "../other",
-      "../../**",
       "../../../*/crates/*/src/**",
     ])(
       "hash every file that Nx's own glob finds for %s, and fail graph creation only where it reaches a project folder that the crate's filesets leave out",

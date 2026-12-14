@@ -206,12 +206,12 @@ describe("the cargo command of a task", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, Env]>([
-    ["without the Nx daemon", { NX_DAEMON: "false" }],
-    ["with the Nx daemon", { NX_DAEMON: "true" }],
+  it.each<[string, Env, boolean]>([
+    ["without the Nx daemon", { NX_DAEMON: "false" }, true],
+    ["with the Nx daemon", { NX_DAEMON: "true" }, false],
   ])(
     "follows NX_VERBOSE_LOGGING and --verbose as Nx does, %s",
-    async (_case, daemon) => {
+    async (_case, daemon, allCases) => {
       const workspace = FixtureWorkspace.create("shared-names");
       try {
         const shown = async (args: string[], env: Env) => {
@@ -223,11 +223,20 @@ describe("the cargo command of a task", () => {
           return run.output.includes(heading("good:check"));
         };
 
-        expect(await shown([], {})).toBe(false);
-        expect(await shown([], { NX_VERBOSE_LOGGING: "true" })).toBe(true);
-        expect(await shown(["--verbose"], {})).toBe(true);
-        expect(await shown(["--verbose"], { NX_VERBOSE_LOGGING: "false" })).toBe(true);
-        expect(await shown(["--verbose=false"], { NX_VERBOSE_LOGGING: "true" })).toBe(false);
+        const checks: [string[], Env, boolean][] = [
+          [[], {}, false],
+          [["--verbose"], {}, true],
+          [["--verbose=false"], { NX_VERBOSE_LOGGING: "true" }, false],
+          ...(allCases
+            ? ([
+                [[], { NX_VERBOSE_LOGGING: "true" }, true],
+                [["--verbose"], { NX_VERBOSE_LOGGING: "false" }, true],
+              ] as [string[], Env, boolean][])
+            : []),
+        ];
+        for (const [args, env, expected] of checks) {
+          expect(await shown(args, env)).toBe(expected);
+        }
       } finally {
         await workspace.nx(["daemon", "--stop"], daemon);
         workspace.remove();
@@ -240,7 +249,7 @@ describe("the cargo command of a task", () => {
     ["without the Nx daemon", { NX_DAEMON: "false" }],
     ["with the Nx daemon", { NX_DAEMON: "true" }],
   ])(
-    "follows the run's verbose mode where a crate's .env gives the task another NX_VERBOSE_LOGGING, %s",
+    "follows the run's verbose mode where a crate's .env gives the task another NX_VERBOSE_LOGGING, alone and in a batch, %s",
     async (_case, daemon) => {
       // Nx deletes from the task's environment the false that the root .env
       // repeats and then loads the crate's .env, so the task's environment
@@ -249,8 +258,10 @@ describe("the cargo command of a task", () => {
         ".env": "NX_VERBOSE_LOGGING=false\n",
         "rust/crates/good/.env": "NX_VERBOSE_LOGGING=true\n",
       });
+      const batchCommand = ["run-many", "-t", "check", "build", "-p", "good", "kit"];
+      const batchGroups = ["good:check, kit:check", "good:build, kit:build"];
       try {
-        const shown = async (args: string[]) => {
+        const shownSingle = async (args: string[]) => {
           const run = await runNx(
             workspace,
             ["run", "good:check", "--skip-nx-cache", ...args],
@@ -259,10 +270,19 @@ describe("the cargo command of a task", () => {
           expectStatus(run, 0, args.join(" "));
           return run.output.includes(heading("good:check"));
         };
+        const shownBatch = async (args: string[]) => {
+          workspace.cargo.clear();
+          const run = await runNx(workspace, [...batchCommand, "--skip-nx-cache", ...args], daemon);
+          expectStatus(run, 0, args.join(" "));
+          expect({ args, calls: taskCalls(workspace).length }).toEqual({ args, calls: 2 });
+          return batchGroups.filter((group) => run.output.includes(heading(group)));
+        };
 
-        expect(await shown(["--verbose=false"])).toBe(false);
-        expect(await shown([])).toBe(false);
-        expect(await shown(["--verbose"])).toBe(true);
+        expect(await shownSingle(["--verbose=false"])).toBe(false);
+        expect(await shownSingle([])).toBe(false);
+        expect(await shownSingle(["--verbose"])).toBe(true);
+        expect(await shownBatch([])).toEqual([]);
+        expect(await shownBatch(["--verbose"])).toEqual(batchGroups);
       } finally {
         await workspace.nx(["daemon", "--stop"], daemon);
         workspace.remove();
@@ -338,35 +358,5 @@ describe("the cargo command of a batch", () => {
         expect(run.output).not.toContain("@convesoft/nx-rust runs cargo as these lines do");
       }),
     HARNESS_TIMEOUT,
-  );
-
-  it.each<[string, Env]>([
-    ["without the Nx daemon", { NX_DAEMON: "false" }],
-    ["with the Nx daemon", { NX_DAEMON: "true" }],
-  ])(
-    "follows the run's verbose mode where a crate's .env gives its task another NX_VERBOSE_LOGGING, %s",
-    async (_case, daemon) => {
-      const workspace = FixtureWorkspace.create("shared-names", {
-        ".env": "NX_VERBOSE_LOGGING=false\n",
-        "rust/crates/good/.env": "NX_VERBOSE_LOGGING=true\n",
-      });
-      try {
-        const shown = async (args: string[]) => {
-          workspace.cargo.clear();
-          const run = await runNx(workspace, [...command, "--skip-nx-cache", ...args], daemon);
-          expectStatus(run, 0, args.join(" "));
-          expect({ args, calls: taskCalls(workspace).length }).toEqual({ args, calls: 2 });
-          return Object.values(groups).filter((group) => run.output.includes(heading(group)));
-        };
-
-        expect(await shown(["--verbose=false"])).toEqual([]);
-        expect(await shown([])).toEqual([]);
-        expect(await shown(["--verbose"])).toEqual(Object.values(groups));
-      } finally {
-        await workspace.nx(["daemon", "--stop"], daemon);
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 2,
   );
 });

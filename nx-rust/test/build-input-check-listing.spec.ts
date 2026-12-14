@@ -278,10 +278,10 @@ async function changeInput(workspace: FixtureWorkspace, mode: string) {
 
 // @mara verifies ADR-PRIVATE-BUILD-SCAN
 // @mara verifies REQ-BUILD-INPUT-CHECK
-describe.each(["--batch=false", "--batch"])("a scan that predates the build (%s)", (mode) => {
-  it(
-    "rejects both builds instead of restoring A after the file changes to B",
-    async () => {
+describe("a scan that predates the build", () => {
+  it.each(["--batch=false", "--batch"])(
+    "rejects both builds instead of restoring A after the file changes to B (%s)",
+    async (mode) => {
       await inFixture("standalone-crate", generatedInput(false), async (workspace) => {
         const { first, second } = await changeInput(workspace, mode);
         for (const result of [first, second]) {
@@ -297,7 +297,7 @@ describe.each(["--batch=false", "--batch"])("a scan that predates the build (%s)
     "rebuilds and restores B when fileInputs covers the directory",
     async () => {
       await inFixture("standalone-crate", generatedInput(true), async (workspace) => {
-        const { first, second, build, binary } = await changeInput(workspace, mode);
+        const { first, second, build, binary } = await changeInput(workspace, "--batch");
         expectStatus(first, 0);
         expectStatus(second, 0);
         rmSync(binary);

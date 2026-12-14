@@ -14,6 +14,7 @@ import {
   loadPackageJsonPlugin,
   loadProjectJsonPlugin,
   loadProjectNodesManager,
+  loadReadCachedProjectGraph,
   loadRetrieveWorkspaceFiles,
   loadTaskEnv,
   loadTaskHasher,
@@ -287,6 +288,8 @@ describe("resolution from .nx/installation across migrated callers", () => {
       ].join("\n"),
       "dist/src/tasks-runner/create-task-graph.js":
         'exports.ProcessTasks = class { resolveConfiguration() { return "install-config"; } };\n',
+      "dist/src/project-graph/project-graph.js":
+        "exports.readCachedProjectGraph = () => ({ nodes: { fromInstall: {} }, dependencies: {} });\n",
     });
     writeDependency(
       installBase,
@@ -381,6 +384,10 @@ describe("resolution from .nx/installation across migrated callers", () => {
       }
     }
     expect(nxTaskConfiguration(root, fakeGraph, "app", "build", undefined)).toBe("install-config");
+    expect(loadReadCachedProjectGraph(root)()).toEqual({
+      nodes: { fromInstall: {} },
+      dependencies: {},
+    });
     const dotenv = readTaskDotenv(
       { id: "app:build", projectRoot: "app", target: { project: "app", target: "build" } },
       fakeGraph,
@@ -427,6 +434,7 @@ describe("bridge shape checks for missing or changed internal exports", () => {
         "exports.getInputs = () => {};\nexports.getNamedInputs = () => {};\nexports.expandSingleProjectInputs = () => {};\n",
       "dist/src/tasks-runner/task-env.js": "exports.getEnvFilesForTask = () => {};\n",
       "dist/src/tasks-runner/create-task-graph.js": "exports.ProcessTasks = class {};\n",
+      "dist/src/project-graph/project-graph.js": "exports.readCachedProjectGraph = null;\n",
     });
 
     const expectBridgeExportError = (
@@ -535,6 +543,12 @@ describe("bridge shape checks for missing or changed internal exports", () => {
       () => loadCreateTaskGraph(root),
       "nx/src/tasks-runner/create-task-graph",
       "ProcessTasks.resolveConfiguration",
+      "function",
+    );
+    expectBridgeExportError(
+      () => loadReadCachedProjectGraph(root),
+      "nx/src/project-graph/project-graph",
+      "readCachedProjectGraph",
       "function",
     );
 

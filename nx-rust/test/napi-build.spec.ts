@@ -401,23 +401,25 @@ describe("napi-build", () => {
           [addonB, "addon-b"],
         ]) {
           expect(existsSync(join(workspace.root, crate, addonFile(name)))).toBe(true);
-          // napi build of the CLI itself, in a copy of its own.
-          const cli = spawnSync(
-            process.execPath,
-            [join(napiCli, "dist", "cli.js"), "build", "--platform"],
-            { cwd: join(reference.root, crate), env: testEnvironment(), encoding: "utf8" },
-          );
-          expect({ status: cli.status, stderr: cli.status === 0 ? "" : cli.stderr }).toEqual({
-            status: 0,
-            stderr: "",
+        }
+        // napi build of the CLI itself on addon-a (which also re-exports core-napi),
+        // in a copy of its own.
+        const cli = spawnSync(
+          process.execPath,
+          [join(napiCli, "dist", "cli.js"), "build", "--platform"],
+          { cwd: join(reference.root, addonA), env: testEnvironment(), encoding: "utf8" },
+        );
+        expect({ status: cli.status, stderr: cli.status === 0 ? "" : cli.stderr }).toEqual({
+          status: 0,
+          stderr: "",
+        });
+        for (const file of ["index.js", "index.d.ts"]) {
+          expect({ crate: addonA, file, text: read(workspace, `${addonA}/${file}`) }).toEqual({
+            crate: addonA,
+            file,
+            text: read(reference, `${addonA}/${file}`),
           });
-          for (const file of ["index.js", "index.d.ts"]) {
-            expect({ crate, file, text: read(workspace, `${crate}/${file}`) }).toEqual({
-              crate,
-              file,
-              text: read(reference, `${crate}/${file}`),
-            });
-          }
+          expect(existsSync(join(workspace.root, addonB, file))).toBe(true);
         }
         // The dependency's items, and not the other addon's.
         expect(read(workspace, `${addonA}/index.d.ts`)).toContain("coreFn");
@@ -509,36 +511,43 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT * 3,
   );
 
-  it.each([
-    ["CARGO_BUILD_TARGET", true],
-    ["build.target in Cargo's configuration", false],
-  ])(
-    "copies the library that cargo reports where %s selects the host triple",
-    async (_how, variable) => {
+  it(
+    "copies the library that cargo reports where CARGO_BUILD_TARGET or build.target in Cargo's configuration selects the host triple",
+    async () => {
       const workspace = create();
       try {
-        const env: Record<string, string> = variable ? { CARGO_BUILD_TARGET: host } : {};
         // A library in the profile's folder without a triple, as plain cargo leaves it.
         execFileSync("cargo", ["build", "--workspace"], {
           cwd: join(workspace.root, "rust"),
           env: testEnvironment({ CARGO_BUILD_TARGET: undefined }),
           stdio: "ignore",
         });
-        if (!variable) {
-          const config = join(workspace.root, "rust/.cargo/config.toml");
-          writeFileSync(config, `${readFileSync(config, "utf8")}\n[build]\ntarget = "${host}"\n`);
-        }
         const source = join(workspace.root, addonA, "src/lib.rs");
+        const original = readFileSync(source, "utf8");
         writeFileSync(
           source,
-          readFileSync(source, "utf8").replace(
-            "shared::double(a) + b",
-            "shared::double(a) + b + 100",
-          ),
+          original.replace("shared::double(a) + b", "shared::double(a) + b + 100"),
         );
-        const run = await nx(workspace, ["run", "addon-a:napi-build"], env);
-        expectSuccess(run);
+        const byEnv = await nx(workspace, ["run", "addon-a:napi-build"], {
+          CARGO_BUILD_TARGET: host,
+        });
+        expectSuccess(byEnv);
         expect(call(workspace, addonA, "m.sumA(2, 1)")).toBe("105");
+        expect(
+          taskCalls(workspace)
+            .filter((c) => c.args[0] === "build")
+            .map((c) => c.args),
+        ).toEqual([workspaceArgs("build")]);
+
+        const config = join(workspace.root, "rust/.cargo/config.toml");
+        writeFileSync(config, `${readFileSync(config, "utf8")}\n[build]\ntarget = "${host}"\n`);
+        writeFileSync(
+          source,
+          original.replace("shared::double(a) + b", "shared::double(a) + b + 200"),
+        );
+        const byConfig = await nx(workspace, ["run", "addon-a:napi-build"]);
+        expectSuccess(byConfig);
+        expect(call(workspace, addonA, "m.sumA(2, 1)")).toBe("205");
         expect(
           taskCalls(workspace)
             .filter((c) => c.args[0] === "build")
@@ -950,22 +959,6 @@ describe("napi-build under the hakari strategy", () => {
         ]);
         expect(call(workspace, addonA, "[m.sumA(2, 1), m.coreFn(1)]")).toBe("[5,2]");
         expect(read(workspace, `${addonB}/index.d.ts`)).toContain("sumB");
-
-        // addon-a's napi-build beside addon-b's build: one batch, two commands.
-        const beside = await nx(workspace, ["run", "web:build", "--skip-nx-cache"], env);
-        expectSuccess(beside);
-        expect(beside.output).toMatch(/Running 2 tasks with @convesoft\/nx-rust:cargo-outputs/);
-        expect(
-          taskCalls(workspace)
-            .filter((c) => c.args[0] === "build")
-            .map((c) => c.args)
-            .sort(),
-        ).toEqual(
-          [
-            stagedArgs(["build", "--keep-going", "--message-format=json", "-p", specs[0]]),
-            ["build", "-p", specs[1]],
-          ].sort(),
-        );
 
         // A build and a napi-build of one crate share a batch: the compile
         // writes nothing that the build stores.

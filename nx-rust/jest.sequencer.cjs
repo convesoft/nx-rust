@@ -10,13 +10,20 @@ const Sequencer = require("@jest/test-sequencer").default;
  * durations govern both sharding and sorting instead.
  */
 const heaviest = [
-  "napi-build.spec.ts",
   "batch-runs.spec.ts",
   "build-input-check.spec.ts",
+  "lockfile-runs.spec.ts",
+  "napi-build.spec.ts",
+  "batch-builds.spec.ts",
+  "caching-runs.spec.ts",
+  "warnings.spec.ts",
+  "executors.spec.ts",
+  "clippy-conf-dir.spec.ts",
+  "unknown-options.spec.ts",
+  "declared-files.spec.ts",
+  "workspace-build.spec.ts",
   "cache-keys.spec.ts",
   "target-defaults.spec.ts",
-  "caching-runs.spec.ts",
-  "workspace-build.spec.ts",
   "wasm-build.spec.ts",
   "affected-coverage.spec.ts",
 ];

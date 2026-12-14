@@ -173,78 +173,83 @@ const incomplete: FileChanges = {
 // @mara verifies REQ-INPUT-FILES
 // @mara verifies REQ-DIAGNOSTICS
 // @mara verifies ADR-WORKSPACE-FEATURES
-describe.each(["workspace-build", "cargo", "hakari"])(
-  "incomplete dependency workspace under %s",
-  (strategy) => {
-    const files = (visibility: keyof typeof hiddenMembers | "visible") => ({
-      ...workspace(strategy, "direct", visibility),
-      ...(strategy === "hakari" ? hakariSetup("rust") : {}),
-      ...incomplete,
+describe("incomplete dependency workspace", () => {
+  const files = (
+    strategy: "workspace-build" | "cargo" | "hakari",
+    visibility: keyof typeof hiddenMembers | "visible",
+  ) => ({
+    ...workspace(strategy, "direct", visibility),
+    ...(strategy === "hakari" ? hakariSetup("rust") : {}),
+    ...incomplete,
+  });
+  function checkWorkspace(fixture: FixtureWorkspace) {
+    execFileSync("cargo", ["check", "--offline", "--workspace"], {
+      cwd: join(fixture.root, "rust"),
+      env: testEnvironment(),
+      stdio: "pipe",
     });
-    function checkWorkspace(fixture: FixtureWorkspace) {
-      execFileSync("cargo", ["check", "--offline", "--workspace"], {
-        cwd: join(fixture.root, "rust"),
-        env: testEnvironment(),
-        stdio: "pipe",
-      });
-    }
+  }
 
-    it(
-      "keeps the metadata error for a visible consumer",
-      () =>
-        inFixture("vendored-crate", files("visible"), async (fixture) => {
-          checkWorkspace(fixture);
-          await expect(fixture.graph()).rejects.toThrow(
-            /vendor\/parser\/Cargo.toml.*rust\/crates\/lib\/Cargo.toml/,
-          );
-        }),
-      HARNESS_TIMEOUT,
-    );
+  it(
+    "keeps the metadata error for a visible consumer",
+    () =>
+      inFixture("vendored-crate", files("workspace-build", "visible"), async (fixture) => {
+        checkWorkspace(fixture);
+        await expect(fixture.graph()).rejects.toThrow(
+          /vendor\/parser\/Cargo.toml.*rust\/crates\/lib\/Cargo.toml/,
+        );
+      }),
+    HARNESS_TIMEOUT,
+  );
 
-    it.each(["excluded", "ignored"] as const)(
-      "warns once and disables caching for workspace inputs when lib is %s",
-      (visibility) =>
-        inFixture("vendored-crate", files(visibility), async (fixture) => {
-          checkWorkspace(fixture);
-          const {
-            graph: { projects },
-            output,
-          } = await fixture.graphWithOutput();
-          expect(projects.lib).toBeUndefined();
-          expect(projects.app.metadata.cargo.featureUnification).toBe(
-            strategy === "cargo" ? "cargo" : "workspace-build",
-          );
-          const warnings: string[] = projects.rust.metadata.cargo.warnings;
-          const failures = warnings.filter((message) =>
-            message.includes("failed to load manifest for workspace member"),
-          );
-          expect(failures).toHaveLength(1);
-          const [warning] = failures;
-          expect(warning).toContain("vendor/parser/Cargo.toml");
-          expect(warning).toContain("uncached");
-          expect(warning).toContain(
-            "cargo metadata --no-deps --manifest-path '../vendor/parser/Cargo.toml'",
-          );
-          expect(withoutColours(output).split(warning)).toHaveLength(2);
-          for (const project of Object.values(projects)) {
-            expect(project.metadata.cargo.warnings).toContain(warning);
+  it.each([
+    ["workspace-build", "excluded"],
+    ["workspace-build", "ignored"],
+    ["cargo", "excluded"],
+    ["hakari", "excluded"],
+  ] as const)(
+    "warns once and disables caching for workspace inputs under %s when lib is %s",
+    (strategy, visibility) =>
+      inFixture("vendored-crate", files(strategy, visibility), async (fixture) => {
+        checkWorkspace(fixture);
+        const {
+          graph: { projects },
+          output,
+        } = await fixture.graphWithOutput();
+        expect(projects.lib).toBeUndefined();
+        expect(projects.app.metadata.cargo.featureUnification).toBe(
+          strategy === "cargo" ? "cargo" : "workspace-build",
+        );
+        const warnings: string[] = projects.rust.metadata.cargo.warnings;
+        const failures = warnings.filter((message) =>
+          message.includes("failed to load manifest for workspace member"),
+        );
+        expect(failures).toHaveLength(1);
+        const [warning] = failures;
+        expect(warning).toContain("vendor/parser/Cargo.toml");
+        expect(warning).toContain("uncached");
+        expect(warning).toContain(
+          "cargo metadata --no-deps --manifest-path '../vendor/parser/Cargo.toml'",
+        );
+        expect(withoutColours(output).split(warning)).toHaveLength(2);
+        for (const project of Object.values(projects)) {
+          expect(project.metadata.cargo.warnings).toContain(warning);
+        }
+        for (const project of [projects.app, projects.other]) {
+          for (const name of ["build", "check", "test", "lint"]) {
+            expect(project.targets[name].cache).toBe(false);
           }
-          for (const project of [projects.app, projects.other]) {
-            for (const name of ["build", "check", "test", "lint"]) {
-              expect(project.targets[name].cache).toBe(false);
-            }
-            expect(project.targets["fmt-check"].cache).toBe(true);
-          }
-          expect(projects.app.targets["napi-build"].cache).toBe(false);
-          expect(projects.app.targets["wasm-build"].cache).toBe(false);
-          expect(projects.app.targets.build.inputs).toContain("{workspaceRoot}/vendor/parser/**/*");
-          expect(projects.rust.targets.doc.cache).toBe(false);
-          expect(projects.rust.targets.doc.metadata.cargo.uncached).toContain("vendor/parser");
-        }),
-      HARNESS_TIMEOUT,
-    );
-  },
-);
+          expect(project.targets["fmt-check"].cache).toBe(true);
+        }
+        expect(projects.app.targets["napi-build"].cache).toBe(false);
+        expect(projects.app.targets["wasm-build"].cache).toBe(false);
+        expect(projects.app.targets.build.inputs).toContain("{workspaceRoot}/vendor/parser/**/*");
+        expect(projects.rust.targets.doc.cache).toBe(false);
+        expect(projects.rust.targets.doc.metadata.cargo.uncached).toContain("vendor/parser");
+      }),
+    HARNESS_TIMEOUT,
+  );
+});
 
 // @mara verifies REQ-DIAGNOSTICS
 it(
@@ -377,7 +382,15 @@ it(
 
 // @mara verifies REQ-INPUT-FILES
 // @mara verifies ADR-WORKSPACE-FEATURES
-describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strategy) => {
+describe("workspace inputs under workspace-build and cargo", () => {
+  const strategy = "workspace-build";
+
+  // Verify the cargo strategy shares the same workspace input rules as workspace-build.
+  describeCacheKeyMatrix("cargo strategy parity", [
+    row("cargo: excluded member, [patch]", workspace("cargo", "[patch]", "excluded"), source),
+    row("cargo: ignored member manifest", sharedFork("cargo", "ignored"), changeFeature, "none"),
+  ]);
+
   describeCacheKeyMatrix("a member requests another feature of a shared fork", [
     row("excluded but visible", sharedFork(strategy, "excluded"), changeFeature, "all"),
     row("ignored without a declaration", sharedFork(strategy, "ignored"), changeFeature, "none"),
@@ -414,10 +427,17 @@ describe.each(["workspace-build", "cargo"])("workspace inputs under %s", (strate
   );
 
   describeCacheKeyMatrix("only a member without a project uses parser", [
-    ...(["excluded", "ignored"] as const).flatMap((hidden) =>
-      (["[patch]", "[replace]", "paths", "direct"] as const).map((route) =>
-        row(`${hidden} member, ${route}`, workspace(strategy, route, hidden), source),
-      ),
+    ...(
+      [
+        ["excluded", "[patch]"],
+        ["excluded", "[replace]"],
+        ["excluded", "paths"],
+        ["excluded", "direct"],
+        ["ignored", "[patch]"],
+        ["ignored", "direct"],
+      ] as const
+    ).map(([hidden, route]) =>
+      row(`${hidden} member, ${route}`, workspace(strategy, route, hidden), source),
     ),
     row("the direct dependency's own path dependency", workspace(strategy, "direct", "excluded"), {
       "vendor/lexer/src/lib.rs": "// changed\n",

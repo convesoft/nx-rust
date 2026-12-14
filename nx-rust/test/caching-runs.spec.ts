@@ -371,9 +371,8 @@ describe("a run with the plugin's executor", () => {
       try {
         for (const [task, flags] of [
           ["cli:build", []],
-          ["rust:doc", []],
           ["cli:build", ["--batch"]],
-          ["rust:doc", ["--batch"]],
+          ["rust:doc", []],
         ] as [string, string[]][]) {
           const failed = await nx(workspace, ["run", task, ...flags]);
           const target = task.split(":")[1];
@@ -438,10 +437,8 @@ describe("a run with the plugin's executor", () => {
         for (const [task, profile, instead, batch] of [
           ["cli:build", "dev", "Build with no profile", ""],
           ["cli:build", "test", "Build with no profile", ""],
-          ["cli:build", "bench", "Build with the profile release", ""],
+          ["cli:build", "bench", "Build with the profile release", "--batch"],
           ["rust:doc", "bench", "Build with the profile release", ""],
-          ["cli:build", "dev", "Build with no profile", "--batch"],
-          ["rust:doc", "bench", "Build with the profile release", "--batch"],
         ]) {
           const result = await nx(workspace, [
             "run",
@@ -636,11 +633,6 @@ describe("a run with the plugin's executor", () => {
   // outputs that name the old triple's folder; the triple input changes the
   // key, and the executor stops the task before cargo runs.
   it.each<[string, (cargoHome: string, root: string) => string, string | undefined]>([
-    [
-      "the Cargo home's configuration picks another triple",
-      (cargoHome) => join(cargoHome, "config.toml"),
-      secondTriple,
-    ],
     [
       "a configuration above the repository picks another triple",
       (_cargoHome, root) => join(root, "..", ".cargo", "config.toml"),

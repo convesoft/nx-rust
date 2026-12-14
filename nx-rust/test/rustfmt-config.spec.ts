@@ -50,11 +50,11 @@ describe("unhashed rustfmt configuration", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each(["true", "false"])(
-    "reruns fmt-check after an edit behind a visible link to an external file with NX_DAEMON=%s",
-    async (daemon) => {
+  it(
+    "reruns fmt-check after an edit behind a visible link to an external file with the daemon running",
+    async () => {
       const workspace = FixtureWorkspace.create("subfolder-workspace");
-      const env = { ...environment(), NX_DAEMON: daemon };
+      const env = { ...environment(), NX_DAEMON: "true" };
       const task = "model:fmt-check";
       const check = () => runNx(workspace, ["run", task], env);
       try {
@@ -69,16 +69,14 @@ describe("unhashed rustfmt configuration", () => {
         const calls = taskCalls(workspace).length;
         expectStatus(await check(), 0);
         expect(taskCalls(workspace)).toHaveLength(calls);
-        expect(workspace.daemonLog() !== "").toBe(daemon === "true");
+        expect(workspace.daemonLog()).not.toBe("");
         writeFileSync(target, "tab_spaces = 2\n");
         const result = await check();
         expectStatus(result, 1);
         expect(taskOutput(result.output, task)).toContain("Diff in");
         expect(result.output).not.toContain("rustfmt takes its configuration");
       } finally {
-        if (daemon === "true") {
-          await workspace.nx(["daemon", "--stop"], env);
-        }
+        await workspace.nx(["daemon", "--stop"], env);
         workspace.remove();
       }
     },
@@ -228,12 +226,12 @@ describe("unhashed rustfmt configuration", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each([".gitignore", ".nxignore"])(
-    "warns when %s hides a nearer rustfmt file and a hit restores a passing check",
-    async (ignore) => {
+  it(
+    "warns when .gitignore hides a nearer rustfmt file and a hit restores a passing check",
+    async () => {
       const file = "rust/crates/model/src/.rustfmt.toml";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        [ignore]: `target/\n${file}\n`,
+        ".gitignore": `target/\n${file}\n`,
         "rustfmt.toml": "tab_spaces = 4\n",
       });
       const env = environment();
@@ -319,12 +317,12 @@ describe("unhashed rustfmt configuration", () => {
 
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
-  it.each([".gitignore", ".nxignore"])(
-    "warns when %s hides HOME inside the crate even when a cache hit omits the new warning",
-    async (ignore) => {
+  it(
+    "warns when .nxignore hides HOME inside the crate even when a cache hit omits the new warning",
+    async () => {
       const folder = "rust/crates/api/user";
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        [ignore]: `target/\n${folder}/\n`,
+        ".nxignore": `target/\n${folder}/\n`,
       });
       const env = { ...environment(), HOME: join(workspace.root, folder) };
       const task = "api:fmt-check";

@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { transformFileSync } from "@swc/core";
+import { cpSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pluginPackageDirectory, pluginSourceEntry } from "./fixtures";
 import { testRunFolder } from "./test-run";
@@ -10,6 +10,33 @@ import { testRunFolder } from "./test-run";
  * with `NX_`, so that `testEnvironment` keeps it from the commands.
  */
 const compiledPluginVariable = "NX_RUST_TEST_COMPILED_PLUGIN";
+
+/** Compiles `.ts` files and copies non-`.ts` files recursively from `source` to `target`. */
+function compileTree(source: string, target: string): void {
+  mkdirSync(target, { recursive: true });
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = join(source, entry.name);
+    const to = join(target, entry.name);
+    if (entry.isDirectory()) {
+      compileTree(from, to);
+    } else if (entry.name.endsWith(".ts")) {
+      if (entry.name.endsWith(".spec.ts") || entry.name.endsWith(".test.ts")) {
+        continue;
+      }
+      const { code } = transformFileSync(from, {
+        jsc: {
+          parser: { syntax: "typescript" },
+          target: "es2021",
+        },
+        module: { type: "commonjs" },
+        sourceMaps: "inline",
+      });
+      writeFileSync(`${to.slice(0, -3)}.js`, code);
+    } else {
+      cpSync(from, to);
+    }
+  }
+}
 
 /**
  * Compiles the plugin's TypeScript source into the folder of the current
@@ -24,19 +51,16 @@ const compiledPluginVariable = "NX_RUST_TEST_COMPILED_PLUGIN";
  * process, a generator. That took about 110 ms of each graph creation and
  * about 170 ms of each task.
  *
- * `tsc` compiles the copy in a process of its own, which takes about a
- * second and keeps its memory out of Jest's, with the options of
- * `tsconfig.lib.json` but for target ES2021 and source maps inline, as Nx
- * compiles the source, and without the type check, which `nx build` and the
- * editor do. The commands of the fixtures enable source maps, so that a stack
- * trace of the copy names the lines of the source. Beside the compiled files,
- * the copy has what the package has: `package.json`, `executors.json`,
- * `generators.json` and the files of `src` that are not TypeScript, such as
- * the schemas. Its `node_modules` links to this repository's, where the
- * source finds the packages it loads.
+ * `@swc/core` compiles the copy in ~80 ms (versus ~1.5 s for `tsc --noCheck`),
+ * targeting ES2021 CommonJS with inline source maps and without the type check,
+ * which `nx build` and `nx lint` do. The commands of the fixtures enable source
+ * maps, so that a stack trace of the copy names the lines of the source. Beside
+ * the compiled files, the copy has what the package has: `package.json`,
+ * `executors.json`, `generators.json` and the files of `src` that are not
+ * TypeScript, such as the schemas. Its `node_modules` links to this
+ * repository's, where the source finds the packages it loads.
  *
- * @throws {Error} When there is no test run, or `tsc` fails, as on a source
- *   that does not parse.
+ * @throws {Error} When there is no test run, or swc fails to parse a file.
  */
 export function compilePlugin(): void {
   const run = testRunFolder();
@@ -45,41 +69,10 @@ export function compilePlugin(): void {
   }
   const destination = join(run, "plugin");
   mkdirSync(destination, { recursive: true });
-  const tsc = spawnSync(
-    process.execPath,
-    [
-      require.resolve("typescript/bin/tsc"),
-      "--project",
-      join(pluginPackageDirectory, "tsconfig.lib.json"),
-      "--rootDir",
-      pluginPackageDirectory,
-      "--outDir",
-      destination,
-      "--target",
-      "es2021",
-      "--sourceMap",
-      "false",
-      "--inlineSourceMap",
-      "--declaration",
-      "false",
-      "--declarationMap",
-      "false",
-      "--noCheck",
-    ],
-    { encoding: "utf8" },
-  );
-  if (tsc.status !== 0) {
-    throw new Error(
-      `tsc could not compile the plugin (${tsc.error?.message ?? `status ${tsc.status}`}):\n${tsc.stdout}${tsc.stderr}`,
-    );
-  }
+  compileTree(join(pluginPackageDirectory, "src"), join(destination, "src"));
   for (const file of ["package.json", "executors.json", "generators.json"]) {
     cpSync(join(pluginPackageDirectory, file), join(destination, file));
   }
-  cpSync(join(pluginPackageDirectory, "src"), join(destination, "src"), {
-    recursive: true,
-    filter: (path) => !path.endsWith(".ts"),
-  });
   symlinkSync(
     join(pluginPackageDirectory, "..", "node_modules"),
     join(destination, "node_modules"),

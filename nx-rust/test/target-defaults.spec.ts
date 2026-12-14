@@ -14,6 +14,7 @@ import {
   expectStatus,
   FileChanges,
   FixtureWorkspace,
+  GraphCreationError,
   HARNESS_TIMEOUT,
   pluginEntry,
   pluginWorkers,
@@ -153,15 +154,25 @@ async function createdWith(
   }
 }
 
-/** Graph creation with `defaults` and the variables `env` fails; returns Nx's output. */
+/** Graph creation with `defaults` and the variables `env` fails; returns Nx's error text. */
 async function failed(defaults: object, files: FileChanges = {}, env: Env = {}): Promise<string> {
-  const { status, output, workspace } = await showProjectsWith(
-    env,
+  const workspace = FixtureWorkspace.create(
+    "subfolder-workspace",
+    web,
     targetDefaults(defaults),
     files,
   );
-  workspace.remove();
-  expectStatus({ status, output }, "nonzero");
+  let caught: unknown;
+  try {
+    await workspace.graphWithOutput(env);
+  } catch (error) {
+    caught = error;
+  } finally {
+    workspace.remove();
+  }
+  expect(caught).toBeInstanceOf(GraphCreationError);
+  const graphError = caught as GraphCreationError;
+  const output = withoutColours(`${graphError.output}\n${graphError.message}`);
   expect(output).toContain("threw an error while creating dependencies");
   return output;
 }
