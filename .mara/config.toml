@@ -12,6 +12,10 @@ format_version = 1
 include = ["nx-rust/**/*.ts", "nx-rust-e2e/**/*.ts"]
 comment_prefixes = ["//"]
 
+[code.languages.javascript]
+include = [".agents/skills/verify-nx-rust/*.cjs"]
+comment_prefixes = ["//"]
+
 [code.languages.ci]
 include = [".github/workflows/*.yml"]
 comment_prefixes = ["#"]

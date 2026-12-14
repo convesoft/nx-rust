@@ -167,6 +167,8 @@ Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
 ### Running checks
 
+For a quick check with the built plugin, real Nx and Cargo, use [verify-nx-rust](.agents/skills/verify-nx-rust/SKILL.md).
+
 - Run the unit suite and the end-to-end suite one after the other, never both
   at once. Agents often share one machine, and two suites together can run it
   out of memory.
