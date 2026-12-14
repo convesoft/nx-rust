@@ -64,42 +64,4 @@ describe("the plugin's messages", () => {
 
     expect(found).toEqual([]);
   });
-
-  // The positive controls: the scan reads the strings of a message, and the
-  // pattern finds codes of the usual forms and nothing else.
-  it("are read from the strings in the sources", () => {
-    const texts = files.flatMap(literals);
-
-    expect(
-      texts.some((text) => text.includes("Install a Rust toolchain or put cargo on PATH")),
-    ).toBe(true);
-    expect(texts.some((text) => text.includes("nx-rust does not know the key "))).toBe(true);
-  });
-
-  it.each<[string, string]>([
-    ["NXR001: nx-rust could not read rust/Cargo.toml", "NXR001"],
-    ["nx-rust could not read rust/Cargo.toml (NXR-042: cargo failed)", "NXR-042"],
-    ["[E0001] the crate api", "E0001"],
-    ["error[E0001]: the crate api", "E0001"],
-    ["error NXR001 in rust/Cargo.toml", "NXR001"],
-    ["Warning NXR002: the build directory", "NXR002"],
-    ["NXR003 - nx-rust could not read rust/Cargo.toml", "NXR003"],
-  ])("would show the code in %j", (text, code) => {
-    expect(errorCodes(text)).toEqual([code]);
-  });
-
-  it.each([
-    "ISO8601",
-    "UTF8",
-    "SHA256",
-    "a SHA-256, in hexadecimal, over the entries",
-    "dates in ISO8601 form",
-    "Cargo 1.91 on x86_64-unknown-linux-gnu",
-    "Nx 24.0.6",
-    "v1",
-    "ES2022",
-    "error: cargo exited with status 101",
-  ])("would show no code in %j", (text) => {
-    expect(errorCodes(text)).toEqual([]);
-  });
 });

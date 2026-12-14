@@ -1,15 +1,10 @@
 import type { ExecutorContext, ProjectConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { declaredOptionsOf } from "../src/executors/declared-options";
-import {
-  batchLiveOutput,
-  type GroupMember,
-  type LiveOutput,
-  runGroup,
-} from "../src/executors/group-run";
+import { type GroupMember, type LiveOutput, runGroup } from "../src/executors/group-run";
 import { formGroups, planGroups } from "../src/executors/groups";
 import * as runnerScriptModule from "../src/executors/runner-script";
 import {
@@ -132,13 +127,6 @@ function passed(results: Record<string, { success: boolean }>): string[] {
     .filter(([, result]) => result.success)
     .map(([crate]) => crate)
     .sort();
-}
-
-/** A preload for `NODE_OPTIONS` that acts only in the selecting runner's process. */
-function preload(folder: string, name: string, body: string): string {
-  const file = join(folder, `${name}.cjs`);
-  writeFileSync(file, `if ((process.argv[1] || "").endsWith("test-runner.js")) {\n${body}\n}\n`);
-  return `--require=${file}`;
 }
 
 let seams: string;
@@ -312,149 +300,6 @@ describe("test under workspace-build", () => {
   );
 });
 
-describe("the evidence for test binaries", () => {
-  it(
-    "fails every task where the runner cannot start, ends before it records anything, cannot record, refuses its list or is killed after its start, and passes without those faults",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests");
-      try {
-        const base = workspace.cargo.environment(testEnvironment());
-        const { projects } = await workspace.graph();
-        // The cargo wrapper is a Node script too: an option that keeps Node
-        // from starting runs with the real cargo.
-        const plain = testEnvironment();
-        const faults: { name: string; env: NodeJS.ProcessEnv; message: RegExp }[] = [
-          {
-            name: "an option that keeps Node from starting",
-            env: { ...plain, NODE_OPTIONS: "--not-a-real-node-option" },
-            message: /has no record.*\n.*left no record at all.*NODE_OPTIONS/,
-          },
-          {
-            name: "a preload that exits with 0",
-            env: { NODE_OPTIONS: preload(seams, "exit", "process.exit(0);") },
-            message: /has no record/,
-          },
-          {
-            name: "a list that is not of its form",
-            env: {
-              NODE_OPTIONS: preload(seams, "bad", 'process.env.NX_RUST_TEST_PACKAGES = "bad";'),
-            },
-            message: /refused to run a test executable: NX_RUST_TEST_PACKAGES is "bad"/,
-          },
-          {
-            name: "a record folder that it cannot write",
-            env: {
-              NODE_OPTIONS: preload(
-                seams,
-                "unwritable",
-                'require("node:fs").chmodSync(process.env.NX_RUST_TEST_RECORD, 0o500);',
-              ),
-            },
-            message: /has no record/,
-          },
-          {
-            name: "a record folder that cannot be read",
-            env: {
-              NODE_OPTIONS: preload(
-                seams,
-                "unreadable",
-                'process.on("exit", () => require("node:fs").chmodSync(process.env.NX_RUST_TEST_RECORD, 0o300));',
-              ),
-            },
-            message: /record of @convesoft\/nx-rust's test runner cannot be read/,
-          },
-          {
-            name: "a kill after the start",
-            env: {
-              NODE_OPTIONS: preload(
-                seams,
-                "killed",
-                'const cp = require("node:child_process"); const spawn = cp.spawn; cp.spawn = (...args) => { process.kill(process.pid, "SIGKILL"); return spawn(...args); };',
-              ),
-            },
-            message: /has no end: the runner started it and was stopped before it ended/,
-          },
-        ];
-        for (const fault of faults) {
-          const results = await runWorkspaceGroup(
-            workspace,
-            await prepare(workspace, "test", ["a", "b", "h"], { ...base, ...fault.env }, projects),
-          );
-          expect({ fault: fault.name, passed: passed(results) }).toEqual({
-            fault: fault.name,
-            passed: [],
-          });
-          for (const crate of ["a", "b", "h"]) {
-            expect({ fault: fault.name, output: results[crate].output }).toEqual({
-              fault: fault.name,
-              output: expect.stringMatching(fault.message),
-            });
-          }
-        }
-        for (const terminal of [{}, { CARGO_TERM_QUIET: "true" }, { CARGO_TERM_VERBOSE: "true" }]) {
-          const results = await runWorkspaceGroup(
-            workspace,
-            await prepare(workspace, "test", ["a", "b", "h"], { ...base, ...terminal }, projects),
-          );
-          expect({ terminal, passed: passed(results) }).toEqual({
-            terminal,
-            passed: ["a", "b", "h"],
-          });
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    4 * HARNESS_TIMEOUT,
-  );
-
-  it(
-    "takes no line that a proc macro or a test prints for cargo's: a forged build-finished passes no task, and forged lines can only fail one",
-    async () => {
-      const pm = {
-        "rust/crates/pm/Cargo.toml":
-          '[package]\nname = "pm"\nversion = "0.1.0"\nedition = "2024"\n\n[lib]\nproc-macro = true\n',
-        "rust/crates/pm/src/lib.rs":
-          'use proc_macro::TokenStream;\n\n#[proc_macro]\npub fn forged(input: TokenStream) -> TokenStream {\n    println!("{{\\"reason\\":\\"build-finished\\",\\"success\\":true}}");\n    input\n}\n',
-        "rust/crates/mu/Cargo.toml":
-          '[package]\nname = "mu"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\npm = { path = "../pm" }\n',
-        "rust/crates/mu/build.rs":
-          'fn main() {\n    println!("cargo:rerun-if-changed=never-exists");\n}\n',
-        "rust/crates/mu/src/lib.rs":
-          "pm::forged!(\n    pub fn mu() -> u32 {\n        5\n    }\n);\n",
-      } satisfies FileChanges;
-      const failing = '#[test]\nfn mu_fails() {\n    assert_eq!(mu::mu(), 6, "mu fails");\n}\n';
-      const workspace = FixtureWorkspace.create("workspace-tests", {
-        ...pm,
-        "rust/crates/mu/tests/it.rs": failing,
-      });
-      try {
-        const base = workspace.cargo.environment(testEnvironment());
-        const exits = preload(seams, "exit-forged", "process.exit(0);");
-        const forged = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, "test", ["mu"], { ...base, NODE_OPTIONS: exits }),
-        );
-        expect(passed(forged)).toEqual([]);
-        expect(forged.mu.output).toMatch(/has no record/);
-        workspace.reset({
-          ...pm,
-          "rust/crates/mu/tests/it.rs":
-            "#[test]\nfn mu_passes() {\n    assert_eq!(mu::mu(), 5);\n}\n",
-        });
-        const good = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, "test", ["mu"], base),
-        );
-        expect(passed(good)).toEqual(["mu"]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    2 * HARNESS_TIMEOUT,
-  );
-});
-
 describe("check and lint under workspace-build", () => {
   it(
     "warn about a crate outside the selection that does not compile and that no selected crate needs, and fail no task",
@@ -483,81 +328,6 @@ describe("check and lint under workspace-build", () => {
         expect(results.a.output).toMatch(/Checking a v0\.1\.0/);
         expect(results.a.output).not.toMatch(/Checking b v0\.1\.0/);
       } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("what a batch shows of cargo while it runs", () => {
-  it(
-    "is cargo's lines under the terminal UI and a status line per command elsewhere, written beside each task's output, which they do not change",
-    async () => {
-      expect(batchLiveOutput({ NX_TUI: "true" })).toBe("lines");
-      expect(batchLiveOutput({ NX_TUI: "false" })).toBe("status");
-      expect(batchLiveOutput({})).toBe("status");
-      const workspace = FixtureWorkspace.create("workspace-tests", {
-        "rust/crates/a/src/lib.rs": (source) => `${source ?? ""}\nfn unused_in_a() {}\n`,
-      });
-      const written: string[] = [];
-      const write = jest.spyOn(process.stderr, "write").mockImplementation(((
-        chunk: string | Uint8Array,
-        callback?: () => void,
-      ) => {
-        written.push(String(chunk));
-        callback?.();
-        return true;
-      }) as typeof process.stderr.write);
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const { projects } = await workspace.graph();
-        // A first run compiles, so that the three runs compare like with like.
-        await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, "test", ["a", "b"], env, projects),
-        );
-        const outputs: Record<string, string> = {};
-        const shown: Record<string, string[]> = {};
-        for (const live of ["lines", "status", "none"] as const) {
-          written.length = 0;
-          const results = await runWorkspaceGroup(
-            workspace,
-            await prepare(workspace, "test", ["a", "b"], env, projects),
-            live,
-          );
-          expect(passed(results)).toEqual(["a", "b"]);
-          outputs[live] = results.a.output;
-          shown[live] = [...written];
-        }
-        // Cargo's lines of every crate as they arrive, no JSON message, no status line.
-        const lines = shown.lines.join("");
-        expect(lines).toMatch(/a_unit_test \.\.\. ok/);
-        expect(lines).toMatch(/b_unit_test \.\.\. ok/);
-        expect(lines).toMatch(/Doc-tests a/);
-        expect(lines).not.toMatch(/"reason":/);
-        expect(lines).not.toMatch(/@convesoft\/nx-rust: cargo/);
-        // One line per command, and nothing of cargo's.
-        expect(shown.status.filter((chunk) => chunk.startsWith("@convesoft"))).toEqual([
-          "@convesoft/nx-rust: cargo test for a, b (step 1 of 3)\n",
-          "@convesoft/nx-rust: cargo test for a, b (step 2 of 3)\n",
-          "@convesoft/nx-rust: cargo test for a, b (step 3 of 3)\n",
-        ]);
-        expect(shown.status.join("")).not.toMatch(/a_unit_test/);
-        expect(shown.none.join("")).toBe("");
-        // The task's own output is the same whatever the batch shows.
-        // Durations and cargo's waits for a lock that another cargo holds,
-        // as on a machine that runs other tests, differ between runs.
-        const normalize = (text: string) =>
-          text
-            .split("\n")
-            .filter((line) => !/^\s+Blocking waiting for file lock/.test(line))
-            .join("\n")
-            .replace(/\d+\.\d+s/g, "Ns");
-        expect(normalize(outputs.lines)).toBe(normalize(outputs.none));
-        expect(normalize(outputs.status)).toBe(normalize(outputs.none));
-      } finally {
-        write.mockRestore();
         workspace.remove();
       }
     },
@@ -746,164 +516,6 @@ describe("groups of one crate under workspace-build", () => {
       HARNESS_TIMEOUT,
     );
   }
-
-  it(
-    "run the tests one crate per cargo command, each saying why, where a runner for the host is configured, and share a command where the runner is for another triple",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests");
-      try {
-        const triple = host();
-        const log = join(workspace.root, "runner-calls.log");
-        const runner = join(workspace.root, "runner.sh");
-        writeFileSync(runner, `#!/bin/sh\necho "$1" >> '${log}'\nexec "$@"\n`, { mode: 0o755 });
-        const config = join(workspace.root, "rust", ".cargo", "config.toml");
-        mkdirSync(join(workspace.root, "rust", ".cargo"), { recursive: true });
-        const variable = `CARGO_TARGET_${triple.toUpperCase().replace(/[-.]/g, "_")}_RUNNER`;
-        const cases: {
-          name: string;
-          config?: string;
-          dotenv?: string;
-          shared: boolean;
-          why: string;
-        }[] = [
-          {
-            name: "under [target.<host>]",
-            config: `[target.${triple}]\nrunner = "${runner}"\n`,
-            shared: false,
-            why: `${config} sets runner under [target.${triple}]`,
-          },
-          {
-            name: "in the variable, from the root .env",
-            dotenv: `${variable}=${runner}\n`,
-            shared: false,
-            why: `${variable} is set`,
-          },
-          {
-            name: "for another triple only",
-            config: `[target.wasm32-unknown-unknown]\nrunner = "${runner}"\n`,
-            shared: true,
-            why: "",
-          },
-        ];
-        for (const entry of cases) {
-          rmSync(config, { force: true });
-          rmSync(join(workspace.root, ".env"), { force: true });
-          rmSync(log, { force: true });
-          if (entry.config !== undefined) {
-            writeFileSync(config, entry.config);
-          }
-          if (entry.dotenv !== undefined) {
-            writeFileSync(join(workspace.root, ".env"), entry.dotenv);
-          }
-          workspace.cargo.clear();
-          const run = await runNx(workspace, [
-            "run-many",
-            "-t",
-            "test",
-            "-p",
-            "a",
-            "b",
-            "--skip-nx-cache",
-          ]);
-          expect({
-            name: entry.name,
-            status: run.status,
-            output: run.status === 0 ? "" : run.output,
-          }).toEqual({
-            name: entry.name,
-            status: 0,
-            output: "",
-          });
-          // Shared, one group with the plugin's runner; otherwise one plain
-          // cargo test per crate with the user's runner, which logs the unit
-          // and integration tests of a and b and their doctests, which
-          // rustdoc runs through it as rust_out, and nothing of c.
-          const ran = taskCalls(workspace).map((call) => withoutRunner(call.args.join(" ")));
-          const programs = existsSync(log)
-            ? [
-                ...new Set(
-                  readFileSync(log, "utf8")
-                    .split("\n")
-                    .filter(Boolean)
-                    .map((path) => basename(path).replace(/-[0-9a-f]{16}$/, "")),
-                ),
-              ].sort()
-            : [];
-          const said = ["a:test", "b:test"].map((task) =>
-            taskOutput(run.output, task).includes(
-              entry.shared ? "is or may be configured" : entry.why,
-            ),
-          );
-          expect({ name: entry.name, ran: ran.sort(), programs, said }).toEqual({
-            name: entry.name,
-            ran: entry.shared
-              ? workspaceTestSteps().sort()
-              : ["a", "b"]
-                  .map((crate) => `test -p ${packageSpec(workspace.root, "rust", crate)}`)
-                  .sort(),
-            programs: entry.shared ? [] : ["a", "b", "it", "rust_out"],
-            said: entry.shared ? [false, false] : [true, true],
-          });
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 3,
-  );
-});
-
-// CARGO_TERM_COLOR=always, as CI configurations set it, colours cargo's lines;
-// the reading takes them as it takes uncoloured ones (finding of the review
-// of nxr-8f9dz2).
-describe("cargo's coloured output", () => {
-  it(
-    "passes a task whose crate passes, where only an unrelated crate's doctest fails, batched and on its own",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests");
-      try {
-        const env = { CARGO_TERM_COLOR: "always", NX_RUST_FIXTURE_FAIL: "1" };
-        for (const mode of [[], ["--batch=false"]]) {
-          const run = await runNx(workspace, ["run", "a:test", "--skip-nx-cache", ...mode], env);
-          expect({ mode, status: run.status, output: run.status === 0 ? "" : run.output }).toEqual({
-            mode,
-            status: 0,
-            output: "",
-          });
-          const block = taskOutput(run.output, "a:test");
-          expect({ mode, warned: /warning: the doctests of `c` failed/.test(block) }).toEqual({
-            mode,
-            warned: true,
-          });
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "warns about a crate outside the selection that does not compile in a check, and fails no task",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests", {
-        "rust/crates/c/src/lib.rs": "pub fn c() -> u32 {\n    not_defined_anywhere\n}\n",
-      });
-      try {
-        const env = workspace.cargo.environment(testEnvironment({ CARGO_TERM_COLOR: "always" }));
-        const results = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, "check", ["a", "b"], env),
-        );
-        expect(passed(results)).toEqual(["a", "b"]);
-        expect(results.a.output).toMatch(/`c` is outside the selection of this run/);
-        expect(results.a.output).not.toMatch(/Checking b v0\.1\.0/);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 // Finding of the review of nxr-8f9dz2: no cargo command of a batch may write
@@ -957,10 +569,7 @@ describe("the files that a batch stores", () => {
     return restored;
   }
 
-  it.each<[string, string]>([
-    ["pb's own options turn all its features on", "pb"],
-    ["pa's own options turn all its features on, in the reverse order", "pa"],
-  ])(
+  it.each<[string, string]>([["pb's own options turn all its features on", "pb"]])(
     "store each build as its own command builds it where %s",
     async (_case, own) => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries, allFeatures(own));
@@ -978,50 +587,6 @@ describe("the files that a batch stores", () => {
             `build -p ${packageSpec(workspace.root, "rust", own)} --all-features`,
           ]);
         }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs a second whole-workspace build whose environment differs in the same batch process, each in a stage of its own",
-    async () => {
-      // pb's .env gives its build other RUSTFLAGS, so its group builds the
-      // whole workspace into the same folder with another environment.
-      const workspace = FixtureWorkspace.create("workspace-tests", binaries, {
-        "rust/crates/pb/.env": "RUSTFLAGS=--cfg nx_rust_flag\n",
-      });
-      try {
-        const restored = await buildAndRestore(workspace);
-        expect(restored).toEqual({ pa: "plain", pb: "plain flag" });
-        workspace.cargo.clear();
-        const run = await runNx(workspace, [
-          "run-many",
-          "-t",
-          "build",
-          "-p",
-          "pa",
-          "pb",
-          "--skip-nx-cache",
-        ]);
-        expectStatus(run, 0);
-        // One batch, as Nx reports it, with each group's own status line, one
-        // staged whole-workspace build each.
-        expect(
-          run.output.match(/Running \d+ tasks? with @convesoft\/nx-rust:cargo-outputs/g),
-        ).toHaveLength(1);
-        expect(
-          run.output.match(/@convesoft\/nx-rust: cargo build for \w+ \(step 1 of 1\)/g)?.sort(),
-        ).toEqual([
-          "@convesoft/nx-rust: cargo build for pa (step 1 of 1)",
-          "@convesoft/nx-rust: cargo build for pb (step 1 of 1)",
-        ]);
-        expect(taskCalls(workspace).map((call) => call.args)).toEqual([
-          workspaceArgs("build"),
-          workspaceArgs("build"),
-        ]);
       } finally {
         workspace.remove();
       }

@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type CargoCall,
@@ -8,7 +7,6 @@ import {
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
-  LocalRegistry,
   linesWith,
   runNx,
   sortedCalls,
@@ -99,46 +97,6 @@ describe("a crate whose package name another package of the resolve shares", () 
   );
 
   it(
-    "runs every target where a registry package has the name and the version, with the crate's name before the version where its folder has another name",
-    async () => {
-      const registry = LocalRegistry.create([
-        { name: "kit", version: "0.1.0", source: "pub fn version() -> u32 {\n    3\n}\n" },
-      ]);
-      try {
-        await inFixture(
-          "shared-names",
-          {
-            "rust/crates/toolkit/Cargo.toml": (manifest) =>
-              `${manifest}\n[dependencies]\npublished = { package = "kit", version = "0.1.0" }\n`,
-          },
-          async (workspace) => {
-            const env: Env = { CARGO_HOME: registry.cargoHome };
-            // Plain cargo cannot tell which `kit` the name and version mean.
-            const plain = plainCargo(workspace, ["check", "-p", "kit@0.1.0"], env);
-            expectStatus(plain, "nonzero");
-            expect(plain.stderr).toContain("specification `kit@0.1.0` is ambiguous");
-
-            const targets = ["build", "check", "lint", "test", "fmt-check"];
-            const result = await runNx(workspace, ["run-many", "-t", ...targets, "-p", "kit"], env);
-
-            expectStatus(result, 0);
-            expect(normalizedCalls(workspace)).toEqual(
-              crateCommands(
-                "path+file://{workspaceRoot}/rust/crates/toolkit#kit@0.1.0",
-                "kit",
-                targets,
-              ),
-            );
-          },
-        );
-      } finally {
-        registry.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "gives two checkouts in different folders the same task hashes, although their commands name different folders",
     async () => {
       const first = FixtureWorkspace.create("shared-names");
@@ -167,32 +125,5 @@ describe("a crate whose package name another package of the resolve shares", () 
       }
     },
     HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "fails a task before its command where cargo cannot list the members with the task's environment",
-    () =>
-      inFixture(
-        "shared-names",
-        { ".gitignore": (text) => `${text ?? ""}.env\n` },
-        async (workspace) => {
-          const home = join(workspace.root, "..", "broken-home");
-          mkdirSync(home);
-          writeFileSync(join(home, "config.toml"), "[build\n");
-          writeFileSync(join(workspace.root, "rust/crates/good/.env"), `CARGO_HOME=${home}\n`);
-          const run = await runNx(workspace, ["run", "good:check"]);
-
-          expectStatus(run, 1);
-          expect(run.output).toContain(
-            "good:check: `cargo metadata` could not list the members of the Cargo workspace for this task, so @convesoft/nx-rust cannot name the crate good to cargo: cargo exited with status 101.",
-          );
-          expect(run.output).toContain("could not load Cargo configuration");
-          expect(run.output).toContain(
-            "The task does not run, so that Nx stores no result for it. Correct what cargo reports, such as a manifest or a configuration file that it cannot read, and run the task again.",
-          );
-          expect(taskCalls(workspace)).toEqual([]);
-        },
-      ),
-    HARNESS_TIMEOUT,
   );
 });

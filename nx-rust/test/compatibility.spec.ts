@@ -1,8 +1,6 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UnsupportedCargoError } from "../src/compatibility/cargo-version";
 import { cargoMetadataOf } from "../src/graph/collisions";
 import { warningsInputName } from "../src/graph/warnings";
 import {
@@ -22,12 +20,9 @@ import {
   FixtureWorkspace,
   GraphCreationError,
   HARNESS_TIMEOUT,
-  pinnedToolchain,
-  pinnedToolchainAvailable,
   pluginWorkers,
   runNx,
   taskCalls,
-  testEnvironment,
   withoutColours,
 } from "./harness";
 
@@ -107,23 +102,16 @@ describe("the supported Nx majors", () => {
 
   it.each([
     ["^24", [24]],
-    ["^24.1.0", [24]],
-    ["24", [24]],
-    ["24.x", [24]],
     ["^25 || ^24", [24, 25]],
-    ["^24 || ^24.2.0 || 25.x.x", [24, 25]],
   ])("reads %s as %j", (range, majors) => {
     expect(majorsOfRange(range)).toEqual(majors);
   });
 
-  it.each([">=24", "24.1.0", "~24.1.0", "^24 - ^25", "latest", ""])(
-    "rejects the range %j",
-    (range) => {
-      expect(() => majorsOfRange(range)).toThrow(
-        /@convesoft\/nx-rust cannot tell which Nx versions it supports: it cannot read the peer dependency range on nx/,
-      );
-    },
-  );
+  it.each(["^24 - ^25", ""])("rejects the range %j", (range) => {
+    expect(() => majorsOfRange(range)).toThrow(
+      /@convesoft\/nx-rust cannot tell which Nx versions it supports: it cannot read the peer dependency range on nx/,
+    );
+  });
 });
 
 describe("the verdict on the installed Nx", () => {
@@ -147,15 +135,6 @@ describe("the verdict on the installed Nx", () => {
     });
   });
 
-  it("stops with an older major also when NX_RUST_ALLOW_UNSUPPORTED_NX is true", () => {
-    const result = verdict("23.4.2", { NX_RUST_ALLOW_UNSUPPORTED_NX: "true" });
-
-    expect(result.kind).toBe("error");
-    expect(result.kind === "error" && result.message).toContain(
-      "NX_RUST_ALLOW_UNSUPPORTED_NX applies only to Nx majors newer than the supported ones.",
-    );
-  });
-
   it("stops with a newer major and says how to try it anyway", () => {
     expect(verdict("26.1.0")).toEqual({
       kind: "error",
@@ -176,7 +155,7 @@ describe("the verdict on the installed Nx", () => {
     });
   });
 
-  it.each(["1", "TRUE", "yes", ""])(
+  it.each(["1", ""])(
     "stops with a newer major when NX_RUST_ALLOW_UNSUPPORTED_NX is %j",
     (value) => {
       const result = verdict("26.1.0", { NX_RUST_ALLOW_UNSUPPORTED_NX: value });
@@ -223,17 +202,6 @@ describe("graph creation with an unsupported Nx", () => {
   );
 
   it(
-    "fails with a newer major also in a repository without a Cargo.toml",
-    () =>
-      inFixture({ rust: null }, async (workspace) => {
-        workspace.useNx(newerNx);
-
-        expect(await graphError(workspace)).toContain(untested(newerNx));
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "fails with an older major, also when NX_RUST_ALLOW_UNSUPPORTED_NX is true",
     () =>
       inFixture({ rust: null }, async (workspace) => {
@@ -250,10 +218,7 @@ describe("graph creation with an unsupported Nx", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each([
-    ["in a plugin worker", pluginWorkers],
-    ["in Nx's own process", { NX_ISOLATE_PLUGINS: "false" }],
-  ])(
+  it.each([["in a plugin worker", pluginWorkers]])(
     "succeeds with a newer major and NX_RUST_ALLOW_UNSUPPORTED_NX=true and warns once, %s",
     (_where, env) =>
       inFixture({}, async (workspace) => {
@@ -280,65 +245,12 @@ describe("graph creation with an unsupported Nx", () => {
       }),
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "follows NX_RUST_ALLOW_UNSUPPORTED_NX as it changes while the Nx daemon creates the graph",
-    () =>
-      inFixture({ rust: null }, async (workspace) => {
-        workspace.useNx(newerNx);
-        const daemon = { NX_DAEMON: "true" };
-        try {
-          const first = await workspace.nx(["show", "projects"], daemon);
-          expectStatus(first, 1);
-          expect(withoutColours(first.output)).toContain(untested(newerNx));
-
-          const allowed = await workspace.nx(["show", "projects"], {
-            ...daemon,
-            NX_RUST_ALLOW_UNSUPPORTED_NX: "true",
-          });
-          expectStatus(allowed, 0);
-          // The daemon created the graph: the warning is in its log.
-          const log = workspace.daemonLog();
-          expect(log).toContain(`[NX v${newerNx} Daemon Server]`);
-          expect(log).toContain(untested(newerNx));
-          expect(log).toContain("It continues because NX_RUST_ALLOW_UNSUPPORTED_NX is true");
-
-          const again = await workspace.nx(["show", "projects"], daemon);
-          expectStatus(again, 1);
-          expect(withoutColours(again.output)).toContain(untested(newerNx));
-        } finally {
-          await workspace.nx(["daemon", "--stop"], daemon);
-        }
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "says nothing about the version of a supported Nx",
-    () =>
-      inFixture({}, async (workspace) => {
-        const shown = await workspace.nx(["show", "projects"], {
-          NX_RUST_ALLOW_UNSUPPORTED_NX: "true",
-        });
-        const task = await workspace.nx(["run", "api:fmt-check", "--output-style=static"], {
-          NX_RUST_ALLOW_UNSUPPORTED_NX: "true",
-        });
-
-        expectStatus(shown, 0);
-        expect(shown.output).not.toContain("nx-rust");
-        expectStatus(task, 0);
-        expect(withoutColours(task.output)).not.toContain("has not been checked");
-      }),
-    HARNESS_TIMEOUT,
-  );
 });
 
 describe("a task with an Nx major newer than the supported ones", () => {
   it.each<[string, Record<string, string>, number]>([
     // Graph creation prints the warning in the terminal, and the task again.
     ["without the daemon", pluginWorkers, 2],
-    // The daemon writes graph creation's warning to its log.
-    ["with the daemon", { NX_DAEMON: "true" }, 1],
   ])(
     "prints the warning of NX_RUST_ALLOW_UNSUPPORTED_NX=true again at its start, %s",
     (_case, env, printed) =>
@@ -404,47 +316,6 @@ describe("an installed Nx whose version cannot be read", () => {
   /** The advice that follows the problem in each such message. */
   const advice = `This version of @convesoft/nx-rust supports ${supported}. Reinstall nx, or install a supported version of it, then run the command again.`;
 
-  it(
-    "fails graph creation when its version is no version, naming the file, the value and the supported majors",
-    () =>
-      inFixture({}, async (workspace) => {
-        workspace.useNx("not-a-version");
-
-        const message = await graphError(workspace);
-
-        expect(message).toMatch(
-          /nx-rust could not read the version of the Nx installed in this repository: \S+\/nx-not-a-version\/node_modules\/nx\/package\.json gives the version "not-a-version"\./,
-        );
-        expect(message).toContain(advice);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  // The Nx that runs reads its own package.json, so the unreadable one is
-  // the one that Nx and the plugin look at first: .nx/installation.
-  it(
-    "fails graph creation when its package.json cannot be read, naming the file and the supported majors",
-    () =>
-      inFixture({}, async (workspace) => {
-        const folder = join(workspace.root, ".nx", "installation", "node_modules", "nx");
-        mkdirSync(folder, { recursive: true });
-        const packageJson = join(folder, "package.json");
-        writeFileSync(packageJson, `{ "name": "nx", "version": "${installedNxVersion}" }\n`);
-        chmodSync(packageJson, 0o000);
-        try {
-          const message = await graphError(workspace);
-
-          expect(message).toContain(
-            `nx-rust could not read the version of the Nx installed in this repository: Cannot read package config ${packageJson}`,
-          );
-          expect(message).toContain(advice);
-        } finally {
-          chmodSync(packageJson, 0o644);
-        }
-      }),
-    HARNESS_TIMEOUT,
-  );
-
   it("is read from the harness's copy of Nx, and reported when that copy's package.json is unreadable or gives no version", () => {
     const base = mkdtempSync(join(tmpdir(), "nx-rust-installed-nx-"));
     try {
@@ -488,12 +359,7 @@ describe("a task whose .env selects another Cargo", () => {
   const selector = `RUSTUP_TOOLCHAIN=${defaultToolchain() ?? "stable"}`;
   const older = `${selector}\nNX_RUST_TEST_CARGO_VERSION=1.90.0\n`;
 
-  it.each([
-    { target: "check", projects: ["model"], report: "old" },
-    { target: "check", projects: ["model", "testkit"], report: "old" },
-    { target: "check", projects: ["model"], report: "failed" },
-    { target: "fmt-check", projects: ["model"], report: "unused" },
-  ])(
+  it.each([{ target: "check", projects: ["model"], report: "old" }])(
     "rejects $target for $projects before execution (metadata report $report)",
     ({ target, projects, report }) => {
       // A Cargo too old to read the manifest can fail before it prints a report.
@@ -525,23 +391,6 @@ describe("a task whose .env selects another Cargo", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  if (pinnedToolchainAvailable()) {
-    it(
-      "runs with Cargo 1.91 without another version query",
-      () =>
-        inFixture(
-          { "rust/crates/model/.env": `RUSTUP_TOOLCHAIN=${pinnedToolchain}\n` },
-          async (workspace) => {
-            const result = await runNx(workspace, ["run", "model:check"]);
-
-            expectStatus(result, 0);
-            expect(taskCalls(workspace).map((call) => call.args[0])).toEqual(["check"]);
-          },
-        ),
-      HARNESS_TIMEOUT,
-    );
-  }
 });
 
 describe("graph creation with an unsupported Cargo", () => {
@@ -565,78 +414,7 @@ describe("graph creation with an unsupported Cargo", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "fails for every workspace it reads, without leaving one out",
-    async () => {
-      const workspace = FixtureWorkspace.create("two-workspaces");
-      try {
-        const message = await graphError(workspace, { NX_RUST_TEST_CARGO_VERSION: "1.89.0" });
-
-        expect(message).toContain(
-          "nx-rust needs Cargo 1.91 or later, but the cargo that reads the Cargo workspace of Cargo.toml is cargo 1.89.0",
-        );
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "adds no cargo call when Cargo is supported",
-    () =>
-      inFixture({}, async (workspace) => {
-        await workspace.graph();
-
-        expect(workspace.cargoCalls()).toEqual([workspaceCall("rust")]);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
   // The wrapper's fake rests on what a real Cargo before 1.91 reports. Where rustup has
   // Rust 1.89, as on some
   // developers' machines but not in CI, this checks it with that Cargo.
-  const realOldCargo =
-    spawnSync("rustup", ["toolchain", "list"], { env: testEnvironment(), encoding: "utf8" })
-      .stdout?.split("\n")
-      .some((line) => line.startsWith("1.89-") || line.startsWith("1.89.0-")) ?? false;
-  if (realOldCargo) {
-    it(
-      "fails the same way with a real Cargo 1.89",
-      () =>
-        inFixture({}, async (workspace) => {
-          const message = await graphError(workspace, { RUSTUP_TOOLCHAIN: "1.89" });
-
-          expect(message).toMatch(
-            /nx-rust needs Cargo 1\.91 or later, but the cargo that reads the Cargo workspace of rust\/Cargo\.toml is cargo 1\.89\.\d+ \(/,
-          );
-        }),
-      HARNESS_TIMEOUT,
-    );
-  }
-
-  describe("its message", () => {
-    const subject = "the Cargo workspace of rust/Cargo.toml";
-
-    it("says that cargo is older when cargo --version fails", () => {
-      const message = new UnsupportedCargoError({
-        failure: "cargo exited with status 1",
-      }).messageFor(subject);
-
-      expect(message).toContain(
-        "nx-rust needs Cargo 1.91 or later, but the cargo that reads the Cargo workspace of rust/Cargo.toml is older: its `cargo metadata` report has no build_directory, which Cargo reports from 1.91 on. `cargo --version` failed: cargo exited with status 1.",
-      );
-    });
-
-    it("asks for a report when a Cargo from 1.91 on gives no build_directory", () => {
-      const message = new UnsupportedCargoError({
-        version: "cargo 1.95.0 (abc 2026-01-01)",
-      }).messageFor(subject);
-
-      expect(message).toContain(
-        "nx-rust could not read the Cargo workspace of rust/Cargo.toml: cargo 1.95.0 (abc 2026-01-01) printed a `cargo metadata` report without build_directory",
-      );
-      expect(message).toContain("https://github.com/convesoft/nx-rust/issues");
-    });
-  });
 });

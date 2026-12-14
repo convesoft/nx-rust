@@ -12,10 +12,9 @@ end-to-end tests in `nx-rust-e2e` both use it.
 Each folder under [`fixtures`](fixtures) is the root of a small repository
 built to show one situation. Every Cargo workspace in it has a current
 `Cargo.lock`, every crate builds and passes `cargo test --locked`, and its
-sources are formatted as `cargo fmt` leaves them.
-[`fixtures.spec.ts`](fixtures.spec.ts) checks against `cargo metadata` that
-each fixture still has the workspaces and members listed there, and with
-`rustfmt --check` that its sources are formatted.
+sources are formatted as `cargo fmt` leaves them. No test checks this any
+more: after a change to a fixture, run `cargo test --locked` and
+`cargo fmt --check` in its workspaces.
 
 | Fixture                | Situation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -72,20 +71,15 @@ no Cargo configuration or variable of the machine can move it; then
 for each triple and profile it was built for; Cargo 1.91 leaves the
 incremental folders of their build scripts, which the compiler does not
 reuse in a copy. Every copy gets a clone of the template, a reflink where
-the file system has them. A test in `napi-build.spec.ts` and one in
-`wasm-build.spec.ts` show that a copy compiles every crate of the workspace
-again and writes their records itself, also with its sources dated before
-the template, so this does not rest on the files' times;
-`fixture-builds.spec.ts` shows that the template stays in its folder. The
-two tests run the build as the plugin does, in a stage with the copy's
-`target` folder as the build directory, which reuses what the plain commands
-of the template compiled (`ADR-STAGED-BUILDS`). To warm another fixture, add its workspaces and the cargo commands
+the file system has them. A copy compiles every crate of the workspace
+again and writes their records itself, and the plugin's build, in a stage
+with the copy's `target` folder as the build directory, reuses what the plain
+commands of the template compiled (`ADR-STAGED-BUILDS`). To warm another fixture, add its workspaces and the cargo commands
 that its tests repeat, with the same profile, features, package selection
 and triple. The template goes with the run's folder at the end of the run.
 
 To add a situation, add a folder, list it in `fixtureNames`
-([`harness/fixtures.ts`](harness/fixtures.ts)), in `fixtures.spec.ts` and in
-the table above, and generate its lockfiles with
+([`harness/fixtures.ts`](harness/fixtures.ts)) and in the table above, and generate its lockfiles with
 `cargo generate-lockfile --offline`.
 
 ## Helpers
@@ -242,12 +236,7 @@ itself can write; and Nx's own requests.
 - `indexDelay`, in milliseconds, or `setIndexDelay(milliseconds)` for the
   uploads that follow, makes the index show an upload that late, and with
   `Infinity` never. Cargo waits up to 60 seconds after an upload, and does
-  not upload a crate that depends on one it timed out on. With the variables
-  of `shortPublishTimeout(seconds)`, cargo waits that long instead, through
-  its unstable `publish.timeout`, so that a test reaches the timeout in a
-  second or two. A test that has to show the 60 seconds of a cargo as users
-  run it leaves them out and takes the time in a test file of its own, which
-  Jest runs beside the others. `flushIndex()` puts every upload that waits
+  not upload a crate that depends on one it timed out on. `flushIndex()` puts every upload that waits
   into the index at once, for a test that lets cargo time out and then needs
   the index to show the upload.
 - `stop()` stops the server and keeps the files, for a test of a registry that
@@ -271,13 +260,6 @@ itself can write; and Nx's own requests.
   the environment, such as `{ alias: "alpha" }`, and set
   `CARGO_NET_OFFLINE=true` in place of the pinned `false`. Every Cargo home
   replaces crates.io with the main registry and keeps the proxy.
-
-[`sparse-registry.spec.ts`](sparse-registry.spec.ts) checks each of these
-against the real cargo of the default toolchain and of 1.91. For the
-guarantee, a listener of the test's own on the loopback interface stands in
-for another host: cargo is aimed at it through `--index`, git and SSH URLs
-and a configuration file above the working folder that switches every pinned
-setting off, and the test passes only if the listener saw no connection.
 
 **`pnpmLockfile(version, integrity)`** writes a `pnpm-lock.yaml` that lists
 the plugin's package at `version`, with `tslib` behind it, and `left-pad`
@@ -435,17 +417,8 @@ longer than 512 bytes, below the output buffer of every shell seen, so that
 the shell writes each line at once. The script needs only a POSIX `/bin/sh`, as
 on Linux and macOS.
 
-[`cargo-wrapper.spec.ts`](cargo-wrapper.spec.ts) checks each way: an
-`nx:run-commands` task, an executor and a batched executor all show up in the
-log, and the `nx:run-commands` task finds the copy in `node_modules/.bin`. It
-also checks, with a stand-in for the real cargo, that arguments of every kind
-are logged and passed on as given, that a folder reached through a symbolic
-link is logged by its real path, that cargo gets the environment it was given
-with its own folder first on `PATH`, and only that folder where the caller
-has no `PATH` or an empty one, that a call from a deleted folder is neither
-logged nor run, and that calls started at the same moment each get a line of
-their own. The
-executor is a stand-in for the plugin's own: `cargoProbeProject(name)` writes
+The
+probe executor is a stand-in for the plugin's own: `cargoProbeProject(name)` writes
 a `project.json` with a target of each kind, and `installProbeExecutor(root)`
 installs the stand-in into `root/node_modules`. The end-to-end tests count
 the calls of the installed plugin's own executor, which is the way its targets

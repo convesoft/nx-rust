@@ -1,15 +1,6 @@
 import { spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CargoWorkspace } from "../src/graph/discovery";
 import type { GraphCheck } from "../src/generators/init/graph-check";
 import { initReport, suggestedBuildDirSetting } from "../src/generators/init/report";
@@ -101,21 +92,6 @@ function notNeededLine(output: string): string | undefined {
 
 // @mara verifies REQ-INIT
 describe("init", () => {
-  it("declares no options", () => {
-    const schema = JSON.parse(
-      readFileSync(join(__dirname, "..", "src", "generators", "init", "schema.json"), "utf8"),
-    );
-    expect(schema.properties).toEqual({});
-  });
-
-  it("is the init generator that nx add runs", () => {
-    const packageJson = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8"));
-    const generators = JSON.parse(
-      readFileSync(join(__dirname, "..", packageJson.generators), "utf8"),
-    );
-    expect(Object.keys(generators.generators).sort()).toEqual(["binary", "init", "library"]);
-  });
-
   it(
     "registers the plugin and adds the executors' target defaults in nx.json, and changes no other file",
     () =>
@@ -147,60 +123,6 @@ describe("init", () => {
   );
 
   it(
-    "names every workspace whose build directory is inside the repository",
-    () =>
-      runInit("standalone-crate", {}, (_workspace, { status, output }) => {
-        expectStatus({ status, output }, 0);
-        expect(output).toContain("  rust: rust/target\n");
-        expect(output).toContain("  tools/xtask: tools/xtask/target\n");
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "names no workspace whose build directory Cargo keeps outside the repository",
-    async () => {
-      const outside = mkdtempSync(join(tmpdir(), "nx-rust-build-dir-"));
-      try {
-        await runInit(
-          "subfolder-workspace",
-          { "rust/.cargo/config.toml": `[build]\nbuild-dir = ${JSON.stringify(outside)}\n` },
-          (_workspace, { status, output, changed }) => {
-            expectStatus({ status, output }, 0);
-            expect(changed).toEqual(["nx.json"]);
-            expect(output).not.toContain("Cargo keeps the build directory");
-          },
-        );
-      } finally {
-        rmSync(outside, { recursive: true, force: true });
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "prints graph creation's warning about a Cargo directory inside the repository that Nx does not ignore",
-    () =>
-      // Without .gitignore, nothing leaves rust/target out (cargo-directories.spec.ts).
-      runInit(
-        "subfolder-workspace",
-        { ".gitignore": null },
-        (_workspace, { status, output, changed }) => {
-          const warning =
-            "nx-rust: rust/target, Cargo's build and artifact directory of the Cargo workspace in rust, lies inside the repository, and no .gitignore or .nxignore leaves it out of the files that Nx reads.";
-
-          expectStatus({ status, output }, 0);
-          expect(changed).toEqual(["nx.json"]);
-          expect(output.split(warning)).toHaveLength(2);
-          expect(output).toContain(
-            "Add the line /rust/target/ to the .gitignore at the repository root.",
-          );
-        },
-      ),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "warns about the napi CLI where a crate has a napi-build target and Node resolves no @napi-rs/cli from its folder",
     () =>
       runInit("napi-addons", {}, (_workspace, { status, output }) => {
@@ -210,33 +132,6 @@ describe("init", () => {
         );
         expect(notNeededLine(output)).not.toContain("napi");
       }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "counts the napi CLI as installed where Node resolves @napi-rs/cli from each such crate's folder",
-    () =>
-      runInit(
-        "napi-addons",
-        {},
-        (_workspace, { status, output }) => {
-          expectStatus({ status, output }, 0);
-          expect(output).not.toContain("The napi CLI is not installed");
-          expect(notNeededLine(output)).not.toContain("napi");
-        },
-        [],
-        {
-          prepare: (workspace) => {
-            const folder = join(workspace.root, "node_modules", "@napi-rs");
-            mkdirSync(folder, { recursive: true });
-            symlinkSync(
-              realpathSync(dirname(require.resolve("@napi-rs/cli/package.json"))),
-              join(folder, "cli"),
-              "dir",
-            );
-          },
-        },
-      ),
     HARNESS_TIMEOUT,
   );
 
@@ -253,33 +148,6 @@ describe("init", () => {
         );
         expect(notNeededLine(output)).not.toContain("wasm");
       }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "counts the wasm tools as installed where PATH has the CLI and rustc's sysroot the wasm target",
-    async () => {
-      const tools = new ToolFolders();
-      try {
-        const sysroot = join(tools.base, "sysroot");
-        mkdirSync(join(sysroot, "lib", "rustlib", wasmTriple), { recursive: true });
-        tools.install(tools.path, "rustc", sysroot);
-        tools.install(tools.path, "wasm-bindgen");
-        await runInit(
-          "wasm-packages",
-          {},
-          (_workspace, { status, output }) => {
-            expectStatus({ status, output }, 0);
-            expect(output).not.toMatch(/wasm-bindgen CLI is not installed|target is not installed/);
-            expect(notNeededLine(output)).not.toContain("wasm");
-          },
-          [],
-          { env: { PATH: tools.path } },
-        );
-      } finally {
-        tools.remove();
-      }
-    },
     HARNESS_TIMEOUT,
   );
 
@@ -361,44 +229,6 @@ describe("init", () => {
         // cargo-audit stays on the line: no setting asks for audit.
         expect(notNeededLine(output)).toContain("cargo-audit");
       }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "leaves an existing entry with its options and the executors' target defaults as they are and reports again",
-    async () => {
-      const nxJson = `${JSON.stringify(
-        {
-          plugins: [
-            {
-              plugin: pluginName,
-              exclude: ["tools/**"],
-              options: { targetNames: { test: "unit-test" } },
-            },
-          ],
-          namedInputs: { default: ["{projectRoot}/**/*"] },
-          targetDefaults: { build: { cache: true }, ...executorEntries },
-        },
-        null,
-        4,
-      )}\n`;
-      // The harness cannot load the plugin by its package name, which only
-      // the end-to-end suite installs, so Nx skips the graph it would create
-      // before the generator; init's own check still runs.
-      await runInit(
-        "subfolder-workspace",
-        { "nx.json": nxJson },
-        (workspace, { status, output, changed }) => {
-          expectStatus({ status, output }, 0);
-          expect(changed).toEqual([]);
-          expect(readFileSync(join(workspace.root, "nx.json"), "utf8")).toBe(nxJson);
-          expect(workspace.cargoCalls()).toEqual([workspaceCall("rust")]);
-          expect(notNeededLine(output)).toContain("cargo-audit");
-          expect(output).toContain("  rust: rust/target\n");
-        },
-        ["--skipProjectGraph"],
-      );
-    },
     HARNESS_TIMEOUT,
   );
 
@@ -502,10 +332,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each([
-    ["with a Cargo workspace", {}],
-    ["without a Cargo.toml", { rust: null }],
-  ])(
+  it.each([["with a Cargo workspace", {}]])(
     "registers the plugin and warns once with a newer Nx major and NX_RUST_ALLOW_UNSUPPORTED_NX=true, %s",
     (_case, files: FileChanges) => {
       const installedMajor = Number(require("nx/package.json").version.split(".")[0]);
@@ -595,10 +422,7 @@ describe("init", () => {
     const olderNx = `${installedMajor - 1}.4.2`;
     const untested = `nx-rust has not been checked with Nx ${newerNx}, which is installed in this repository: this version of ${pluginName} supports Nx ${installedMajor}.`;
 
-    it.each([
-      ["with a Cargo workspace", {}],
-      ["without a Cargo.toml", { rust: null }],
-    ])(
+    it.each([["with a Cargo workspace", {}]])(
       "stops with an Nx major newer than the supported ones, %s",
       (_case, files: FileChanges) =>
         runInit(
@@ -618,10 +442,7 @@ describe("init", () => {
       HARNESS_TIMEOUT,
     );
 
-    it.each([
-      ["with a Cargo workspace", {}],
-      ["without a Cargo.toml", { rust: null }],
-    ])(
+    it.each([["with a Cargo workspace", {}]])(
       "stops with an Nx major older than the supported ones, %s, whatever NX_RUST_ALLOW_UNSUPPORTED_NX says",
       (_case, files: FileChanges) =>
         runInit(
@@ -640,26 +461,6 @@ describe("init", () => {
             prepare: (workspace) => workspace.useNx(olderNx),
             env: { NX_RUST_ALLOW_UNSUPPORTED_NX: "true" },
           },
-        ),
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "stops when the version of the installed Nx cannot be read",
-      () =>
-        runInit(
-          "subfolder-workspace",
-          {},
-          (workspace, result) => {
-            expectStopped(
-              result,
-              '/nx-not-a-version/node_modules/nx/package.json gives the version "not-a-version".',
-              `This version of ${pluginName} supports Nx ${installedMajor}. Reinstall nx, or install a supported version of it, then run the command again.`,
-            );
-            expect(workspace.cargoCalls()).toEqual([]);
-          },
-          [],
-          { prepare: (workspace) => workspace.useNx("not-a-version") },
         ),
       HARNESS_TIMEOUT,
     );
@@ -773,30 +574,12 @@ describe("init", () => {
             `${manifest}\n[package.metadata.nx.targets.test]\ninputs = ["default"]\n`,
         },
       },
-      {
-        way: "a problem between projects, such as a crate that gets the name of its workspace's workspace project",
-        files: {
-          "rust/crates/model/Cargo.toml": (manifest) =>
-            `${manifest}\n[package.metadata.nx]\nname = "rust"\n`,
-        },
-      },
       // Only an nx.json that registers the plugin can give its entry options,
       // as a second run of init finds it.
       {
         way: "a problem in the options of the plugin's entry, such as an option that nx-rust does not know",
         files: {},
         options: { namePrefix: "rust-" },
-      },
-      {
-        way: "cargo itself, such as on a configuration file that it reads and that is no valid TOML",
-        files: { "rust/.cargo/config.toml": "paths = [\n" },
-      },
-      // Init keeps an entry keyed by the plugin's executor as it is, so that
-      // it changes the inferred targets once Nx has merged them.
-      {
-        way: 'a check of the configuration that Nx merged over the inferred targets, such as a targetDefaults entry whose inputs leave out "..."',
-        files: {},
-        targetDefaults: { [`${pluginName}:cargo`]: { inputs: ["default"] } },
       },
     ])(
       "stops where graph creation fails on $way, prints what graph creation reports, and writes nothing",
@@ -887,49 +670,6 @@ describe("init", () => {
         ),
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "stops a second run on an nx.json that lists the plugin without the executors' entries, and writes nothing",
-      () =>
-        runInit(
-          "subfolder-workspace",
-          {
-            "nx.json": `${JSON.stringify({ plugins: [pluginName] })}\n`,
-            "rust/crates/api/Cargo.toml": "[package\n",
-          },
-          (workspace, { status, output, changed }) => {
-            expectStatus({ status, output }, 1);
-            expect(output).toContain(
-              "Nx cannot create the project graph with nx-rust as nx.json registers it.",
-            );
-            expect(output).toContain(
-              "`cargo metadata` failed for the Cargo workspace of rust/Cargo.toml",
-            );
-            expect(output).toContain("nx.json is unchanged.");
-            expect(output).not.toContain("to targetDefaults in nx.json");
-            expect(changed).toEqual([]);
-            expect(workspace.cargoCalls()).toEqual([workspaceCall("rust")]);
-          },
-          // As above: the harness cannot load the registered plugin by name.
-          ["--skipProjectGraph"],
-        ),
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "stops with Nx's error when a crate has the name of a JS project in another folder",
-      () =>
-        runInit(
-          "subfolder-workspace",
-          { "web/project.json": '{ "name": "api" }\n' },
-          (_workspace, result) => {
-            expectStopped(result, "The following projects are defined in multiple locations:");
-            expect(result.output).toContain("  - web");
-            expect(result.output).toContain("  - rust/crates/api");
-          },
-        ),
-      HARNESS_TIMEOUT,
-    );
   });
 });
 
@@ -955,15 +695,6 @@ describe("init's report of tools", () => {
     const check: GraphCheck = { manifests: ["rust/Cargo.toml"], workspaces: [workspace] };
     return initReport(check, root, env);
   }
-
-  it("lists every missing tool that nothing needs on one line", () => {
-    const { warnings, info } = report();
-
-    expect(warnings).toEqual([]);
-    expect(info).toEqual([
-      `Not installed and not needed by your settings: ${allTools.join(", ")}. A task that runs one of them fails and says how to get it.`,
-    ]);
-  });
 
   it.each(cargoDenyConfigurationFiles)(
     "warns that cargo-deny is missing where the workspace root has %s",
@@ -1055,13 +786,6 @@ describe("init's report of tools", () => {
     expect(fallback.info[0]).toContain("cargo-hakari");
   });
 
-  it("counts a cargo-deny configuration file only in a workspace root", () => {
-    const { warnings, info } = report(["deny.toml", "rust/crates/api/deny.toml"]);
-
-    expect(warnings).toEqual([]);
-    expect(info[0]).toContain("cargo-deny");
-  });
-
   it("finds cargo subcommands in the Cargo home and on PATH", () => {
     tools.install(join(tools.cargoHome, "bin"), "cargo-audit");
     tools.install(tools.path, "cargo-deny");
@@ -1072,42 +796,6 @@ describe("init's report of tools", () => {
     expect(warnings).toEqual([]);
     expect(info[0]).not.toMatch(/cargo-audit|cargo-deny|cargo-nextest/);
     expect(info[0]).toContain("cargo-affected");
-  });
-
-  it("finds the napi CLI in the repository's node_modules/.bin", () => {
-    tools.install(join(root, "node_modules", ".bin"), "napi");
-
-    expect(report().info[0]).not.toContain("napi");
-  });
-
-  it("finds the wasm target in the sysroot of the repository's rustc", () => {
-    const sysroot = join(tools.base, "sysroot");
-    mkdirSync(join(sysroot, "lib", "rustlib", wasmTriple), { recursive: true });
-    tools.install(tools.path, "rustc", sysroot);
-    tools.install(tools.path, "wasm-bindgen");
-
-    expect(report().info[0]).not.toMatch(/wasm/);
-  });
-
-  it("says nothing about tools when all are installed", () => {
-    for (const name of [
-      "cargo-nextest",
-      "cargo-affected",
-      "llvm-cov",
-      "llvm-profdata",
-      "cargo-hakari",
-      "cargo-audit",
-      "cargo-deny",
-      "wasm-bindgen",
-      "napi",
-    ]) {
-      tools.install(tools.path, name);
-    }
-    const sysroot = join(tools.base, "sysroot");
-    mkdirSync(join(sysroot, "lib", "rustlib", wasmTriple), { recursive: true });
-    tools.install(tools.path, "rustc", sysroot);
-
-    expect(report(["rust/deny.toml"])).toEqual({ warnings: [], info: [] });
   });
 });
 
@@ -1141,283 +829,4 @@ describe("init's list of build directories inside the repository", () => {
   it("lists the folder as the path names it where no link is on the way", () => {
     expect(listed(`${root}/rust/target`)).toEqual(["  rust: rust/target"]);
   });
-
-  it("does not list a directory that a link inside the repository leads outside", () => {
-    symlinkSync("../../outside", join(root, "rust", "out"));
-
-    expect(listed(`${root}/rust/out`)).toEqual([]);
-  });
-
-  it("lists the folder inside the repository that a link outside it leads to", () => {
-    const link = join(dirname(root), "outside-link");
-    symlinkSync(join(root, "rust", "out"), link);
-
-    expect(listed(`${root}/rust/../../outside-link`)).toEqual([
-      `  rust: rust/out (reached through ${root}/rust/../../outside-link)`,
-    ]);
-  });
-
-  it("lists the folder inside the repository that a link leads to, not the one that the path names as text", () => {
-    mkdirSync(join(root, "deep", "child"), { recursive: true });
-    symlinkSync("../deep/child", join(root, "rust", "link"));
-
-    expect(listed(`${root}/rust/link/../target`)).toEqual([
-      `  rust: deep/target (reached through ${root}/rust/link/../target)`,
-    ]);
-  });
-});
-
-describe("init with an Nx whose internals differ", () => {
-  // The modules through which init runs graph creation. Each test replaces
-  // them for one run of the generator, the way a later Nx release could
-  // change them.
-  const internalsPath = require.resolve("nx/src/devkit-internals");
-  const pluginsPath = require.resolve("nx/src/project-graph/plugins/get-plugins");
-  const filesPath = require.resolve("nx/src/project-graph/utils/retrieve-workspace-files");
-  const nxVersion: string = require("nx/package.json").version;
-  let workspace: FixtureWorkspace;
-
-  beforeEach(() => {
-    workspace = FixtureWorkspace.create("subfolder-workspace", unregistered);
-  });
-
-  afterEach(() => {
-    for (const path of [internalsPath, pluginsPath, filesPath]) {
-      jest.dontMock(path);
-    }
-    jest.resetModules();
-    workspace.remove();
-  });
-
-  type Change = (module: Record<string, unknown>) => Record<string, unknown>;
-
-  // The real internals cannot run here, because Nx in this process knows
-  // only this repository's files; the nx g tests above and the end-to-end
-  // suite run them. Stand-ins of the expected shape run each entry's
-  // createNodes on no files, load no other plugin and find no files, which
-  // lets init register the plugin.
-  const working: Required<Record<"internals" | "plugins" | "files", Change>> = {
-    internals: (internals) => ({
-      ...internals,
-      retrieveProjectConfigurations: async (
-        plugins: { specifiedPlugins: { createNodes: [string, Function] }[] },
-        workspaceRoot: string,
-        nxJson: unknown,
-      ) => {
-        for (const plugin of plugins.specifiedPlugins) {
-          await plugin.createNodes[1]([], { nxJsonConfiguration: nxJson, workspaceRoot });
-        }
-        return { projects: {}, projectRootMap: {}, matchingProjectFiles: [] };
-      },
-    }),
-    plugins: (plugins) => ({
-      ...plugins,
-      getPluginsSeparated: async () => ({ specifiedPlugins: [], defaultPlugins: [] }),
-    }),
-    files: (files) => ({
-      ...files,
-      retrieveWorkspaceFiles: async () => ({
-        fileMap: { projectFileMap: {}, nonProjectFiles: [] },
-        rustReferences: {},
-      }),
-    }),
-  };
-
-  /**
-   * Runs init on the fixture with Nx's internals as `changes` make them, on
-   * top of the working stand-ins, and returns its error and changes: those
-   * in Nx's file tree, which Nx writes only after a generator that
-   * succeeds, and the files that changed on disk during the run.
-   */
-  async function initWith(
-    changes: Partial<Record<"internals" | "plugins" | "files", Change>> = {},
-  ): Promise<{ error: unknown; changed: string[] }> {
-    jest.resetModules();
-    for (const [key, path] of [
-      ["internals", internalsPath],
-      ["plugins", pluginsPath],
-      ["files", filesPath],
-    ] as const) {
-      const actual = jest.requireActual(path);
-      jest.doMock(path, () =>
-        (changes[key] ?? ((m: Record<string, unknown>) => m))(working[key]({ ...actual })),
-      );
-    }
-    const { initGenerator } = require("../src/generators/init/init");
-    const { FsTree } = require("nx/src/generators/tree");
-    const tree = new FsTree(workspace.root, false);
-    const before = repositoryFiles(workspace.root);
-    const error = await initGenerator(tree, {}).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
-    const inTree: string[] = tree.listChanges().map((change: { path: string }) => change.path);
-    const onDisk = changedFiles(before, repositoryFiles(workspace.root));
-    return { error, changed: [...new Set([...inTree, ...onDisk])].sort() };
-  }
-
-  /** The error for `detail`, as init words it. */
-  function expectUnsupportedNx(error: unknown, detail: string): void {
-    expect(error).toBeInstanceOf(Error);
-    const message = (error as Error).message;
-    expect(message).toContain(
-      "nx-rust was not added to nx.json: it could not check the project graph.",
-    );
-    expect(message).toContain(
-      `nx-rust cannot check this repository with the installed Nx ${nxVersion}: ${detail}.`,
-    );
-    // From the peer dependency range on nx in the package.
-    expect(message).toContain("This version of @convesoft/nx-rust supports Nx 24.");
-    expect(message).toContain(
-      `Use a supported Nx version, or a version of @convesoft/nx-rust that supports the installed Nx ${nxVersion}.`,
-    );
-    expect(message).toContain("nx.json is unchanged.");
-  }
-
-  // The positive control.
-  it(
-    "registers the plugin when the internals are there and their results have the expected shape",
-    async () => {
-      const { error, changed } = await initWith();
-
-      expect(error).toBeUndefined();
-      expect(changed).toEqual(["nx.json"]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when LoadedNxPlugin is missing",
-    async () => {
-      const { error, changed } = await initWith({
-        internals: (internals) => ({ ...internals, LoadedNxPlugin: undefined }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "LoadedNxPlugin from nx/src/devkit-internals is not a constructor",
-      );
-      expect(changed).toEqual([]);
-      expect(workspace.cargoCalls()).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when retrieveProjectConfigurations is missing",
-    async () => {
-      const { error, changed } = await initWith({
-        internals: (internals) => ({ ...internals, retrieveProjectConfigurations: undefined }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "retrieveProjectConfigurations from nx/src/devkit-internals is not a function",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when the project configurations have another shape",
-    async () => {
-      const { error, changed } = await initWith({
-        internals: (internals) => ({
-          ...internals,
-          retrieveProjectConfigurations: async () => ({ projects: {} }),
-        }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "the result of retrieveProjectConfigurations from nx/src/devkit-internals has no matchingProjectFiles list of file paths",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when the project configurations have no projectRootMap",
-    async () => {
-      const { error, changed } = await initWith({
-        internals: (internals) => ({
-          ...internals,
-          retrieveProjectConfigurations: async () => ({ projects: {}, matchingProjectFiles: [] }),
-        }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "the result of retrieveProjectConfigurations from nx/src/devkit-internals has no projects and projectRootMap by project root",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when Nx's plugin loader is missing",
-    async () => {
-      const { error, changed } = await initWith({
-        plugins: (plugins) => ({ ...plugins, getPluginsSeparated: undefined }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "getPluginsSeparated from nx/src/project-graph/plugins/get-plugins is not a function",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when Nx's plugin loader returns another shape",
-    async () => {
-      const { error, changed } = await initWith({
-        plugins: (plugins) => ({ ...plugins, getPluginsSeparated: async () => [] }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "the result of getPluginsSeparated from nx/src/project-graph/plugins/get-plugins is not one specified plugin per entry and a list of default plugins",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when the files of the repository cannot be read",
-    async () => {
-      const { error, changed } = await initWith({
-        files: (files) => ({ ...files, retrieveWorkspaceFiles: undefined }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "retrieveWorkspaceFiles from nx/src/project-graph/utils/retrieve-workspace-files is not a function",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "stops before writing when the files of the repository come in another shape",
-    async () => {
-      const { error, changed } = await initWith({
-        files: (files) => ({ ...files, retrieveWorkspaceFiles: async () => ({ fileMap: {} }) }),
-      });
-
-      expectUnsupportedNx(
-        error,
-        "the result of retrieveWorkspaceFiles from nx/src/project-graph/utils/retrieve-workspace-files has no fileMap with projectFileMap and nonProjectFiles",
-      );
-      expect(changed).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
 });

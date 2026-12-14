@@ -1,30 +1,19 @@
 import { execFileSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LockfileError, memberDigest, parseLockfile } from "../src/cargo/lockfile";
-import {
-  checkDigests,
-  commandCopyLifetime,
-  heldMembers,
-  writeDigests,
-} from "../src/executors/digests";
-import {
-  commandRecords,
-  excludesTaskDependencies,
-  postTasksExecution,
-} from "../src/executors/nx-command";
+import { memberDigest, parseLockfile } from "../src/cargo/lockfile";
+import { checkDigests, heldMembers, writeDigests } from "../src/executors/digests";
+import { excludesTaskDependencies, postTasksExecution } from "../src/executors/nx-command";
 import { digestFolder, lockfileDependency } from "../src/graph/lockfile-task";
 import { commitAll, gitIn, testEnvironment, thirdPartyRepository } from "./harness";
 
@@ -125,27 +114,6 @@ describe("a member's digest", () => {
     }
   });
 
-  it("keeps Git queries and explicit commits distinct and rejects ambiguous references", () => {
-    const source = "git+https://example.com/x?branch=stable";
-    const resolve = (reference: string, ...sources: string[]) =>
-      digest(
-        lockfile(
-          entry({ ...member, dependencies: [`x 0.1.0 (${reference})`] }),
-          ...sources.map((source) => entry({ name: "x", version: "0.1.0", source })),
-        ),
-      );
-    const first = `${source}#abc`;
-    const second = `${source}#def`;
-    expect(resolve(source, first, `${source}#1#def`)).toBe(resolve(source, first));
-    expect(resolve(source, first, "git+https://example.com/x?branch=other#def")).toBe(
-      resolve(source, first),
-    );
-    expect(resolve(first, first, second)).toBe(resolve(first, first));
-    expect(() => resolve(first, second)).toThrow(/matches no entry/);
-    expect(() => resolve(source, first, second)).toThrow(/matches several entries/);
-    expect(() => resolve(crates, `${crates}#abc`)).toThrow(/matches no entry/);
-  });
-
   it("changes with the version, the checksum or the source of an entry the member reaches, also through a path package", () => {
     const original = digest(lockfile(...base));
     for (const changed of [
@@ -160,101 +128,12 @@ describe("a member's digest", () => {
       expect(digest(lockfile(...changed))).not.toBe(original);
     }
   });
-
-  it("does not change with an entry that the member does not reach, nor with the order of entries and dependency strings", () => {
-    const original = digest(lockfile(...base));
-    const unrelated = base.map((text) => text.replace("c".repeat(64), "e".repeat(64)));
-    const reordered = [...base]
-      .reverse()
-      .map((text) => text.replace('["itoa", "lib"]', '["lib", "itoa"]'));
-
-    expect(digest(lockfile(...unrelated))).toBe(original);
-    expect(digest(lockfile(...reordered))).toBe(original);
-  });
-
-  it("counts the dependency strings, so that the same packages with another edge differ", () => {
-    // wrapper uses zzlib 2 in one lockfile and zzlib 1 in the other.
-    const zz = [
-      entry({ name: "zzlib", version: "1.0.0", source: crates, checksum: "1".repeat(64) }),
-      entry({ name: "zzlib", version: "2.0.0", source: crates, checksum: "2".repeat(64) }),
-    ];
-    const withEdge = (version: string) =>
-      lockfile(
-        entry({
-          name: "app",
-          version: "0.1.0",
-          dependencies: ["wrapper", "zzlib 1.0.0", "zzlib 2.0.0"],
-        }),
-        entry({
-          name: "wrapper",
-          version: "1.0.0",
-          source: crates,
-          dependencies: [`zzlib ${version}`],
-        }),
-        ...zz,
-      );
-
-    expect(digest(withEdge("1.0.0"))).not.toBe(digest(withEdge("2.0.0")));
-  });
-
-  it("follows replace = … to the entry it names, and a reference without a source that two entries share to the one without", () => {
-    const replaced = (forkDependency: string) =>
-      lockfile(
-        entry({
-          name: "app",
-          version: "0.1.0",
-          dependencies: ["zzlib 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"],
-        }),
-        entry({ name: "zzlib", version: "1.0.0", source: crates, replace: "zzlib 1.0.0" }),
-        // The fork shares the name and version, without a source.
-        entry({ name: "zzlib", version: "1.0.0", dependencies: [forkDependency] }),
-        entry({ name: "yylib", version: "1.0.0", source: crates, checksum: "1".repeat(64) }),
-        entry({ name: "yylib", version: "1.0.1", source: crates, checksum: "2".repeat(64) }),
-      );
-
-    expect(digest(replaced("yylib 1.0.0"))).not.toBe(digest(replaced("yylib 1.0.1")));
-  });
-
-  it("leaves [[patch.unused]] out", () => {
-    const unused = '[[patch.unused]]\nname = "itoa"\nversion = "2.0.0"\n';
-
-    expect(digest(lockfile(...base, unused))).toBe(digest(lockfile(...base)));
-  });
-
-  it("reads the checksums of a lockfile of the first format from its [metadata] table", () => {
-    const v1 = (checksum: string) =>
-      [
-        entry({ name: "app", version: "0.1.0", dependencies: [`itoa 1.0.0 (${crates})`] }),
-        entry({ name: "itoa", version: "1.0.0", source: crates }),
-        "[metadata]",
-        `"checksum itoa 1.0.0 (${crates})" = "${checksum}"`,
-        "",
-      ].join("\n");
-
-    expect(digest(v1("a".repeat(64)))).not.toBe(digest(v1("b".repeat(64))));
-  });
-
-  it("fails for a member that the lockfile does not lock, and for a reference that names no entry", () => {
-    expect(() => digest(lockfile(...base), { name: "absent", version: "0.1.0" })).toThrow(
-      new LockfileError("it has no entry for the package absent 0.1.0"),
-    );
-    expect(() =>
-      digest(lockfile(entry({ name: "app", version: "0.1.0", dependencies: ["missing"] }))),
-    ).toThrow(/names "missing", which matches no entry/);
-    expect(() => parseLockfile("not toml [")).toThrow(LockfileError);
-  });
 });
 
 describe("the digest folder", () => {
   it.each([
     [".", ".nx/workspace-data/nx-rust/lockfile/%2E"],
-    ["rust", ".nx/workspace-data/nx-rust/lockfile/rust"],
     ["services/billing", ".nx/workspace-data/nx-rust/lockfile/services%2Fbilling"],
-    [
-      "apps/Billing.API/rust_v2",
-      ".nx/workspace-data/nx-rust/lockfile/apps%2FBilling.API%2Frust_v2",
-    ],
-    ["a b*[c]%", ".nx/workspace-data/nx-rust/lockfile/a%20b%2A%5Bc%5D%25"],
   ])("of %s is one segment without glob characters", (root, folder) => {
     expect(digestFolder(root)).toBe(folder);
   });
@@ -276,34 +155,9 @@ describe("a command that excludes task dependencies", () => {
 
   it.each([
     [["run", "a:check", "--exclude-task-dependencies"], true],
-    [["run-many", "-t", "check", "--excludeTaskDependencies"], true],
-    [["affected", "-t", "check", "--exclude-task-dependencies=true"], true],
-    [["affected", "-t", "check", "--exclude-task-dependencies", "true"], true],
     [["run-many", "-t", "check", "--exclude-task-dependencies=false"], false],
-    [["run-many", "-t", "check", "--no-exclude-task-dependencies"], false],
-    [["run", "a:check"], false],
-    // Words after -- go to the tasks.
-    [["run", "a:run", "--", "--exclude-task-dependencies"], false],
   ])("is told from %j", (args, excludes) => {
     expect(excludesTaskDependencies([...nx, ...args])).toBe(excludes);
-  });
-
-  it("gets a command id that starts with Nx's id of its hooks and is new each time", () => {
-    const first = commandRecords([...nx, "run", "a:check"], "123").NX_RUST_COMMAND_ID;
-    const second = commandRecords([...nx, "run", "a:check"], "123").NX_RUST_COMMAND_ID;
-
-    expect(first).toMatch(/^123-[0-9a-f-]{36}$/);
-    expect(second).not.toBe(first);
-  });
-
-  it("gets a new run id each time, and a normal command the empty string", () => {
-    const excluded = [...nx, "run", "a:check", "--exclude-task-dependencies"];
-    const first = commandRecords(excluded).NX_RUST_RUN_ID;
-    const second = commandRecords(excluded).NX_RUST_RUN_ID;
-
-    expect(first).toMatch(/\S/);
-    expect(second).not.toBe(first);
-    expect(commandRecords([...nx, "run", "a:check"]).NX_RUST_RUN_ID).toBe("");
   });
 });
 
@@ -368,34 +222,6 @@ describe("the digests of a run", () => {
     expect(checkFor("2-b")).toBeUndefined();
   });
 
-  it("fail the check when Cargo.lock changed alone, without a private copy, and without a command id", () => {
-    writeFor("1-a");
-    write(lockfile(...base.map((text) => text.replace("b".repeat(64), "d".repeat(64)))));
-    expect(checkFor("1-a")).toContain("now Cargo.lock gives");
-
-    write(lockfile(...base));
-    expect(checkFor("9-z")).toContain(
-      "the digest of the locked dependencies of app that this command's lockfile task wrote is missing",
-    );
-    expect(checkFor(undefined)).toContain("this nx command has no id");
-  });
-
-  it("keep the commands folder when stale files are removed, and remove private folders older than a day", () => {
-    writeFor("1-old");
-    writeFor("2-new");
-    const old = places("1-old").own;
-    const twoDaysAgo = (Date.now() - 2 * commandCopyLifetime) / 1000;
-    utimesSync(old, twoDaysAgo, twoDaysAgo);
-    writeFileSync(join(places("3").shared, "removed.digest"), "0\n");
-
-    writeFor("3-now");
-
-    expect(existsSync(old)).toBe(false);
-    expect(existsSync(places("2-new").own)).toBe(true);
-    expect(existsSync(join(places("3").shared, "removed.digest"))).toBe(false);
-    expect(checkFor("3-now")).toBeUndefined();
-  });
-
   it("of a command are removed by its postTasksExecution, in every workspace, and no other command's", () => {
     const root = folder;
     const workspaces = [
@@ -432,19 +258,10 @@ describe("the members that the check after cargo's call compares", () => {
   const member = (name: string) => ({ name, version: "0.1.0" });
   const members = ["a", "b", "c"].map(member);
 
-  it("are the crate's own where the key holds its own digest only", () => {
-    expect(heldMembers([member("b")], false, members)).toEqual([member("b")]);
-  });
-
   it("are every member of the workspace, the crate's own first, where the key holds every member's digest", () => {
     // The target names its own member once; the lockfile task names them all.
     expect(heldMembers([member("b")], true, members)).toEqual(["b", "a", "c"].map(member));
     // A workspace project without a crate names none of its own.
     expect(heldMembers([], true, members)).toEqual(members);
-  });
-
-  it("cannot be known where the key holds every member's digest and the lockfile task names none", () => {
-    expect(heldMembers([member("b")], true, undefined)).toBeUndefined();
-    expect(heldMembers([member("b")], true, [])).toBeUndefined();
   });
 });

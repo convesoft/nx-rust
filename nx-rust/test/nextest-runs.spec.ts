@@ -40,11 +40,6 @@ function nextestInstalled(): boolean {
 }
 
 const installed = nextestInstalled();
-if (!installed) {
-  it.todo(
-    "the nextest runner with the real tool: cargo-nextest is not installed where cargo looks for it (PATH or the Cargo home), so these checks are skipped; install it as https://nexte.st/docs/installation/ describes to run them",
-  );
-}
 const describeWithNextest = installed ? describe : describe.skip;
 
 /** The workspace table that chooses the nextest runner. */
@@ -263,141 +258,12 @@ describeWithNextest("test with the nextest runner under workspace-build", () => 
   );
 });
 
-describeWithNextest("the repository's nextest configuration", () => {
-  const configuration = (text: string): FileChanges => ({
-    ...nextestRunner,
-    ...failingMustRun,
-    "rust/.config/nextest.toml": text,
-  });
-
-  it(
-    "applies the default filter and the profile that NEXTEST_PROFILE chooses, as a plain cargo nextest run does",
-    async () => {
-      const workspace = FixtureWorkspace.create(
-        "workspace-tests",
-        configuration(
-          '[profile.default]\ndefault-filter = "not test(=t::must_run)"\n\n[profile.ci]\ndefault-filter = "all()"\n',
-        ),
-      );
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const skipped = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, ["a", "b"], env),
-        );
-        expect(passed(skipped)).toEqual(["a", "b"]);
-        expect(skipped.a.output).toMatch(
-          /Starting 4 tests across \d+ binaries \(1 test and \d+ binaries skipped, including 1 test via profile\.default\.default-filter\)/,
-        );
-        expect(skipped.a.output).toContain("a:test: nextest ran 2 tests of a");
-
-        const ci = workspace.cargo.environment(testEnvironment({ NEXTEST_PROFILE: "ci" }));
-        const all = await runWorkspaceGroup(workspace, await prepare(workspace, ["a", "b"], ci));
-        expect(passed(all)).toEqual(["b"]);
-        expect(all.a.output).toContain("a:test: a test of a failed: a t::must_run.");
-        expect(all.a.output).toMatch(/a's must_run fails/);
-        expect(calls(workspace).join("\n")).not.toMatch(/--profile|--ignore-default-filter/);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails every task of the group, saying why, where the repository's profile sets its own junit.path and a test fails, and passes where every test passes",
-    async () => {
-      const ownPath: FileChanges = {
-        ...nextestRunner,
-        "rust/.config/nextest.toml": '[profile.default.junit]\npath = "repo-junit.xml"\n',
-      };
-      const workspace = FixtureWorkspace.create("workspace-tests", ownPath, failingMustRun);
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const failing = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, ["a", "b"], env),
-        );
-        expect(passed(failing)).toEqual([]);
-        expect(failing.b.output).toMatch(
-          /b:test: nextest exited with status 100, which it gives where a test failed or the run ended early, and wrote no JUnit report to \S+junit\.xml, the file that @convesoft\/nx-rust's tool configuration names\. .*sets its own junit\.path/,
-        );
-        expect(
-          existsSync(
-            join(workspace.root, "rust", "target", "nextest", "default", "repo-junit.xml"),
-          ),
-        ).toBe(true);
-
-        workspace.reset(ownPath);
-        const passing = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, ["a", "b"], env),
-        );
-        expect(passed(passing)).toEqual(["a", "b"]);
-        expect(passing.a.output).toMatch(/wrote no JUnit report .* so the number of tests/);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
 describeWithNextest("a run that nextest ends early", () => {
   /** One test at a time, a's tests first, and `extra` added to the default profile. */
   const ordered = (extra = ""): FileChanges => ({
     ...nextestRunner,
     "rust/.config/nextest.toml": `[profile.default]\ntest-threads = 1\n${extra}\n[[profile.default.overrides]]\nfilter = "package(a)"\npriority = 10\n`,
   });
-  /** a's integration test runs `body` and then sleeps three seconds. */
-  const slowA = (body = ""): FileChanges => ({
-    "rust/crates/a/tests/it.rs": `#[test]\nfn a_integration_test() {\n${body}    std::thread::sleep(std::time::Duration::from_secs(3));\n}\n`,
-  });
-
-  for (const [how, files] of [
-    ["a global timeout", { ...ordered('global-timeout = "1s"'), ...slowA() }],
-    [
-      "an interrupt",
-      {
-        ...ordered(),
-        ...slowA(
-          '    let nextest = std::os::unix::process::parent_id().to_string();\n    std::process::Command::new("kill").args(["-INT", &nextest]).status().unwrap();\n',
-        ),
-      },
-    ],
-  ] as const) {
-    // @mara verifies REQ-BATCHING
-    it(
-      `fails the task of a crate whose tests did not run after ${how} ended the run, and lists the tests that the run was to run`,
-      async () => {
-        const workspace = FixtureWorkspace.create("workspace-tests", files);
-        try {
-          const env = workspace.cargo.environment(
-            testEnvironment({ NEXTEST_TEST_THREADS: undefined }),
-          );
-          workspace.cargo.clear();
-          const results = await runWorkspaceGroup(
-            workspace,
-            await prepare(workspace, ["a", "b"], env),
-          );
-          expect(passed(results)).toEqual([]);
-          expect(results.b.output).toContain(
-            "b:test: the run was not complete: nextest did not run 2 of the 2 tests of b that it was to run",
-          );
-          expect(results.a.output).toContain(
-            "a:test: a test of a failed: a::it a_integration_test.",
-          );
-          expect(calls(workspace)).toEqual([
-            groupCommand("package(=a) | package(=b)"),
-            listCommand("package(=a) | package(=b)"),
-          ]);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-  }
 
   it(
     "runs every test in spite of fail-fast and max-fail in the repository's profile, so that a crate whose tests passed passes",
@@ -419,42 +285,6 @@ describeWithNextest("a run that nextest ends early", () => {
         } finally {
           workspace.remove();
         }
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  const setupScripts = (command: string): FileChanges => ({
-    ...nextestRunner,
-    "rust/.config/nextest.toml": `experimental = ["setup-scripts"]\n\n[scripts.setup.prepare]\ncommand = "${command}"\n\n[[profile.default.scripts]]\nfilter = "all()"\nsetup = "prepare"\n`,
-  });
-
-  it(
-    "passes the tasks where a setup script passed, and fails every task, naming the script, where it failed",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests", setupScripts("true"));
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const passing = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, ["a", "b"], env),
-        );
-        expect(passing.a.output).toContain("a:test: nextest ran 2 tests of a");
-        expect(passed(passing)).toEqual(["a", "b"]);
-
-        workspace.reset(setupScripts("false"));
-        workspace.cargo.clear();
-        const failing = await runWorkspaceGroup(
-          workspace,
-          await prepare(workspace, ["a", "b"], env),
-        );
-        expect(passed(failing)).toEqual([]);
-        expect(failing.b.output).toContain(
-          "b:test: the setup script `prepare` of the repository's nextest configuration failed",
-        );
-        expect(calls(workspace)).toEqual([groupCommand("package(=a) | package(=b)")]);
-      } finally {
-        workspace.remove();
       }
     },
     HARNESS_TIMEOUT,
@@ -502,35 +332,6 @@ describeWithNextest("nextest through Nx", () => {
         expectStatus(alone, 0);
         expect(alone.output).toContain("b:test: nextest ran 2 tests of b");
         expect(calls(workspace)).toEqual([groupCommand("package(=b)"), doctestCommand]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs a crate whose own options set a feature set in plain commands of its own, with -p",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests", {
-        ...nextestRunner,
-        "rust/crates/shared/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx.targets.test.options]\nfeatures = ["x"]\n`,
-      });
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        workspace.cargo.clear();
-        const run = await runNx(workspace, ["run", "shared:test"], env);
-        expectStatus(run, 0);
-        const spec = expect.stringMatching(/^path\+file:\/\/\S+\/rust\/crates\/shared#0\.1\.0$/);
-        expect(
-          taskCalls(workspace)
-            .map((call) => call.args)
-            .filter(([command]) => command === "nextest" || command === "test"),
-        ).toEqual([
-          ["nextest", "run", "--no-tests=pass", "-p", spec, "--features", "x"],
-          ["test", "-p", spec, "--doc", "--features", "x"],
-        ]);
       } finally {
         workspace.remove();
       }

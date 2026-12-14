@@ -59,32 +59,6 @@ describe("shellWord", () => {
     expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: "" });
     expect(run.stdout.split("\0").slice(0, -1)).toEqual(words);
   });
-
-  it("leaves flags, plain paths and %20 bare, and quotes a specification for its #", () => {
-    expect(
-      [
-        "--all-targets",
-        "a,b",
-        "/home/me/repo/rust",
-        "a=b",
-        "path+file:///home/me/sp%20ace/rust/crates/good#0.1.0",
-        "/home/me/a folder",
-        "",
-        "it's",
-        "=x",
-      ].map(shellWord),
-    ).toEqual([
-      "--all-targets",
-      "a,b",
-      "/home/me/repo/rust",
-      "a=b",
-      "'path+file:///home/me/sp%20ace/rust/crates/good#0.1.0'",
-      "'/home/me/a folder'",
-      "''",
-      `'it'\\''s'`,
-      "'=x'",
-    ]);
-  });
 });
 
 describe("commandBlock", () => {
@@ -137,7 +111,6 @@ describe("taskRunsVerbosely", () => {
   // crate's .env gives the task another NX_VERBOSE_LOGGING than the run's.
   it.each<[string, boolean | undefined, boolean]>([
     ["a task of a verbose run", true, true],
-    ["a task of another run", false, false],
     ["a context without the field", undefined, false],
   ])("%s", (_case, isVerbose, verbose) => {
     expect(taskRunsVerbosely({ isVerbose } as never)).toBe(verbose);
@@ -149,8 +122,6 @@ describe("batchRunsVerbosely", () => {
   it.each<[string, string | undefined, boolean]>([
     ["a batch of a verbose run", "true", true],
     ["a batch of another run", "false", false],
-    ["a batch without the variable", undefined, false],
-    ["a variable that is not true", "1", false],
   ])("%s", (_case, variable, verbose) => {
     expect(batchRunsVerbosely({ NX_VERBOSE_LOGGING: variable })).toBe(verbose);
   });

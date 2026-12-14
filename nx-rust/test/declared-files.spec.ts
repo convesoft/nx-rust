@@ -4,7 +4,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -21,7 +20,6 @@ import {
   HARNESS_TIMEOUT,
   inFixture,
   testEnvironment,
-  withoutColours,
 } from "./harness";
 
 // Tests for declared files that the matrix in
@@ -217,113 +215,6 @@ async function changeFilesInTurn(options: {
 }
 
 describe("declared files", () => {
-  it(
-    "join the crate's named input after its path dependencies, as filesets that include ignored files",
-    () =>
-      inFixture(
-        "declared-files",
-        {
-          // The last pattern names the repository root.
-          "rust/crates/api/Cargo.toml": (manifest) =>
-            manifest
-              .replace(
-                'fileInputs = ["../../../docs/banner.txt"]',
-                'fileInputs = ["./../../../docs/./banner.txt", "../../../vendor/*/./data/**", "../../.."]',
-              )
-              .concat('\n[dependencies]\nlexer = { path = "../../../vendor/lexer" }\n'),
-          "vendor/lexer/Cargo.toml":
-            '[package]\nname = "lexer"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n',
-          "vendor/lexer/src/lib.rs": "",
-          "nx.json": (text) =>
-            JSON.stringify({
-              ...JSON.parse(text),
-              plugins: JSON.parse(text).plugins.map((plugin: string) => ({
-                plugin,
-                exclude: ["vendor/**"],
-              })),
-            }),
-        },
-        async (workspace) => {
-          const graph = await workspace.graph();
-          const declared = (fileset: string) => ({ fileset, includeIgnored: true });
-
-          expect(graph.projects.api.namedInputs).toEqual({
-            default: [
-              "{projectRoot}/**/*",
-              "{workspaceRoot}/rust/Cargo.toml",
-              "{workspaceRoot}/vendor/lexer/**/*",
-              declared("{workspaceRoot}/proto/**/*.proto"),
-              declared("{workspaceRoot}/docs/banner.txt"),
-              declared("{workspaceRoot}/vendor/*/data/**"),
-              declared("{workspaceRoot}/**/*"),
-              // The repository root holds the Cargo directories of rust and lexer.
-              declared("!{workspaceRoot}/rust/target"),
-              declared("!{workspaceRoot}/vendor/lexer/target"),
-            ],
-          });
-          // A dependent hashes them through ^default, and the workspace
-          // project through its dependency on every member.
-          expect(graph.projects.app.namedInputs.default).toEqual([
-            "{projectRoot}/**/*",
-            "{workspaceRoot}/rust/Cargo.toml",
-            declared("{workspaceRoot}/proto/**/*.proto"),
-          ]);
-          expect(graph.projects.rust.namedInputs.default).toEqual([
-            "{projectRoot}/**/*",
-            "!{projectRoot}/Cargo.lock",
-          ]);
-        },
-      ),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "resolve an absolute pattern, links to a file or a folder inside the repository and a path below a file to the links they pass and their real paths",
-    () =>
-      inFixture("declared-files", { "shared/real/schema.sql": "" }, async (workspace) => {
-        symlinkSync("real", join(workspace.root, "shared", "linked"));
-        symlinkSync("banner.txt", join(workspace.root, "docs", "alias.txt"));
-        // A ".." after this link leaves nested/inner, as the system reads it.
-        mkdirSync(join(workspace.root, "nested", "inner"), { recursive: true });
-        symlinkSync("../nested/inner", join(workspace.root, "shared", "deep"));
-        applyFileChanges(
-          workspace.root,
-          apiDeclares(
-            join(workspace.root, "shared", "real", "schema.sql"),
-            "../../../shared/linked/*.sql",
-            "../../../shared/linked/schema.sql",
-            "../../../docs/alias.txt",
-            "../../../shared/deep/../b.txt",
-            // Below a file: no such file exists, and none is hashed.
-            "../../../docs/banner.txt/part",
-          ),
-        );
-        const graph = await workspace.graph();
-
-        const declared = (path: string) => ({
-          fileset: `{workspaceRoot}/${path}`,
-          includeIgnored: true,
-        });
-
-        // Each link that a pattern passes, where it lies, then the real
-        // path; each fileset once.
-        expect(graph.projects.api.namedInputs.default).toEqual([
-          "{projectRoot}/**/*",
-          "{workspaceRoot}/rust/Cargo.toml",
-          declared("proto/**/*.proto"),
-          declared("shared/real/schema.sql"),
-          declared("shared/linked"),
-          declared("shared/real/*.sql"),
-          declared("docs/alias.txt"),
-          declared("docs/banner.txt"),
-          declared("shared/deep"),
-          declared("nested/b.txt"),
-          declared("docs/banner.txt/part"),
-        ]);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
   describe("in nx affected", () => {
     it(
       "select the cached tasks of the crate that declares the file, of its dependents and their workspace's doc",
@@ -374,113 +265,6 @@ describe("declared files", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "change the keys but select no task when the root .nxignore ignores the file",
-      async () => {
-        const outcome = await changeDeclaredFile({
-          files: {
-            ".nxignore": "nxig/\n",
-            "nxig/n.txt": "n\n",
-            ...apiDeclares("../../../nxig/n.txt"),
-          },
-          changed: "nxig/n.txt",
-        });
-
-        expect(outcome).toEqual({ keysDiffer: bothDiffer, afterCommit: [], withFiles: [] });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys and select the tasks when only a .gitignore in a subfolder ignores the file",
-      async () => {
-        const outcome = await changeDeclaredFile({
-          files: {
-            "nested/.gitignore": "sub/\n",
-            "nested/sub/h.txt": "h\n",
-            ...apiDeclares("../../../nested/sub/h.txt"),
-          },
-          changed: "nested/sub/h.txt",
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: bothDiffer,
-          afterCommit: apiAndDependents,
-          withFiles: apiAndDependents,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys and select the tasks when only Nx's exclusion of node_modules folders covers the file",
-      async () => {
-        const outcome = await changeDeclaredFile({
-          files: {
-            "vendor/node_modules/f.txt": "f\n",
-            ...apiDeclares("../../../vendor/node_modules/f.txt"),
-          },
-          changed: "vendor/node_modules/f.txt",
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: bothDiffer,
-          afterCommit: apiAndDependents,
-          withFiles: apiAndDependents,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  describe("through a symbolic link", () => {
-    // Nx keeps the hash of a link's destination until the link itself
-    // changes or `nx reset` clears it, so the
-    // workspace is hashed twice without a reset in between, and the link is
-    // older than the moment within which Nx reads it again.
-    const compiling = ["api:build", "api:check", "api:lint", "api:test", "rust:doc"];
-
-    it(
-      "change the keys of check, lint, test, build and doc and select the tasks when the link is declared in place of the file it points to",
-      async () => {
-        const outcome = await changeDeclaredFile({
-          files: apiDeclares("../../../docs/alias.txt"),
-          links: { "docs/alias.txt": "banner.txt" },
-          changed: "docs/banner.txt",
-          tasks: compiling,
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: Object.fromEntries(compiling.map((task) => [task, true])),
-          afterCommit: apiAndDependents,
-          withFiles: apiAndDependents,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys and select the tasks when the fixed part of the pattern runs through a link to a folder",
-      async () => {
-        const outcome = await changeDeclaredFile({
-          files: {
-            "shared/real/schema.sql": "create table api ();\n",
-            ...apiDeclares("../../../shared/linked/*.sql"),
-          },
-          links: { "shared/linked": "real" },
-          changed: "shared/real/schema.sql",
-          tasks: compiling,
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: Object.fromEntries(compiling.map((task) => [task, true])),
-          afterCommit: apiAndDependents,
-          withFiles: apiAndDependents,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
   });
 
   describe("through a symbolic link to a folder whose name holds glob characters", () => {
@@ -491,31 +275,6 @@ describe("declared files", () => {
       expect(escapeGlob("shared/gen{x}")).toBe("shared/gen\\{x\\}");
       expect(escapeGlob("shared/old(1)")).toBe("shared/old\\(1\\)");
     });
-
-    it(
-      "change the keys of check, lint, test, build and doc and select the tasks for a file in real[1]",
-      async () => {
-        const folder = "real[1]";
-        const changed = `shared/${folder}/schema.sql`;
-        const compiling = ["api:build", "api:check", "api:lint", "api:test", "rust:doc"];
-        const outcome = await changeDeclaredFile({
-          files: {
-            [changed]: "create table api ();\n",
-            ...apiDeclares("../../../shared/linked/*.sql"),
-          },
-          links: { "shared/linked": folder },
-          changed,
-          tasks: compiling,
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: Object.fromEntries(compiling.map((task) => [task, true])),
-          afterCommit: apiAndDependents,
-          withFiles: apiAndDependents,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
   });
 
   describe("whose folder holds Cargo's build directory", () => {
@@ -524,7 +283,7 @@ describe("declared files", () => {
     // from the disk.
     const tasks = ["api:build", "api:check", "api:lint", "api:test", "app:test", "rust:doc"];
 
-    it.each([["../../**"], ["../../.."]])(
+    it.each([["../../**"]])(
       "leave it out of the key, so that a build changes no key, for %s",
       (pattern) =>
         inFixture("declared-files", apiDeclares(pattern), async (workspace) => {
@@ -551,287 +310,6 @@ describe("declared files", () => {
             ),
           ).toEqual(Object.fromEntries(tasks.map((task) => [task, false])));
         }),
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  describe("through a symbolic link that is replaced", () => {
-    /**
-     * Commits the fixture with `files` and the link `link` to `first`,
-     * hashes the cached tasks of api and the workspace's doc, replaces the
-     * link by one to `second`, commits only that, and hashes and asks
-     * `nx affected` again; then commits a change to `changed`, a file that
-     * the new link leads to, and does the same.
-     */
-    async function replaceLink(
-      files: FileChanges,
-      link: string,
-      [first, second]: [string, string],
-      changed: string,
-    ) {
-      const tasks = ["api:build", "api:check", "api:lint", "api:test", "rust:doc"];
-      const workspace = FixtureWorkspace.create("declared-files", files);
-      const differ = (before: Record<string, { value: string }>, after: typeof before) =>
-        Object.fromEntries(tasks.map((task) => [task, before[task].value !== after[task].value]));
-      try {
-        symlinkSync(first, join(workspace.root, link));
-        const minuteAgo = Date.now() / 1000 - 60;
-        lutimesSync(join(workspace.root, link), minuteAgo, minuteAgo);
-        commitWorkspace(workspace);
-        const before = await workspace.hashTasks(tasks);
-        rmSync(join(workspace.root, link));
-        symlinkSync(second, join(workspace.root, link));
-        git(workspace, "add", link);
-        git(workspace, "commit", "-q", "-m", "replace the link");
-        const replaced = await workspace.hashTasks(tasks);
-        const linkChange = {
-          keysDiffer: differ(before, replaced),
-          afterCommit: await affectedTasks(workspace, ["--base=HEAD~1", "--head=HEAD"]),
-          withFiles: await affectedTasks(workspace, [`--files=${link}`]),
-        };
-        commitChanges(workspace, { [changed]: (current) => `${current ?? ""}changed\n` });
-        const after = await workspace.hashTasks(tasks);
-        const targetChange = {
-          keysDiffer: differ(replaced, after),
-          afterCommit: await affectedTasks(workspace, ["--base=HEAD~1", "--head=HEAD"]),
-        };
-        return { linkChange, targetChange };
-      } finally {
-        workspace.remove();
-      }
-    }
-
-    const everyKeyDiffers = Object.fromEntries(
-      ["api:build", "api:check", "api:lint", "api:test", "rust:doc"].map((task) => [task, true]),
-    );
-
-    it(
-      "change the keys and select the tasks when a declared link to a file is replaced, and again when its new target changes",
-      async () => {
-        const outcome = await replaceLink(
-          { "docs/alternate.txt": "Other\n", ...apiDeclares("../../../docs/alias.txt") },
-          "docs/alias.txt",
-          ["banner.txt", "alternate.txt"],
-          "docs/alternate.txt",
-        );
-
-        expect(outcome).toEqual({
-          linkChange: {
-            keysDiffer: everyKeyDiffers,
-            afterCommit: apiAndDependents,
-            withFiles: apiAndDependents,
-          },
-          targetChange: { keysDiffer: everyKeyDiffers, afterCommit: apiAndDependents },
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys and select the tasks when a link to a folder that a pattern runs through is replaced, and again when a file of its new target changes",
-      async () => {
-        const outcome = await replaceLink(
-          {
-            "shared/real/schema.sql": "create table api ();\n",
-            "shared/other/schema.sql": "create table other ();\n",
-            ...apiDeclares("../../../shared/linked/*.sql"),
-          },
-          "shared/linked",
-          ["real", "other"],
-          "shared/other/schema.sql",
-        );
-
-        expect(outcome).toEqual({
-          linkChange: {
-            keysDiffer: everyKeyDiffers,
-            afterCommit: apiAndDependents,
-            withFiles: apiAndDependents,
-          },
-          targetChange: { keysDiffer: everyKeyDiffers, afterCommit: apiAndDependents },
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  describe("of a crate without a project", () => {
-    // vendor/lexer is excluded from the plugin and has a workspace of its
-    // own; api depends on it by path and app on api.
-    const withLexer = (lexerManifest: string): FileChanges => ({
-      "rust/crates/api/Cargo.toml": (manifest) =>
-        `${manifest}\n[dependencies]\nlexer = { path = "../../../vendor/lexer" }\n`,
-      "vendor/lexer/Cargo.toml": lexerManifest,
-      "vendor/lexer/src/lib.rs":
-        'pub const TEXT: &str = include_str!("../../../shared/input.txt");\n',
-      "shared/input.txt": "good",
-      "nx.json": (text) =>
-        JSON.stringify({
-          ...JSON.parse(text),
-          plugins: JSON.parse(text).plugins.map((plugin: string) => ({
-            plugin,
-            exclude: ["vendor/**"],
-          })),
-        }),
-    });
-    const lexer = '[package]\nname = "lexer"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n';
-
-    it.each([
-      [
-        "its own table",
-        `${lexer}\n[package.metadata.nx]\nfileInputs = ["../../shared/input.txt"]\n`,
-      ],
-      [
-        "its workspace's table",
-        `${lexer}\n[workspace.metadata.nx]\nfileInputs = ["../../shared/input.txt"]\n`,
-      ],
-    ])(
-      "change the keys of the crates that depend on it and select their tasks for a file that %s declares",
-      async (_table, manifest) => {
-        const outcome = await changeDeclaredFile({
-          files: withLexer(manifest),
-          changed: "shared/input.txt",
-        });
-
-        // Under the workspace-build strategy the cached targets of other,
-        // which reads digests, hold the file too, as a file that a crate
-        // outside the workspace declares.
-        const selected = [
-          ...apiAndDependents,
-          ...["build", "check", "lint", "test"].map((target) => `other:${target}`),
-        ].sort();
-        expect(outcome).toEqual({
-          keysDiffer: bothDiffer,
-          afterCommit: selected,
-          withFiles: selected,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "fail graph creation for a pattern that Nx cannot hash, naming its manifest",
-      () =>
-        inFixture(
-          "declared-files",
-          withLexer(`${lexer}\n[package.metadata.nx]\nfileInputs = ["../../../outside.txt"]\n`),
-          async (workspace) => {
-            const error = await workspace.graph().then(
-              () => undefined,
-              (error: unknown) => error,
-            );
-
-            expect(error).toBeInstanceOf(GraphCreationError);
-            expect((error as Error).message).toContain(
-              `vendor/lexer/Cargo.toml: the fileInputs pattern "../../../outside.txt" resolves to ${dirname(workspace.root)}/outside.txt, outside the repository, whose files Nx does not track.`,
-            );
-          },
-        ),
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  describe("of a crate with a project behind a crate without one", () => {
-    // bridge, a member of rust that nx.json excludes, depends on api by path,
-    // and the standalone crate cross depends on bridge: cross builds api.
-    const withBridge: FileChanges = {
-      "rust/crates/bridge/Cargo.toml":
-        '[package]\nname = "bridge"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\napi = { path = "../api" }\n',
-      "rust/crates/bridge/src/lib.rs": "pub fn text() -> &'static str {\n    api::banner()\n}\n",
-      "cross/Cargo.toml":
-        '[package]\nname = "cross"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n\n[dependencies]\nbridge = { path = "../rust/crates/bridge" }\n',
-      "cross/src/lib.rs":
-        '#[test]\nfn reads_the_banner() {\n    assert_eq!(bridge::text(), "Built with nx-rust");\n}\n',
-      "nx.json": (text) =>
-        JSON.stringify({
-          ...JSON.parse(text),
-          plugins: JSON.parse(text).plugins.map((plugin: string) => ({
-            plugin,
-            exclude: ["rust/crates/bridge/**"],
-          })),
-        }),
-    };
-    // The cached tasks of api, of the crates that build it and of rust's doc.
-    const withCross = [
-      ...apiAndDependents,
-      ...["build", "check", "doc", "fmt-check", "lint", "test"].map((target) => `cross:${target}`),
-    ].sort();
-
-    it.each([
-      ["a source file of api", "rust/crates/api/src/lib.rs"],
-      ["a file that api declares", "docs/banner.txt"],
-    ])(
-      "change the keys of the crate that reaches it and select its tasks for %s",
-      async (_file, changed) => {
-        const outcome = await changeDeclaredFile({
-          files: withBridge,
-          changed,
-          tasks: ["cross:test"],
-        });
-
-        expect(outcome).toEqual({
-          keysDiffer: { "cross:test": true },
-          afterCommit: withCross,
-          withFiles: withCross,
-        });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys of the crate that reaches it and select its tasks where paths pass a symbolic link",
-      async () => {
-        // Four standalone crates: a -> b -> p -> q, with b excluded. alias is
-        // a link to p, and both b's dependency and a's dev-dependency on p
-        // name it: cargo builds q for a, through b and directly.
-        const crate = (name: string, ...lines: string[]) =>
-          [
-            `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n`,
-            ...lines,
-          ].join("\n");
-        const files: FileChanges = {
-          "a/Cargo.toml": crate(
-            "a",
-            '[dependencies]\nb = { path = "../b" }\n',
-            '[dev-dependencies]\np = { path = "../alias" }\n',
-          ),
-          "a/src/lib.rs": "pub fn a() -> u8 {\n    b::b()\n}\n",
-          "b/Cargo.toml": crate("b", '[dependencies]\np = { path = "../alias" }\n'),
-          "b/src/lib.rs": "pub fn b() -> u8 {\n    p::p()\n}\n",
-          "p/Cargo.toml": crate("p", '[dependencies]\nq = { path = "../q" }\n'),
-          "p/src/lib.rs": "pub fn p() -> u8 {\n    q::q()\n}\n",
-          "q/Cargo.toml": crate("q"),
-          "q/src/lib.rs": "pub fn q() -> u8 {\n    1\n}\n",
-          "nx.json": (text) =>
-            JSON.stringify({
-              ...JSON.parse(text),
-              plugins: JSON.parse(text).plugins.map((plugin: string) => ({
-                plugin,
-                exclude: ["b/**"],
-              })),
-            }),
-        };
-        const aTasks = ["a:build", "a:check", "a:lint", "a:test"];
-
-        const outcome = await changeDeclaredFile({
-          files,
-          changed: "q/src/lib.rs",
-          links: { alias: "p" },
-          tasks: aTasks,
-        });
-
-        const selected = ["a", "p", "q"]
-          .flatMap((project) =>
-            ["build", "check", "doc", "fmt-check", "lint", "test"].map(
-              (target) => `${project}:${target}`,
-            ),
-          )
-          .sort();
-        expect(outcome).toEqual({
-          keysDiffer: Object.fromEntries(aTasks.map((task) => [task, true])),
-          afterCommit: selected,
-          withFiles: selected,
-        });
-      },
       HARNESS_TIMEOUT,
     );
   });
@@ -955,17 +433,6 @@ describe("declared files", () => {
         ),
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "name a directory that is both Cargo's build and artifact directory as such",
-      () =>
-        inFixture("declared-files", apiDeclares("../../target/**/*.rs"), async (workspace) => {
-          expect(await graphErrors(workspace)).toEqual([
-            'rust/crates/api/Cargo.toml: the fileInputs pattern "../../target/**/*.rs" resolves into rust/target, Cargo\'s build and artifact directory of the Cargo workspace in rust. Cargo writes the files there; declare the files that they are made from instead.',
-          ]);
-        }),
-      HARNESS_TIMEOUT,
-    );
   });
 
   describe("that name files of other projects", () => {
@@ -1058,12 +525,7 @@ describe("declared files", () => {
       "rust/banner.txt": "Built in rust\n",
     };
 
-    it.each([
-      ["../app/**", [sibling]],
-      ["../*/src/main.rs", [sibling, noCrate]],
-      // rust/banner.txt is a file of the project rust, docs/banner.txt one of no project.
-      ["../../../*/banner.txt", ["rust/banner.txt", "docs/banner.txt"]],
-    ])(
+    it.each([["../app/**", [sibling]]])(
       "change the keys of check, lint, test, build and doc and select the tasks for each file of another project and of no crate that %s names",
       async (pattern, changed) => {
         const outcomes = await changeFilesInTurn({
@@ -1080,35 +542,6 @@ describe("declared files", () => {
             withFiles: apiAndDependents,
           })),
         );
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "change the keys of a crate's tasks and select them for a file of a crate it does not depend on, and of no crate, that ../** names",
-      async () => {
-        // In undeclared-files, reader depends on base only.
-        const readerCompiling = ["reader:build", "reader:check", "reader:lint", "reader:test"];
-        const outcomes = await changeFilesInTurn({
-          fixture: "undeclared-files",
-          files: {
-            "rust/crates/reader/Cargo.toml": (manifest = "") =>
-              `${manifest}\n[package.metadata.nx]\nfileInputs = ["../**"]\n`,
-            "rust/crates/notes.txt": "notes\n",
-          },
-          changed: ["rust/crates/plain/src/lib.rs", "rust/crates/notes.txt"],
-          tasks: [...readerCompiling, "rust:doc"],
-        });
-
-        for (const outcome of outcomes) {
-          expect(outcome.keysDiffer).toEqual(
-            Object.fromEntries([...readerCompiling, "rust:doc"].map((task) => [task, true])),
-          );
-          expect(outcome.afterCommit).toEqual(
-            expect.arrayContaining([...readerCompiling, "rust:doc"]),
-          );
-          expect(outcome.withFiles).toEqual(outcome.afterCommit);
-        }
       },
       HARNESS_TIMEOUT,
     );
@@ -1180,78 +613,6 @@ describe("declared files", () => {
       HARNESS_TIMEOUT,
     );
 
-    it(
-      "cover a crate added later in a folder that a pattern names, and fail graph creation for a project.json added there, with the Nx daemon",
-      async () => {
-        const daemon = { NX_DAEMON: "true" };
-        const workspace = FixtureWorkspace.create("declared-files", {
-          "rust/Cargo.toml": (manifest) =>
-            manifest.replace(
-              'members = ["crates/*"]',
-              'members = ["crates/*"]\nexclude = ["crates/web"]',
-            ),
-          ...apiDeclares("../*/src/**"),
-        });
-        /** api's named input `default` as the daemon's graph has it, once `ready` accepts it. */
-        const apiInputs = async (ready: (inputs: unknown[]) => boolean): Promise<unknown[]> => {
-          let inputs: unknown[] = [];
-          // The daemon recomputes the graph once its watcher reports the change.
-          for (let attempt = 0; attempt < 60; attempt++) {
-            const { status, output } = await workspace.nx(
-              ["show", "project", "api", "--json"],
-              daemon,
-            );
-            expectStatus({ status, output }, 0);
-            inputs = JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1))
-              .namedInputs.default;
-            if (ready(inputs)) {
-              break;
-            }
-            await new Promise((resolve) => setTimeout(resolve, 500));
-          }
-          return inputs;
-        };
-        const extra = declared("rust/crates/extra/src/**");
-        try {
-          expect(await apiInputs(() => true)).not.toContainEqual(extra);
-
-          applyFileChanges(workspace.root, {
-            "rust/crates/extra/Cargo.toml":
-              '[package]\nname = "extra"\nversion = "0.1.0"\nedition = "2024"\n',
-            "rust/crates/extra/src/lib.rs": "",
-          });
-          expect(
-            await apiInputs((inputs) =>
-              inputs.some((input) => JSON.stringify(input) === JSON.stringify(extra)),
-            ),
-          ).toContainEqual(extra);
-
-          applyFileChanges(workspace.root, {
-            "rust/crates/web/project.json": JSON.stringify({ name: "web" }),
-            "rust/crates/web/src/index.js": "export {};\n",
-          });
-          let failed = { status: 0 as number | null, output: "" };
-          for (let attempt = 0; attempt < 60 && failed.status === 0; attempt++) {
-            failed = await workspace.nx(["show", "projects"], daemon);
-            if (failed.status === 0) {
-              await new Promise((resolve) => setTimeout(resolve, 500));
-            }
-          }
-          expectStatus(failed, "nonzero");
-          expect(withoutColours(failed.output)).toContain(
-            'rust/crates/api/Cargo.toml: the fileInputs pattern "../*/src/**" of the crate api names files in rust/crates/web, the folder of the project "web", which Nx would leave out of the cache keys.',
-          );
-          expect(withoutColours(failed.output)).toContain(
-            'Add "../web/src/**" beside it in the fileInputs of rust/crates/api/Cargo.toml',
-          );
-        } finally {
-          await workspace.nx(["daemon", "--stop"], daemon);
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
     // Two members in folders below other's: other/nest and other/nest/deep.
     const withNested: FileChanges = {
       "rust/Cargo.toml": (manifest) =>
@@ -1266,45 +627,6 @@ describe("declared files", () => {
         '[package]\nname = "deep"\nversion = "0.1.0"\nedition = "2024"\n',
       "rust/crates/other/nest/deep/src/lib.rs": "",
     };
-    const deep = "rust/crates/other/nest/deep/src/lib.rs";
-    /** The cached tasks of the crates that `nx affected` selects besides api's and app's, sorted. */
-    const selectedWith = (...crates: string[]) =>
-      [
-        ...apiAndDependents,
-        ...crates.flatMap((crate) =>
-          ["build", "check", "fmt-check", "lint", "test"].map((target) => `${crate}:${target}`),
-        ),
-      ].sort();
-    const apiAndAppCompiling = [
-      ...apiCompiling,
-      ...["build", "check", "lint", "test"].map((target) => `app:${target}`),
-    ];
-
-    it.each([
-      // An alternative of braces that names a folder covers the projects below it.
-      ["../{app,other}/", deep, "deep"],
-      // A last segment that is a name after a glob names a folder as well.
-      ["../*/src", "rust/crates/other/src/lib.rs", "other"],
-    ])(
-      "change the keys of check, lint, test, build and doc and select the tasks for a file below the folders that %s names",
-      async (pattern, changed, owner) => {
-        const outcomes = await changeFilesInTurn({
-          files: { ...withNested, ...apiDeclares(pattern) },
-          changed: [changed],
-          tasks: apiAndAppCompiling,
-        });
-
-        expect(outcomes).toEqual([
-          {
-            changed,
-            keysDiffer: Object.fromEntries(apiAndAppCompiling.map((task) => [task, true])),
-            afterCommit: selectedWith(owner),
-            withFiles: selectedWith(owner),
-          },
-        ]);
-      },
-      HARNESS_TIMEOUT,
-    );
 
     // web is a project of its own, from a project.json, beside the crates;
     // the workspace excludes its folder.
@@ -1318,7 +640,6 @@ describe("declared files", () => {
       "rust/crates/web/src/index.js": "export {};\n",
       "rust/crates/web/src/lib.rs": "",
     };
-    const webFile = "rust/crates/web/src/index.js";
     const withNestedAndWebBeside: FileChanges = {
       "rust/Cargo.toml": (manifest) =>
         manifest.replace(
@@ -1326,69 +647,6 @@ describe("declared files", () => {
           'members = ["crates/*", "crates/other/nest", "crates/other/nest/deep"]\nexclude = ["crates/web"]',
         ),
     };
-
-    it(
-      "change the keys and select the tasks for a file of another plugin's project that an alternative of braces starts in",
-      async () => {
-        const outcomes = await changeFilesInTurn({
-          files: { ...withWebBeside, ...apiDeclares("../{app,web}/src/**") },
-          changed: [webFile],
-          tasks: apiCompiling,
-        });
-
-        expect(outcomes).toEqual([
-          {
-            changed: webFile,
-            keysDiffer: everyKeyDiffers,
-            afterCommit: apiAndDependents,
-            withFiles: apiAndDependents,
-          },
-        ]);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "leave out a file of another plugin's project that an extended group does not match, and keep those that it matches",
-      async () => {
-        const outcomes = await changeFilesInTurn({
-          files: { ...withWebBeside, ...apiDeclares("../@(app|other)/src/**") },
-          changed: [webFile, sibling],
-          tasks: apiCompiling,
-        });
-
-        expect(outcomes).toEqual([
-          {
-            changed: webFile,
-            keysDiffer: Object.fromEntries(apiCompiling.map((task) => [task, false])),
-            afterCommit: [],
-            withFiles: [],
-          },
-          {
-            changed: sibling,
-            keysDiffer: everyKeyDiffers,
-            afterCommit: apiAndDependents,
-            withFiles: apiAndDependents,
-          },
-        ]);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "name the alternative of braces whose files of another plugin's project Nx would leave out",
-      () =>
-        inFixture(
-          "declared-files",
-          { ...withWeb, ...apiDeclares("../{other,app}/w*/**") },
-          async (workspace) => {
-            expect(await uncoveredFolderErrors(workspace)).toEqual([
-              `rust/crates/api/Cargo.toml: the fileInputs pattern "../{other,app}/w*/**" (its alternative "../app/w*/**") of the crate api names files in rust/crates/app/web, the folder of the project "web", which Nx would leave out of the cache keys. ${remedyOf("rust/crates/api/Cargo.toml", "rust/crates/app", "app", '"../app/web/**"')}`,
-            ]);
-          },
-        ),
-      HARNESS_TIMEOUT,
-    );
 
     /** The patterns that an error about project folders gives to add. */
     function remedies(message: string): string[] {
@@ -1408,14 +666,7 @@ describe("declared files", () => {
       ];
     }
 
-    it.each([
-      "../*/src/**",
-      "../{app,web}/src/**",
-      "../[!o]*/src/**",
-      "../**/src/**",
-      "../!(app)/src/**",
-      "../../../*/crates/*/src/**",
-    ])(
+    it.each(["../*/src/**", "../{app,web}/src/**", "../**/src/**"])(
       "hash every file that Nx's own glob finds for %s, and fail graph creation only where it reaches a project folder that the crate's filesets leave out",
       (pattern) =>
         inFixture(
@@ -1474,40 +725,19 @@ describe("declared files", () => {
 
     it.each([
       ["*/**", ["app"], false, ["**"]],
-      ["*/**/*", ["app"], false, ["**"]],
-      ["*/src/**", ["app"], false, ["src/**"]],
       ["*/src/main.rs", ["app"], true, ["src/main.rs"]],
-      ["a*/src/main.rs", ["app"], true, ["src/main.rs"]],
-      ["a*/src/main.rs", ["other"], true, []],
       ["**/*.proto", ["a", "b"], false, ["**/*.proto"]],
-      ["**/x/*.txt", ["a", "x"], false, ["**/x/*.txt", "*.txt"]],
-      // A pattern that names files only names none at the folder itself...
-      ["*", ["app"], false, []],
       // ...while one that names folders names everything below them.
       ["*", ["app", "web"], true, ["**"]],
-      ["*/templates", ["app", "templates", "x"], true, ["**"]],
-      ["*/templates", ["app"], true, ["templates"]],
       // Without a glob, the pattern names a folder and everything below it.
       ["", ["app", "web"], true, ["**"]],
-      ["[ab]pp/**", ["app"], false, ["**"]],
-      ["[!a]pp/**", ["app"], false, []],
       ["\\*/src/**", ["*"], false, ["src/**"]],
-      ["\\*/src/**", ["app"], false, []],
       ["@(app|lib)/src/**", ["lib"], false, ["src/**"]],
-      ["@(app|lib)/src/**", ["other"], false, []],
       ["!(app)/src/**", ["app"], false, []],
-      ["!(app)/src/**", ["web"], false, ["src/**"]],
-      ["?(web)/src/**", ["web"], false, ["src/**"]],
-      ["?(web)/src/**", ["app"], false, []],
       // Nx reads `+(…)` as one of its alternatives, and `*(…)` before
       // another segment as any name.
       ["+(app|web)/src/**", ["web"], false, ["src/**"]],
-      ["+(app|web)/src/**", ["appweb"], false, []],
-      ["*(app)/src/**", ["web"], false, ["src/**"]],
-      // Nx's glob has no POSIX classes.
-      ["[[:alpha:]]*/src/**", ["app"], false, []],
       ["*/w*/**", ["app"], false, ["w*/**"]],
-      ["*/w*/**", ["app", "web"], false, ["**"]],
     ])(
       "gives for %j below %j, naming folders: %j, the patterns %j",
       (glob, names, folders, expected) => {

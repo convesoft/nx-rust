@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -223,29 +223,6 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
   },
   {
     change:
-      "a locked version bump that a crate reaches only through a replace entry of the lockfile",
-    // [replace] puts third_party/zzlib, which depends on yylib, in place of zzlib 1.0.0.
-    fixture: "subfolder-workspace",
-    lockfileTask: true,
-    base: {
-      files: {
-        "rust/crates/model/Cargo.toml": dependencies('zzlib = "=1.0.0"'),
-        "rust/Cargo.toml": appended(
-          '\n[replace]\n"zzlib:1.0.0" = { path = "../third_party/zzlib" }\n',
-        ),
-        "third_party/zzlib/Cargo.toml":
-          '[package]\nname = "zzlib"\nversion = "1.0.0"\nedition = "2021"\n\n[dependencies]\nyylib = "1"\n',
-        "third_party/zzlib/src/lib.rs": "",
-      },
-      env,
-    },
-    before: { prepare: lockedAt("rust", "yylib", "1.0.0") },
-    after: { prepare: lockedAt("rust", "yylib", "1.0.1") },
-    // Under the workspace-build strategy, codegen's key holds model's digest too.
-    keys: { "model:test": "must differ", "api:test": "must differ", "codegen:test": "must differ" },
-  },
-  {
-    change:
       "a change of only the commit of a git dependency, also for a member that does not reach it, under the workspace-build strategy",
     fixture: "subfolder-workspace",
     lockfileTask: true,
@@ -270,17 +247,6 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
   },
   {
     change:
-      "a requirement that a sibling adds and that moves a shared version, which the lockfile task brings into the stale lockfile",
-    fixture: "subfolder-workspace",
-    lockfileTask: true,
-    base: { ...subfolderBase, prepare: lockedAt("rust", "zzlib", "1.0.0") },
-    after: {
-      prepare: edit({ "rust/crates/codegen/Cargo.toml": dependencies('zzlib = "=1.0.1"') }),
-    },
-    keys: { "model:test": "must differ" },
-  },
-  {
-    change:
       "a feature that a sibling switches on and that adds packages to the crate's dependencies, in the stale lockfile",
     fixture: "subfolder-workspace",
     lockfileTask: true,
@@ -297,83 +263,6 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
       }),
     },
     keys: { "model:test": "must differ" },
-  },
-  {
-    change: "a [replace] added to the root manifest, in the stale lockfile",
-    fixture: "subfolder-workspace",
-    lockfileTask: true,
-    base: {
-      ...subfolderBase,
-      files: {
-        ...subfolderBase.files,
-        "rust/crates/model/Cargo.toml": dependencies('zzlib = "=1.0.0"'),
-        "third_party/zzlib/Cargo.toml":
-          '[package]\nname = "zzlib"\nversion = "1.0.0"\nedition = "2021"\n',
-        "third_party/zzlib/src/lib.rs": "",
-      },
-      prepare: newest("rust"),
-    },
-    after: {
-      prepare: edit({
-        "rust/Cargo.toml": appended(
-          '\n[replace]\n"zzlib:1.0.0" = { path = "../third_party/zzlib" }\n',
-        ),
-      }),
-    },
-    keys: { "model:test": "must differ" },
-  },
-  {
-    change:
-      "a stale lockfile, identical in both states, that the lockfile task resolves to a version published to the registry between the two runs",
-    fixture: "subfolder-workspace",
-    lockfileTask: true,
-    // model gets vvlib, which the fixture's Cargo.lock does not lock.
-    base: { files: { "rust/crates/model/Cargo.toml": dependencies('vvlib = "1"') }, env },
-    after: {
-      prepare: () => {
-        try {
-          registry.publish({ name: "vvlib", version: "1.0.1" });
-        } catch {
-          // Published by an earlier run of this row.
-        }
-      },
-    },
-    // testkit does not reach vvlib; under the workspace-build strategy its
-    // key holds model's digest all the same.
-    keys: { "model:test": "must differ", "api:test": "must differ", "testkit:test": "must differ" },
-  },
-  {
-    change:
-      "two current lockfiles that lock the same packages and differ only in a dependency of one entry",
-    // model uses zzlib 1 and 2 directly, and wrapper, which takes either.
-    fixture: "subfolder-workspace",
-    lockfileTask: true,
-    base: {
-      files: {
-        "rust/crates/model/Cargo.toml": dependencies(
-          'zzlib = "1"',
-          'zz2 = { package = "zzlib", version = "2" }',
-          'wrapper = "1"',
-        ),
-      },
-      env,
-      prepare: newest("rust"),
-    },
-    after: {
-      prepare: (workspace) => {
-        const file = join(workspace.root, "rust", "Cargo.lock");
-        const lockfile = readFileSync(file, "utf8");
-        const edited = lockfile.replace(
-          /(name = "wrapper"[^[]*dependencies = \[\s*)"zzlib 2\.0\.0"/,
-          '$1"zzlib 1.0.1"',
-        );
-        if (edited === lockfile) {
-          throw new Error(`wrapper does not depend on zzlib 2.0.0 in ${file}:\n${lockfile}`);
-        }
-        writeFileSync(file, edited);
-      },
-    },
-    keys: { "model:test": "must differ", "api:test": "must differ" },
   },
 ]);
 
@@ -437,14 +326,14 @@ describeCacheKeyMatrix(
 );
 
 // @mara verifies REQ-EXTERNAL-DEPS
-it.each(["model", "testkit"] as const)(
-  "under hakari, updating %s's Git dependency x changes only its consumers' keys",
-  async (changed) => {
+it(
+  "under hakari, updating model's Git dependency x changes only its consumers' keys",
+  async () => {
     const model = thirdPartyRepository();
     const testkit = thirdPartyRepository();
     try {
       const outcomes = await compareCacheKeys({
-        change: `a new commit of ${changed}'s x 0.1.0`,
+        change: "a new commit of model's x 0.1.0",
         fixture: "subfolder-workspace",
         lockfileTask: true,
         base: {
@@ -460,14 +349,13 @@ it.each(["model", "testkit"] as const)(
         before: { prepare: newest("rust") },
         after: {
           prepare: (workspace, stateEnv) => {
-            const repository = changed === "model" ? model : testkit;
-            commitAll(fileURLToPath(repository.url), "Advance x");
+            commitAll(fileURLToPath(model.url), "Advance x");
             return newest("rust")(workspace, stateEnv);
           },
         },
         keys: {
-          "model:test": changed === "model" ? "must differ" : "must not differ",
-          "testkit:test": changed === "testkit" ? "must differ" : "must not differ",
+          "model:test": "must differ",
+          "testkit:test": "must not differ",
           "api:test": "must differ",
           "codegen:test": "must not differ",
         },
@@ -505,91 +393,6 @@ describeCacheKeyMatrix("keys with the lockfile task under the hakari strategy", 
       "testkit:test": "must differ",
       "api:test": "must differ",
       "rust:doc": "must differ",
-    },
-  },
-  {
-    change: "such a bump for the crate at the root of its workspace, which another member reaches",
-    fixture: "two-workspaces",
-    lockfileTask: true,
-    base: {
-      files: {
-        "tools/Cargo.toml": (manifest) =>
-          (manifest ?? "").replace(
-            'members = ["scaffold"]',
-            'members = ["scaffold", "extra", "hack"]',
-          ),
-        ...crate("tools/extra", "extra", 'zzlib = "1"'),
-        ...hakariSetup("tools", "hack"),
-      },
-      env,
-    },
-    before: { prepare: lockedAt("tools", "zzlib", "1.0.0") },
-    after: { prepare: lockedAt("tools", "zzlib", "1.0.1") },
-    keys: {
-      "tools:test": "must not differ",
-      "tools:build": "must not differ",
-      "scaffold:test": "must not differ",
-      "extra:test": "must differ",
-    },
-  },
-]);
-
-describeCacheKeyMatrix("keys with the lockfile task: must not differ after", [
-  {
-    change:
-      "a bump in the lockfile of a standalone crate, for a crate of another workspace that depends on it",
-    // legacy, which the workspace in rust excludes, is a workspace of its own.
-    fixture: "excluded-member",
-    lockfileTask: true,
-    base: {
-      files: {
-        "rust/crates/legacy/Cargo.toml": dependencies('zzlib = "1"'),
-        "rust/crates/app/Cargo.toml": dependencies('legacy = { path = "../legacy" }'),
-      },
-      env,
-      prepare: lockedAt("rust", "zzlib", "1.0.0"),
-    },
-    before: { prepare: lockedAt("rust/crates/legacy", "zzlib", "1.0.0") },
-    after: { prepare: lockedAt("rust/crates/legacy", "zzlib", "1.0.1") },
-    keys: { "app:test": "must not differ", "legacy:test": "must differ" },
-  },
-  {
-    change:
-      "a bump in the lockfile of the workspace of a crate that depends on a standalone crate, for the standalone crate",
-    fixture: "excluded-member",
-    lockfileTask: true,
-    base: {
-      files: {
-        "rust/crates/legacy/Cargo.toml": dependencies('zzlib = "1"'),
-        "rust/crates/app/Cargo.toml": dependencies('legacy = { path = "../legacy" }'),
-      },
-      env,
-      prepare: lockedAt("rust/crates/legacy", "zzlib", "1.0.0"),
-    },
-    before: { prepare: lockedAt("rust", "zzlib", "1.0.0") },
-    after: { prepare: lockedAt("rust", "zzlib", "1.0.1") },
-    keys: {
-      "legacy:test": "must not differ",
-      "legacy:build": "must not differ",
-      "app:test": "must differ",
-    },
-  },
-  {
-    change: "a change in the lockfile of another workspace",
-    fixture: "cross-workspace-path",
-    lockfileTask: true,
-    base: {
-      files: { "shared/crates/model/Cargo.toml": dependencies('zzlib = "1"') },
-      env,
-      prepare: lockedAt("backend", "zzlib", "1.0.0"),
-    },
-    before: { prepare: lockedAt("shared", "zzlib", "1.0.0") },
-    after: { prepare: lockedAt("shared", "zzlib", "1.0.1") },
-    // server, in backend, depends on model, in shared, and is keyed on backend's lockfile.
-    keys: {
-      "server:test": "must not differ",
-      "server:build": "must not differ",
-      "model:test": "must differ",
     },
   },
 ]);

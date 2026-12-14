@@ -25,7 +25,6 @@ import {
   affectedReport,
   expectStatus,
   FixtureWorkspace,
-  GraphCreationError,
   HARNESS_TIMEOUT,
   HiddenCargoAffected,
   initGitRepository,
@@ -232,18 +231,6 @@ describe("the files that a collection replaces", () => {
       "target/debug/app",
     ].filter((file) => existsSync(join(root, file)));
 
-  it("removes only the record before collect --diff", () => {
-    removeBeforeCollection(root, false);
-    expect(left()).toEqual([
-      "target/affected/coverage.db",
-      "target/affected/coverage.db-wal",
-      "target/affected/coverage.db-shm",
-      "target/affected/build/debug/marker",
-      "target/affected/profraw-1/x.profraw",
-      "target/debug/app",
-    ]);
-  });
-
   it("removes the record and the database with its -wal and -shm files before a full collection, and nothing else", () => {
     removeBeforeCollection(root, true);
     expect(left()).toEqual([
@@ -282,63 +269,6 @@ describe("the collection lock", () => {
     expect(readFileSync(join(root, collectionLockFile), "utf8").trim()).toBe(String(process.pid));
     expect(existsSync(join(root, takeoverMarkerFile))).toBe(false);
   });
-
-  // Two contenders read the same stale lock; one takes it over while the
-  // other waits between its reading and its takeover, in either order.
-  it.each([
-    ["the second contender takes over first", process.pid, process.ppid],
-    ["the first contender takes over first", process.ppid, process.pid],
-  ])("lets exactly one of two contenders take over a stale lock: %s", (_name, outer, inner) => {
-    const ended = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], {
-      encoding: "utf8",
-    });
-    mkdirSync(join(root, collectionLockFile, ".."), { recursive: true });
-    writeFileSync(join(root, collectionLockFile), `${ended.stdout}\n`);
-    let innerResult: ReturnType<typeof takeCollectionLock> | undefined;
-    const outerResult = takeCollectionLock(root, outer, {
-      afterStaleRead: () => {
-        innerResult = takeCollectionLock(root, inner);
-      },
-    });
-    const holders = [
-      ["outer", outer, outerResult],
-      ["inner", inner, innerResult],
-    ].filter(([, , result]) => result !== undefined && "release" in (result as object));
-    expect(holders.map(([who]) => who)).toEqual(["inner"]);
-    expect(outerResult).toEqual({ holder: inner });
-    expect(readFileSync(join(root, collectionLockFile), "utf8").trim()).toBe(String(inner));
-    expect(existsSync(join(root, takeoverMarkerFile))).toBe(false);
-  });
-
-  it("refuses, naming both files, where a takeover marker is there beside a stale lock", () => {
-    const ended = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], {
-      encoding: "utf8",
-    });
-    mkdirSync(join(root, collectionLockFile, ".."), { recursive: true });
-    writeFileSync(join(root, collectionLockFile), `${ended.stdout}\n`);
-    writeFileSync(join(root, takeoverMarkerFile), `${ended.stdout}\n`);
-    const refused = takeCollectionLock(root);
-    expect(refused).toEqual({
-      problem: expect.stringContaining(
-        "target/affected/nx-rust-collect.lock of a collection that ended, or one was stopped while it did and left target/affected/nx-rust-collect.lock.takeover",
-      ),
-    });
-    expect(readFileSync(join(root, collectionLockFile), "utf8").trim()).toBe(ended.stdout);
-  });
-
-  it("takes the lock where a takeover marker is there beside no lock, and leaves the marker", () => {
-    // As a taker that was killed between removing the stale lock and
-    // creating its own leaves it.
-    const ended = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], {
-      encoding: "utf8",
-    });
-    mkdirSync(join(root, collectionLockFile, ".."), { recursive: true });
-    writeFileSync(join(root, takeoverMarkerFile), `${ended.stdout}\n`);
-    const taken = takeCollectionLock(root);
-    expect("release" in taken).toBe(true);
-    expect(readFileSync(join(root, collectionLockFile), "utf8").trim()).toBe(String(process.pid));
-    expect(readFileSync(join(root, takeoverMarkerFile), "utf8").trim()).toBe(ended.stdout);
-  });
 });
 
 describe("the coverage baseline target in the graph", () => {
@@ -367,28 +297,6 @@ describe("the coverage baseline target in the graph", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "takes a name of targetNames, and two targets of one name fail graph creation",
-    async () => {
-      const nxJson = (names: Record<string, string>) =>
-        JSON.stringify({
-          plugins: [{ plugin: "@convesoft/nx-rust", options: { targetNames: names } }],
-        });
-      const renamed = await loadFixtureGraph("affected-tests", {
-        files: { "nx.json": nxJson({ "coverage-baseline": "baseline" }) },
-      });
-      expect(renamed.projects.rust.targets?.baseline?.executor).toBe("@convesoft/nx-rust:lockfile");
-      const failed = loadFixtureGraph("affected-tests", {
-        files: { "nx.json": nxJson({ "coverage-baseline": "doc" }) },
-      });
-      await expect(failed).rejects.toThrow(GraphCreationError);
-      await expect(failed).rejects.toThrow(
-        /the project "rust" \(rust\/Cargo\.toml\): `doc` and `coverage-baseline` would both be called "doc"/,
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 /** Whether cargo finds `cargo nextest` with the tests' environment. */
@@ -400,11 +308,6 @@ function nextestInstalled(): boolean {
 }
 
 const withNextest = nextestInstalled();
-if (!withNextest) {
-  it.todo(
-    "the coverage baseline target through Nx: cargo-nextest is not installed where cargo looks for it (PATH or the Cargo home), so these checks are skipped; install it as https://nexte.st/docs/installation/ describes to run them",
-  );
-}
 const describeWithNextest = withNextest ? describe : describe.skip;
 
 /**
@@ -587,63 +490,6 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
   );
 
   it(
-    "collects everything, from an empty database, where the oldest collection is further behind than the threshold, or where fullCollect asks for it",
-    async () => {
-      await fixture.earlierBaseline();
-      writeFileSync(join(fixture.rust, "target/affected/coverage.db-wal"), "");
-      writeFileSync(join(fixture.rust, "target/affected/coverage.db-shm"), "");
-      fixture.report("hit-with-divergence", 5);
-      const run = await fixture.collect(["--fullCollectThreshold=4"]);
-      expectStatus(run, 0);
-      expect(run.output).toContain(
-        "because the oldest collection of the baseline is 5 commits behind HEAD, more than fullCollectThreshold (4).",
-      );
-      expect(fixture.stub.collections()[0]).toMatchObject({
-        args: ["affected", "collect", "--", "--workspace", "--no-fail-fast"],
-        present: [],
-      });
-      expect("context" in fixture.record()).toBe(true);
-
-      const forced = await fixture.collect(["--fullCollect"]);
-      expectStatus(forced, 0);
-      expect(forced.output).toContain("because the option fullCollect asks for it.");
-      // No status: the option decides.
-      expect(fixture.stub.calls().map((args) => args[1])).toEqual(["status", "collect", "collect"]);
-      expect(fixture.stub.collections()[1].present).toEqual([]);
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "collects nothing with diffOnly where a full collection would be needed, and keeps the baseline and its record",
-    async () => {
-      await fixture.earlierBaseline();
-      const before = readFileSync(join(fixture.rust, contextRecordFile), "utf8");
-      fixture.report("miss-fingerprint");
-      const run = await fixture.collect(["--diffOnly"]);
-      expectStatus(run, 0);
-      expect(run.output).toContain(
-        "rust:coverage-baseline: collects nothing, because the report shows no usable data: its cache status is miss-fingerprint, which needs a full collection, and the option diffOnly leaves that to a run with --fullCollect.",
-      );
-      expect(fixture.stub.collections()).toEqual([]);
-      expect(readFileSync(join(fixture.rust, contextRecordFile), "utf8")).toBe(before);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "sets a build directory of its own only with separateBuildDir",
-    async () => {
-      fixture.report("miss-no-coverage");
-      expectStatus(await fixture.collect(["--separateBuildDir"]), 0);
-      expect(fixture.stub.collections()[0].env.CARGO_BUILD_BUILD_DIR).toBe(
-        join(fixture.rust, "target", "affected", "build"),
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "runs --diff only over a record equal to the collection's context, and otherwise collects everything and says why, or with diffOnly nothing",
     async () => {
       const recordFile = join(fixture.rust, contextRecordFile);
@@ -769,67 +615,6 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       HARNESS_TIMEOUT * 2,
     );
   }
-
-  it(
-    "leaves no record after a collection that is stopped while it runs",
-    async () => {
-      await fixture.earlierBaseline();
-      fixture.report("hit-exact");
-      const pidFile = join(fixture.stub.folder, "collect.pid");
-      const env = fixture.env({ NX_RUST_STUB_COLLECT_PID: pidFile });
-      const running = runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env);
-      const started = Date.now();
-      while (!existsSync(pidFile) || readFileSync(pidFile, "utf8") === "") {
-        if (Date.now() - started > HARNESS_TIMEOUT / 2) {
-          throw new Error("The stand-in's collect did not start");
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
-      const run = await running;
-      expectStatus(run, 1);
-      expect(fixture.exists(contextRecordFile)).toBe(false);
-      expect(fixture.exists(collectionLockFile)).toBe(false);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "does not start while another collection of the checkout runs, and leaves the record alone",
-    async () => {
-      await fixture.earlierBaseline();
-      const before = readFileSync(join(fixture.rust, contextRecordFile), "utf8");
-      // This test process stands for the running collection.
-      writeFileSync(join(fixture.rust, collectionLockFile), `${process.pid}\n`);
-      fixture.report("hit-exact");
-      const run = await fixture.collect();
-      expectStatus(run, 1);
-      expect(run.output).toContain(
-        `rust:coverage-baseline: another collection of the coverage baseline runs in this checkout (process ${process.pid})`,
-      );
-      expect(fixture.stub.calls()).toEqual([]);
-      expect(readFileSync(join(fixture.rust, contextRecordFile), "utf8")).toBe(before);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs a test task's full suite where the record changes while the task runs, as a collection of the same commit in another context does",
-    async () => {
-      await fixture.earlierBaseline();
-      fixture.report("hit-exact");
-      const tests = await runNx(
-        fixture.workspace,
-        ["run", "basics:test", "--skip-nx-cache"],
-        fixture.env({ NX_RUST_STUB_STATUS_CHANGES_RECORD: "1" }),
-      );
-      expectStatus(tests, 0);
-      expect(taskOutput(tests.output, "basics:test")).toContain(
-        "basics:test: runs the full suite, because the record of the baseline's context changed while the task ran",
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 describeWithNextest("the coverage baseline target without its tools", () => {

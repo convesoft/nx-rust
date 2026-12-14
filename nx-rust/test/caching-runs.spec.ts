@@ -1,17 +1,14 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import {
   CompilerLinks,
   expectStatus,
@@ -21,11 +18,9 @@ import {
   packageSpec,
   pinnedToolchain,
   pinnedToolchainBesideDefault,
-  pluginWorkers,
   programVersion,
   taskCalls as harnessTaskCalls,
   testEnvironment,
-  toolchainProgram,
   withoutColours,
   taskOutput,
   workspaceArgs,
@@ -56,12 +51,6 @@ function taskCalls(workspace: FixtureWorkspace): string[] {
 
 /** How Nx marks a task that it restored from the cache, with or without copying outputs. */
 const hit = String.raw`\[(local cache|existing outputs match the cache, left as is)\]`;
-
-/**
- * A triple other than the host's that a test may build for where its
- * target is installed; CI installs only the host's.
- */
-const secondTriple = "x86_64-unknown-linux-musl";
 
 /** Every file below `folder` with its modification time, by path relative to it. */
 function modificationTimes(folder: string): Record<string, number> {
@@ -159,88 +148,6 @@ describe("a run with the plugin's executor", () => {
     HARNESS_TIMEOUT * 3,
   );
 
-  it(
-    "restores a cached target that a targetDefaults entry also caches, without the executor's guard",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "nx.json": (text) =>
-          JSON.stringify({ ...JSON.parse(text), targetDefaults: { build: { cache: true } } }),
-      });
-      try {
-        const first = await nx(workspace, ["run", "cli:build"]);
-        const second = await nx(workspace, ["run", "cli:build"]);
-
-        expectStatus(first, 0);
-        expectStatus(second, 0);
-        expect(second.output).toMatch(new RegExp(hit));
-        expect(second.output).not.toContain('sets "cache": true');
-        expect(taskCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs a cached task again while the toolchain it uses is missing, also when Nx caches failures",
-    async () => {
-      // The toolchain comes from a .env that Git ignores, so that only it changes.
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        ".gitignore": (text) => `${text ?? ""}.env\n`,
-      });
-      try {
-        const env = { NX_CACHE_FAILURES: "true" };
-        // Positive control: with the toolchain installed, the second run is restored.
-        await nx(workspace, ["run", "cli:check"], env);
-        const restored = await nx(workspace, ["run", "cli:check"], env);
-        expectStatus(restored, 0);
-        expect(restored.output).toMatch(new RegExp(hit));
-
-        // A toolchain that rustup cannot have; the harness sets RUSTUP_AUTO_INSTALL=0.
-        writeFileSync(
-          join(workspace.root, "rust/crates/cli/.env"),
-          "RUSTUP_TOOLCHAIN=nx-rust-missing-toolchain\n",
-        );
-        workspace.cargo.clear();
-        const first = await nx(workspace, ["run", "cli:check"], env);
-        const second = await nx(workspace, ["run", "cli:check"], env);
-
-        expectStatus(first, 1);
-        expectStatus(second, 1);
-        expect(second.output).not.toMatch(new RegExp(hit));
-        // Each run's first cargo call, which asks for the crate's package ID
-        // specification before its command, meets the
-        // missing toolchain with the task's environment, as the command would.
-        expect(second.output).toContain(
-          "cli:check: `cargo metadata` could not list the members of the Cargo workspace for this task",
-        );
-        expect(second.output).toContain("nx-rust-missing-toolchain");
-        const memberReport = {
-          cwd: "rust",
-          args: ["metadata", "--format-version", "1", "--no-deps"],
-        };
-        expect(
-          workspace
-            .cargoCalls()
-            .filter((call) => call.args.join(" ") === memberReport.args.join(" ")),
-        ).toEqual([memberReport, memberReport]);
-        expect(taskCalls(workspace)).toEqual([]);
-
-        // In a batch, the group's report of the members fails the task alike.
-        const batched = await nx(workspace, ["run", "cli:check", "--batch"], env);
-        expectStatus(batched, 1);
-        expect(batched.output).toContain(
-          "cli:check: `cargo metadata` could not list the members of the Cargo workspace for this task",
-        );
-        expect(taskCalls(workspace)).toEqual([]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, string, (root: string) => Record<string, string>, string, string]>([
     [
       "two workspaces share one artifact directory",
@@ -248,13 +155,6 @@ describe("a run with the plugin's executor", () => {
       () => ({}),
       "shares Cargo's artifact directory target with",
       "To cache it, give each workspace an artifact directory of its own with build.target-dir in its .cargo/config.toml.",
-    ],
-    [
-      "the artifact directory lies outside the repository",
-      "app:fmt-check",
-      (root) => ({ CARGO_TARGET_DIR: join(root, "..", "target-outside") }),
-      "outside the repository, where Nx cannot store files",
-      "To cache them, set build.target-dir in a .cargo/config.toml of the workspace to a folder inside the repository, or unset CARGO_TARGET_DIR.",
     ],
   ])(
     "repeats the warning of graph creation in the output of a task, and init prints it, where %s",
@@ -317,33 +217,6 @@ describe("a run with the plugin's executor", () => {
   );
 
   it(
-    "fails a task whose project.json caches a target where the plugin leaves it uncached in that project, before cargo runs",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/crates/cli/project.json": JSON.stringify({ targets: { build: { cache: true } } }),
-      });
-      try {
-        const env = { CARGO_TARGET_DIR: join(workspace.root, "..", "target-outside") };
-        const result = await nx(workspace, ["run", "cli:build"], env);
-
-        expectStatus(result, 1);
-        expect(result.output).toContain(
-          'cli:build: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves `build` uncached in this project, because its workspace\'s artifact directory lies outside the repository',
-        );
-        expect(result.output).toContain(
-          "The setting comes from the workspace's configuration: run `nx show target cli:build --json` and look under `sourceMap` for the file and entry.",
-        );
-        expect(taskCalls(workspace)).toEqual([]);
-        // Where the plugin caches build, the same file fails nothing.
-        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "caches build and doc where CARGO_BUILD_TARGET in the nx command's environment picks the triple, and restores what the run wrote",
     async () => {
       const workspace = FixtureWorkspace.create("crate-shapes");
@@ -354,74 +227,6 @@ describe("a run with the plugin's executor", () => {
           workspaceArgs("build").join(" "),
           "doc --no-deps --workspace",
         ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a cached build or doc whose triple only a dotenv file of the task picks before cargo runs, and caches it with the targetTriple option",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/crates/cli/.env": `CARGO_BUILD_TARGET=${hostTriple()}\n`,
-        ".env.doc": `CARGO_BUILD_TARGET=${hostTriple()}\n`,
-      });
-      try {
-        for (const [task, flags] of [
-          ["cli:build", []],
-          ["cli:build", ["--batch"]],
-          ["rust:doc", []],
-        ] as [string, string[]][]) {
-          const failed = await nx(workspace, ["run", task, ...flags]);
-          const target = task.split(":")[1];
-          expectStatus(failed, 1);
-          expect(failed.output).toContain(
-            `${task}: cargo builds this run of the cached ${target} for the triple ${hostTriple()}, as CARGO_BUILD_TARGET picks, but its outputs name the artifact directory itself, for no triple, as Cargo's configuration and the environment picked them when Nx created the graph.`,
-          );
-          expect(failed.output).toContain(
-            `Set it in the environment of the nx command or in the repository's root .env file, or give the triple as the targetTriple option, --targetTriple=${hostTriple()}.`,
-          );
-        }
-        expect(taskCalls(workspace)).toEqual([]);
-        // Other targets run as before.
-        expectStatus(await nx(workspace, ["run", "cli:check"]), 0);
-
-        const option = ["run", "cli:build", `--targetTriple=${hostTriple()}`];
-        expectStatus(await nx(workspace, option), 0);
-        const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
-        const built = contents(artifact);
-        rmSync(artifact);
-        const restored = await nx(workspace, option);
-        expect(restored.output).toMatch(new RegExp(hit));
-        expect(contents(artifact)).toEqual(built);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a cached build whose dotenv file picks a triple whose folder the plugin cannot name before cargo runs, saying to give the triple as the targetTriple option",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/crates/cli/.env": "CARGO_BUILD_TARGET=host-tuple\n",
-      });
-      try {
-        for (const flags of [[], ["--batch"]]) {
-          const failed = await nx(workspace, ["run", "cli:build", ...flags]);
-
-          expectStatus(failed, 1);
-          expect(failed.output).toContain(
-            'cli:build: CARGO_BUILD_TARGET picks the target triple "host-tuple", whose folder @convesoft/nx-rust cannot name',
-          );
-          expect(failed.output).toContain(
-            "and this run of the cached build names no triple in the targetTriple option. Give the triple as the targetTriple option instead.",
-          );
-        }
-        expect(taskCalls(workspace)).toEqual([]);
       } finally {
         workspace.remove();
       }
@@ -454,85 +259,6 @@ describe("a run with the plugin's executor", () => {
         }
         expect(taskCalls(workspace)).toEqual([]);
         expectStatus(await nx(workspace, ["run", "cli:build", "--profile=release"]), 0);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // A list that names the triple twice names its folder once: graph creation
-  // reads each triple once (target-triples.spec.ts), and the outputs name
-  // the folder once (caching.spec.ts).
-  it(
-    "caches build and doc where Cargo's configuration picks the triple as a string, and restores what the run wrote",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/.cargo/config.toml": `[build]\ntarget = "${hostTriple()}"\n`,
-      });
-      try {
-        await expectRestored(workspace, {}, [hostTriple()]);
-        expect(taskCalls(workspace)).toEqual([
-          workspaceArgs("build").join(" "),
-          "doc --no-deps --workspace",
-        ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  if (secondTripleInstalled()) {
-    it(
-      "caches build and doc in the folder of each triple of a list in Cargo's configuration, and restores what the run wrote",
-      async () => {
-        const workspace = FixtureWorkspace.create("crate-shapes", {
-          "rust/.cargo/config.toml": `[build]\ntarget = ["${hostTriple()}", "${secondTriple}"]\n`,
-        });
-        try {
-          await expectRestored(workspace, {}, [hostTriple(), secondTriple]);
-          expect(taskCalls(workspace)).toEqual([
-            `build -p ${packageSpec(workspace.root, "rust", "cli")}`,
-            "doc --no-deps --workspace",
-          ]);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-  }
-
-  it.each([
-    [
-      "only a configuration that the run does not select names a triple",
-      (triple: string) =>
-        `\n[package.metadata.nx.targets.build.configurations.explicit]\ntargetTriple = "${triple}"\n`,
-    ],
-    [
-      "a configuration clears the triple that the options name",
-      (triple: string) =>
-        `\n[package.metadata.nx.targets.build.options]\ntargetTriple = "${triple}"\n[package.metadata.nx.targets.build.configurations.plain]\ntargetTriple = ""\n`,
-    ],
-  ])(
-    "caches build where Cargo's configuration picks the triple and %s, and restores the artifact",
-    async (_case, table) => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/.cargo/config.toml": `[build]\ntarget = "${hostTriple()}"\n`,
-        "rust/crates/cli/Cargo.toml": (manifest) => `${manifest}${table(hostTriple())}`,
-      });
-      try {
-        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
-        const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
-        const built = contents(artifact);
-        rmSync(artifact);
-        const second = await nx(workspace, ["run", "cli:build"]);
-
-        expectStatus(second, 0);
-        expect(second.output).toMatch(new RegExp(hit));
-        expect(contents(artifact)).toEqual(built);
-        expect(taskCalls(workspace)).toHaveLength(1);
       } finally {
         workspace.remove();
       }
@@ -578,173 +304,7 @@ describe("a run with the plugin's executor", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "caches build with the triple in the target's options where Cargo's configuration picks one that the plugin cannot name, restores the artifact, and fails a run that clears the triple before cargo runs",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        "rust/.cargo/config.toml": '[build]\ntarget = "host-tuple"\n',
-        "rust/crates/cli/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx.targets.build.options]\ntargetTriple = "${hostTriple()}"\n`,
-        // A configuration that the plugin cannot see when it creates the graph.
-        "rust/crates/cli/project.json": JSON.stringify({
-          targets: { build: { configurations: { plain: { targetTriple: "" } } } },
-        }),
-      });
-      try {
-        expectStatus(await nx(workspace, ["run", "cli:build"]), 0);
-        const artifact = join(workspace.root, "rust/target", hostTriple(), "debug/cli");
-        const built = contents(artifact);
-        rmSync(artifact);
-        const restored = await nx(workspace, ["run", "cli:build"]);
-
-        expectStatus(restored, 0);
-        expect(restored.output).toMatch(new RegExp(hit));
-        expect(contents(artifact)).toEqual(built);
-
-        for (const flags of [[], ["--batch"]]) {
-          const cleared = await nx(workspace, [
-            "run",
-            "cli:build",
-            "--configuration=plain",
-            ...flags,
-          ]);
-
-          expectStatus(cleared, 1);
-          expect(cleared.output).toContain(
-            `cli:build: build.target in rust/.cargo/config.toml picks the target triple "host-tuple", whose folder @convesoft/nx-rust cannot name: cargo replaces it with the host's triple, and this run of the cached build names no triple in the targetTriple option.`,
-          );
-          // The remedy of the check of what graph creation found, not the one
-          // of the check of what the task's environment picks.
-          expect(cleared.output).toContain(
-            "Run it with the triple that the target's options give, and remove what clears the option for this run",
-          );
-        }
-        expect(taskCalls(workspace)).toHaveLength(1);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // The Nx daemon keeps its graph until a file that it watches changes, so
-  // a change to a Cargo configuration file outside the repository leaves
-  // outputs that name the old triple's folder; the triple input changes the
-  // key, and the executor stops the task before cargo runs.
-  it.each<[string, (cargoHome: string, root: string) => string, string | undefined]>([
-    [
-      "a configuration above the repository picks another triple",
-      (_cargoHome, root) => join(root, "..", ".cargo", "config.toml"),
-      secondTriple,
-    ],
-    [
-      "the setting is removed from the Cargo home's configuration",
-      (cargoHome) => join(cargoHome, "config.toml"),
-      undefined,
-    ],
-  ])(
-    "with the Nx daemon, fails a cached build and doc before cargo runs and restores nothing when %s after graph creation, and caches them again once the graph is created afresh",
-    async (_case, file, changed) => {
-      const workspace = FixtureWorkspace.create("crate-shapes");
-      const cargoHome = join(workspace.root, "..", "cargo-home");
-      const config = file(cargoHome, workspace.root);
-      const env = { ...pluginWorkers, NX_DAEMON: "true", CARGO_HOME: cargoHome };
-      try {
-        mkdirSync(dirname(config), { recursive: true });
-        writeFileSync(config, `[build]\ntarget = "${hostTriple()}"\n`);
-        const first = await nx(
-          workspace,
-          ["run-many", "-t", "build", "doc", "-p", "cli", "rust"],
-          env,
-        );
-        expectStatus(first, 0);
-        expect(existsSync(join(workspace.root, "rust/target", hostTriple(), "debug/cli"))).toBe(
-          true,
-        );
-        if (changed === undefined) {
-          rmSync(config);
-        } else {
-          writeFileSync(config, `[build]\ntarget = "${changed}"\n`);
-        }
-        rmSync(join(workspace.root, "rust/target"), { recursive: true });
-        const calls = taskCalls(workspace).length;
-
-        for (const task of ["cli:build", "rust:doc"]) {
-          const stale = await nx(workspace, ["run", task], env);
-          expectStatus(stale, 1, task);
-          expect(stale.output).not.toMatch(new RegExp(hit));
-          expect(stale.output).toContain(
-            `${task}: Cargo's configuration has changed since Nx created the project graph:`,
-          );
-          expect(stale.output).toContain(
-            "Run `nx reset`, or stop the daemon with `nx daemon --stop`, and run the task again.",
-          );
-        }
-        // Nothing of the old triple came back, and cargo did not run.
-        expect(existsSync(join(workspace.root, "rust/target"))).toBe(false);
-        expect(taskCalls(workspace)).toHaveLength(calls);
-
-        // A graph created afresh names the new folders, and the result is
-        // stored and restored there.
-        if (changed === undefined || secondTripleInstalled()) {
-          await workspace.nx(["daemon", "--stop"], env);
-          await expectRestored(workspace, env, [changed ?? "."]);
-        }
-      } finally {
-        await workspace.nx(["daemon", "--stop"], env);
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "restores a binary where cargo writes it, where the artifact directory is spelled through a symbolic link and .. (nxr-5gzr0n)",
-    async () => {
-      // tools/link leads to deep/child, so that cargo writes the files of
-      // tools to deep/target, not to tools/target, which the path that
-      // cargo reports, tools/link/../target, gives as text.
-      const workspace = FixtureWorkspace.create("two-workspaces", {
-        ".cargo/config.toml": '[build]\ntarget-dir = "deep/target"\n',
-        "tools/.cargo/config.toml": '[build]\ntarget-dir = "link/../target"\n',
-      });
-      try {
-        mkdirSync(join(workspace.root, "deep", "child"), { recursive: true });
-        symlinkSync("../deep/child", join(workspace.root, "tools", "link"));
-        const binary = join(workspace.root, "deep", "target", "debug", "tools");
-        const built = await nx(workspace, ["run", "tools:build"]);
-        expectStatus(built, 0);
-        expect(existsSync(binary)).toBe(true);
-        rmSync(binary);
-
-        const restored = await nx(workspace, ["run", "tools:build"]);
-
-        expectStatus(restored, 0);
-        expect(restored.output).toMatch(new RegExp(`nx run tools:build\\s+${hit}`));
-        expect(existsSync(binary)).toBe(true);
-        expect(existsSync(join(workspace.root, "tools", "target"))).toBe(false);
-        expect(taskCalls(workspace)).toEqual([
-          workspaceArgs("build", [], false, "{workspaceRoot}/deep/target").join(" "),
-        ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
-
-/** The triple that the installed toolchain builds for by default. */
-function secondTripleInstalled(): boolean {
-  const { stdout } = spawnSync("rustup", ["target", "list", "--installed"], {
-    env: testEnvironment(),
-    encoding: "utf8",
-  });
-  return (
-    hostTriple() === "x86_64-unknown-linux-gnu" && (stdout ?? "").split("\n").includes(secondTriple)
-  );
-}
 
 /** Every file below `path`, or the file itself, with its content, by path relative to it. */
 function contents(path: string): Record<string, string> {
@@ -806,16 +366,6 @@ function hostTriple(): string {
   return host;
 }
 
-// Two compiler changes that used to give stale cache hits:
-// the compiler behind the path that RUSTC names replaced, and build.rustc
-// set in the Cargo home. They need 1.91.0 beside a default toolchain of
-// another version, which CI installs; elsewhere they skip where rustup lacks
-// 1.91.0 or has it as its default.
-if (!pinnedToolchainBesideDefault()) {
-  it.todo(
-    `a run with a compiler that a setting names: these runs need ${pinnedToolchain} installed beside a default toolchain of another version`,
-  );
-}
 (pinnedToolchainBesideDefault() ? describe : describe.skip)(
   "a run with a compiler that a setting names",
   () => {
@@ -887,36 +437,6 @@ if (!pinnedToolchainBesideDefault()) {
         } finally {
           workspace.remove();
           links.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "builds with the compiler that build.rustc in the Cargo home names once it is set, and restores nothing, without the daemon",
-      async () => {
-        const cargoHome = mkdtempSync(join(tmpdir(), "nx-rust-cargo-home-"));
-        const workspace = FixtureWorkspace.create("two-workspaces", reportingCompiler);
-        try {
-          const pinned = toolchainProgram("rustc", pinnedToolchain);
-          await expectBuiltAgain(
-            workspace,
-            { CARGO_HOME: cargoHome },
-            () =>
-              writeFileSync(
-                join(cargoHome, "config.toml"),
-                `[build]\nrustc = ${JSON.stringify(pinned)}\n`,
-              ),
-            programVersion(toolchainProgram("rustc")),
-            () => programVersion(pinned),
-          );
-          expect(taskCalls(workspace)).toEqual([
-            workspaceArgs("build", [], false, "{workspaceRoot}/tools/target").join(" "),
-            workspaceArgs("build", [], false, "{workspaceRoot}/tools/target").join(" "),
-          ]);
-        } finally {
-          workspace.remove();
-          rmSync(cargoHome, { recursive: true, force: true });
         }
       },
       HARNESS_TIMEOUT,

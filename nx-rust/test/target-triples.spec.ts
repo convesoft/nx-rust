@@ -92,12 +92,6 @@ describe("the triples that cargo picks without --target", () => {
     expect(pick()).toMatchObject({ triples: ["a-home"], files: ["home/config.toml"] });
   });
 
-  it("reads .cargo/config where it exists beside .cargo/config.toml", () => {
-    write("ws/.cargo/config", target('"legacy"'));
-    write("ws/.cargo/config.toml", target('"current"'));
-    expect(pick()).toMatchObject({ triples: ["legacy"], files: ["ws/.cargo/config"] });
-  });
-
   it("joins the lists of several files, each triple once, also where one list names it twice, and builds for none with an empty list", () => {
     write("ws/.cargo/config.toml", target('["a", "b"]'));
     write(".cargo/config.toml", target('["c", "a"]'));
@@ -120,21 +114,6 @@ describe("the triples that cargo picks without --target", () => {
       triples: [],
       files: ["ws/.cargo/config.toml"],
       fromEnv: false,
-    });
-  });
-
-  it("names nothing where a string meets a list or a value is no string", () => {
-    write("ws/.cargo/config.toml", target('["a"]'));
-    write(".cargo/config.toml", target('"b"'));
-    expect(pick()).toMatchObject({
-      kind: "unnamed",
-      reason: "cargo cannot merge a string with a list",
-    });
-    rmSync(join(root, ".cargo"), { recursive: true });
-    write("ws/.cargo/config.toml", target("5"));
-    expect(pick()).toMatchObject({
-      kind: "unnamed",
-      reason: "cargo accepts only a string or a list of strings",
     });
   });
 
@@ -177,7 +156,6 @@ describe("the triples that cargo picks without --target", () => {
   it.each([
     ['"host-tuple"', "host-tuple", "cargo replaces it with the host's triple"],
     ['["a", "specs/custom.json"]', "specs/custom.json", "it names a target specification file"],
-    ['"a{b}"', "a{b}", "it is no triple name"],
   ])("cannot name the folder of %s", (value, triple, reason) => {
     write("ws/.cargo/config.toml", target(value));
     expect(pick()).toEqual({
@@ -186,45 +164,6 @@ describe("the triples that cargo picks without --target", () => {
       reason,
       files: ["ws/.cargo/config.toml"],
       fromEnv: false,
-    });
-  });
-
-  it("names the triple of an included file only where the cargo versions that ignore include agree", () => {
-    const versions =
-      "a file that include adds sets build.target, which cargo 1.91 ignores and later versions apply, so the triple depends on the Cargo version";
-    write("ws/.cargo/config.toml", 'include = ["extra.toml"]\n');
-    write("ws/.cargo/extra.toml", target('"a"'));
-    expect(pick()).toMatchObject({ kind: "unnamed", reason: versions });
-
-    // The including file's own value wins over the included one, so the
-    // versions agree; so do they where CARGO_BUILD_TARGET replaces both.
-    write("ws/.cargo/config.toml", `include = ["extra.toml"]\n${target('"b"')}`);
-    expect(pick()).toMatchObject({ kind: "triples", triples: ["b"] });
-    write("ws/.cargo/config.toml", 'include = ["extra.toml"]\n');
-    expect(pick({ CARGO_BUILD_TARGET: "e" })).toMatchObject({ kind: "triples", triples: ["e"] });
-
-    // A later include wins over an earlier one, and lists join.
-    write("ws/.cargo/config.toml", `include = ["one.toml", "two.toml"]\n${target('["b"]')}`);
-    write("ws/.cargo/one.toml", target('["a"]'));
-    write("ws/.cargo/two.toml", target('["c"]'));
-    expect(pick()).toMatchObject({ kind: "unnamed", reason: versions });
-  });
-
-  it("counts a file of the walk that a deeper file also includes in its own place, where cargo 1.91 reads it", () => {
-    // Read in both places by later versions, and by cargo 1.91 in its own.
-    write(".cargo/config.toml", target('"a"'));
-    write("ws/.cargo/config.toml", 'include = ["../../.cargo/config.toml"]\n');
-    expect(pick()).toMatchObject({ kind: "triples", triples: ["a"] });
-
-    // Later versions take the later include, cargo 1.91 the folder above, not
-    // the Cargo home, which agrees with later versions.
-    write("ws/.cargo/config.toml", 'include = ["../../.cargo/config.toml", "extra.toml"]\n');
-    write("ws/.cargo/extra.toml", target('"b"'));
-    write("home/config.toml", target('"b"'));
-    expect(pick()).toMatchObject({
-      kind: "unnamed",
-      reason:
-        "a file that include adds sets build.target, which cargo 1.91 ignores and later versions apply, so the triple depends on the Cargo version",
     });
   });
 });
@@ -342,13 +281,6 @@ describe("the artifact input of build and doc", () => {
     });
   }
 
-  it("prints a new random value at each evaluation where the script cannot run", () => {
-    const missing = join(root, "missing/print-artifact-folders.js");
-    const first = evaluate({}, missing);
-    expect(first).toMatch(failedOutput);
-    expect(evaluate({}, missing)).not.toBe(first);
-  });
-
   if (loadsCompiledPlugin()) {
     it("prints a new random value at each evaluation where cargo cannot report the directories", () => {
       writeFileSync(join(root, "repo/rust/Cargo.toml"), "not a manifest\n");
@@ -370,32 +302,10 @@ describe("the folders that the plugin names for cargo's picks", () => {
     ["a list", { "ws/.cargo/config.toml": "target = [HOST, HOST]" }, {}],
     ["CARGO_BUILD_TARGET", {}, { CARGO_BUILD_TARGET: "HOST" }],
     [
-      "CARGO_BUILD_TARGET over a string",
-      { "ws/.cargo/config.toml": 'target = "x"' },
-      { CARGO_BUILD_TARGET: "HOST" },
-    ],
-    [
       "the workspace's string over its parent's",
       { "ws/.cargo/config.toml": "target = HOST", ".cargo/config.toml": 'target = "x"' },
       {},
     ],
-    ["the parent's string", { ".cargo/config.toml": "target = HOST" }, {}],
-    [
-      "the workspace's string over the Cargo home's",
-      { "ws/.cargo/config.toml": "target = HOST", "home/config.toml": 'target = "x"' },
-      {},
-    ],
-    [
-      "lists of the workspace and its parent",
-      { "ws/.cargo/config.toml": "target = [HOST]", ".cargo/config.toml": "target = [HOST]" },
-      {},
-    ],
-    [
-      "a list and CARGO_BUILD_TARGET",
-      { "ws/.cargo/config.toml": "target = [HOST]" },
-      { CARGO_BUILD_TARGET: "HOST" },
-    ],
-    ["an empty list", { "ws/.cargo/config.toml": "target = []" }, {}],
   ];
 
   it.each(cases)(

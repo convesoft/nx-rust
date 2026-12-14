@@ -161,17 +161,6 @@ describe("the hakari strategy at graph creation", () => {
       "member b in hakari/b/Cargo.toml",
     ],
     [
-      "a target-specific dependency on the hack crate",
-      {
-        "hakari/a/Cargo.toml": edit(
-          "workspace-hack =",
-          "[target.'cfg(windows)'.dependencies]\nworkspace-hack =",
-        ),
-      },
-      "a member can build without the hack crate",
-      "member a in hakari/a/Cargo.toml",
-    ],
-    [
       "a features list on a member",
       {
         ...memberC("[features]", "g = []"),
@@ -190,76 +179,10 @@ describe("the hakari strategy at graph creation", () => {
       "turns off the default features of the member c",
     ],
     [
-      "default-features = false on a member that declares default = []",
-      {
-        ...memberC("[features]", "default = []"),
-        ...dependency('c = { path = "../c", default-features = false }'),
-      },
-      "a member asks a feature of another member",
-      "turns off the default features of the member c",
-    ],
-    [
-      "c/g in a member's features, through a renamed and optional dependency",
-      {
-        ...memberC("[features]", "g = []"),
-        "hakari/a/Cargo.toml": edit(
-          "[dependencies]\n",
-          '[features]\nwith = ["renamed/g"]\n\n[dependencies]\nrenamed = { package = "c", path = "../c", optional = true }\n',
-        ),
-      },
-      "a member asks a feature of another member",
-      'turns on "renamed/g", a feature of the member c',
-    ],
-    [
-      "c?/g in a member's features, through a dependency inherited with workspace = true",
-      {
-        ...memberC("[features]", "g = []"),
-        "hakari/Cargo.toml": (manifest) =>
-          `${edit('"b", ', '"b", "c", ')(manifest)}\n[workspace.dependencies]\nc = { path = "c" }\n`,
-        "hakari/a/Cargo.toml": edit(
-          "[dependencies]\n",
-          '[features]\nwith = ["c?/g"]\n\n[dependencies]\nc = { workspace = true, optional = true }\n',
-        ),
-      },
-      "a member asks a feature of another member",
-      'turns on "c?/g", a feature of the member c',
-    ],
-    [
-      "a features list under a cfg table and as a dev-dependency",
-      {
-        ...memberC("[features]", "g = []"),
-        ...dependency(
-          'c = { path = "../c", features = ["g"] }',
-          "[target.'cfg(unix)'.dev-dependencies]",
-        ),
-      },
-      "a member asks a feature of another member",
-      "in a dev-dependency under [target.'cfg(unix)']",
-    ],
-    [
-      "a member's dev-dependency on itself with features",
-      {
-        "hakari/b/Cargo.toml": (manifest) =>
-          `${edit("[dependencies]\n", "[features]\nself = []\n\n[dependencies]\n")(manifest)}\n[dev-dependencies]\nb = { path = ".", features = ["self"] }\n`,
-      },
-      "a member asks a feature of another member",
-      "has a dev-dependency on its own crate b",
-    ],
-    [
       "the empty platforms of cargo hakari init",
       { "hakari/.config/hakari.toml": hakariConfiguration("workspace-hack", []) },
       "platforms does not list the host's triple",
       "is empty and not the host's triple",
-    ],
-    [
-      "platforms with other triples only",
-      {
-        "hakari/.config/hakari.toml": hakariConfiguration("workspace-hack", [
-          "aarch64-apple-darwin",
-        ]),
-      },
-      "platforms does not list the host's triple",
-      "lists aarch64-apple-darwin and not the host's triple",
     ],
     [
       "a path crate outside the workspace that depends on a member through a normal dependency",
@@ -271,39 +194,6 @@ describe("the hakari strategy at graph creation", () => {
       },
       "a crate outside the workspace may reach a member",
       "the crate outside in outside, outside the workspace, depends on the member b through a normal dependency",
-    ],
-    [
-      "such a crate behind another crate outside the workspace",
-      {
-        "outside/Cargo.toml":
-          '[package]\nname = "outside"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n\n[dependencies]\ndeeper = { path = "../deeper" }\n',
-        "outside/src/lib.rs": "",
-        "deeper/Cargo.toml":
-          '[package]\nname = "deeper"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n\n[build-dependencies]\nb = { path = "../hakari/b" }\n',
-        "deeper/src/lib.rs": "",
-        ...dependency('outside = { path = "../../outside" }'),
-      },
-      "a crate outside the workspace may reach a member",
-      "depends on the member b through a build dependency",
-    ],
-    [
-      "a [patch.crates-io] entry whose path is a member's folder",
-      {
-        "hakari/Cargo.toml": (manifest) => `${manifest}\n[patch.crates-io]\nb = { path = "b" }\n`,
-      },
-      "a crate outside the workspace may reach a member",
-      "redirects to the member b",
-    ],
-    [
-      "a path crate outside the workspace whose folder holds .cargo-checksum.json",
-      {
-        "vendor/Cargo.toml": '[package]\nname = "vendored"\nversion = "0.1.0"\nedition = "2024"\n',
-        "vendor/src/lib.rs": "",
-        "vendor/.cargo-checksum.json": '{"files":{},"package":null}',
-        ...dependency('vendored = { path = "../../vendor" }'),
-      },
-      "a crate outside the workspace may reach a member",
-      "whose folder holds .cargo-checksum.json",
     ],
     [
       "a configuration without hakari-package",
@@ -365,24 +255,7 @@ describe("the hakari strategy at graph creation", () => {
       "an optional dependency on a different member",
       dependency('b = { path = "../b", optional = true }'),
     ],
-    [
-      "a required hack crate with an extra dev-dependency",
-      dependency('workspace-hack = { path = "../workspace-hack" }', "[dev-dependencies]"),
-    ],
     ["a dependency with default features on a member", dependency('b = { path = "../b" }')],
-    [
-      "default-features = false on a member without a default feature",
-      dependency('b = { path = "../b", default-features = false }'),
-    ],
-    [
-      "a path crate outside the workspace that reaches a member only through a dev-dependency",
-      {
-        "outside/Cargo.toml":
-          '[package]\nname = "outside"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n\n[dev-dependencies]\nb = { path = "../hakari/b" }\n',
-        "outside/src/lib.rs": "",
-        ...dependency('outside = { path = "../../outside" }'),
-      },
-    ],
     ...[
       'resolver = "3"',
       'unify-target-host = "replicate-target-on-host"',

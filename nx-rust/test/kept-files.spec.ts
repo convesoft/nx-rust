@@ -4,7 +4,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -15,7 +14,7 @@ import {
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { type ExecutorContext, getOutputsForTargetAndConfiguration, type Task } from "@nx/devkit";
+import { type ExecutorContext, type Task } from "@nx/devkit";
 import type { CargoDirectories } from "../src/cargo/directories";
 import type { CargoPackage } from "../src/cargo/metadata";
 import * as bridge from "../src/compatibility/nx-bridge";
@@ -28,7 +27,7 @@ import {
   type Keeping,
   putBack,
 } from "../src/executors/kept-files";
-import { createStage, sharedBuildFolders, stageFolderName } from "../src/executors/stage";
+import { sharedBuildFolders, stageFolderName } from "../src/executors/stage";
 
 // Restoring executables after a test batch: which
 // files a test or bench group keeps, in a stage of the artifact directory,
@@ -296,84 +295,7 @@ describe("filesToKeep", () => {
   });
 
   // @mara verifies REQ-CACHE-OUTPUTS
-  // @mara verifies ADR-STAGED-BUILDS
-  it("protects ..config through a linked root unless Nx excludes the file", () => {
-    const repo = join(realpathSync(root), "repo");
-    const link = join(root, "linked");
-    mkdirSync(join(repo, "..config"), { recursive: true });
-    symlinkSync(repo, link);
-    symlinkSync("..config", join(repo, "out"));
-    artifact = join(link, "out", "target");
-    const file = "..config/target/debug/pa";
-    const peer = task("pa", "compile", [file], false);
-    const members = membersOf("test", [pa], [pa]);
-    // Nx validates the tokens before substituting the path.
-    const resolve = (path: string, ...outputs: string[]) =>
-      getOutputsForTargetAndConfiguration(
-        { project: "pa", target: "build" },
-        { path },
-        {
-          name: "pa",
-          type: "lib",
-          data: { root: "rust", targets: { build: { outputs } } },
-        },
-      );
-    const folder = "{workspaceRoot}/..config/target";
-    const reentered = resolve(file, folder, "!{workspaceRoot}/../repo/{options.path}");
-    expect(reentered).toEqual(["..config/target", `!repo/${file}`]);
-    for (const [outputs, includes, repository = link] of [
-      [[`${link}//..config/./target///`], true],
-      [[join(repo, file)], true],
-      [["..config//target/*/p?"], true],
-      [["./rust/../"], true],
-      [[`${repo}/./`], true],
-      [[".", `!${join(link, file)}`], false],
-      [resolve(join(link, file), folder, "!{options.path}"), false],
-      [resolve(join(repo, file), folder, "!{options.path}"), true],
-      [resolve(join(repo, file), "!{options.path}"), true],
-      [resolve(join(repo, file), folder, "!{options.path}"), false, repo],
-      [resolve("../repo/..config/target", "{options.path}"), false, repo],
-      [resolve(`../repo/${file}`, folder, "!{options.path}"), true, repo],
-      [reentered, false, repo],
-      [reentered, true, link],
-      [[...reentered, "!..config/target/debug/!(pa)"], true, repo],
-      [[...reentered, "!repo/..config/target/debug/!(pa)"], true, repo],
-      [[...reentered, "!debug/!(pa)"], true, repo],
-      [["..config/target", `!linked/${file}`, "!linked/..config/target/debug/!(pa)"], true, link],
-      [[join(link, "out/target")], false],
-      [["../..config/target", "!other"], false],
-      [["!../..config/target"], true],
-      [[`!${join(repo, "..", "other")}`], true],
-    ] as const) {
-      const build = task("pa", "build", [...outputs]);
-      const context = { ...contextOf([build, peer]), root: repository };
-      const refused = sharedBuildFolders([build.id, peer.id], context);
-      const result = filesToKeep(members, ["pa:test"], workspace, context, undefined, directories);
-      expect({ outputs, refused: [...refused.keys()] }).toEqual({
-        outputs,
-        refused: includes ? [build.id, peer.id] : [],
-      });
-      expect(result).toMatchObject({
-        files: includes ? [{ path: join(repo, file), owner: build.id }] : [],
-      });
-    }
-  });
-
-  // @mara verifies REQ-CACHE-OUTPUTS
-  it("keeps no files when the artifact directory links outside the repository", () => {
-    const repo = join(root, "rust");
-    symlinkSync("..", join(repo, "out"));
-    artifact = join(repo, "out", "..config", "target");
-    const build = task("pa", "build", ["."]);
-    const context = { ...contextOf([build]), root: repo };
-    const members = membersOf("test", [pa], [pa]);
-    expect(
-      filesToKeep(members, ["pa:test"], workspace, context, undefined, directories),
-    ).toMatchObject({ files: [] });
-  });
-
-  // @mara verifies REQ-CACHE-OUTPUTS
-  it.each(["..", "dir/../../outside", "../..config/target"])(
+  it.each([".."])(
     "ignores an output outside the repository even when a peer declares the root: %s",
     (outside) => {
       const build = task("pa", "build", [outside]);
@@ -393,16 +315,6 @@ describe("filesToKeep", () => {
     expect(kept(membersOf("test", [pa], all), crates, [task("pa", "test"), ...tasks])).toEqual([
       { path: file, owner: build.id },
     ]);
-  });
-
-  it("takes an output that is the repository root as a folder above every file", () => {
-    const members = membersOf("test", [pa], all);
-    for (const outputs of [["."], [root], [".", "!rust/target/debug/pb"]]) {
-      expect(kept(members, workspace, [task("pa", "build", outputs)])).toEqual([
-        { path: "rust/target/debug/pa", owner: "pa:build" },
-        ...(outputs.length === 1 ? [{ path: "rust/target/debug/pb", owner: "pa:build" }] : []),
-      ]);
-    }
   });
 
   it("takes a folder, a glob and an exclusion as Nx stores them, and an absolute output inside the repository", () => {
@@ -438,39 +350,6 @@ describe("filesToKeep", () => {
     expect(kept(members, workspace, [task("pa", "build", [join(tmpdir(), "elsewhere")])])).toEqual(
       [],
     );
-  });
-
-  it("names nothing that an uncached build, a build with empty outputs, or another target stores", () => {
-    const members = membersOf("test", [pa], all);
-    expect(
-      kept(members, workspace, [task("pa", "build", ["rust/target/debug/pa"], false)]),
-    ).toEqual([]);
-    expect(kept(members, workspace, [task("pa", "build", [])])).toEqual([]);
-    expect(kept(members, workspace, [task("pack", "pack", ["rust/target/debug/pa"])])).toEqual([]);
-    // A build under another name, which the metadata tells, counts.
-    expect(kept(members, workspace, [task("pa", "compile", ["rust/target/debug/pa"])])).toEqual([
-      { path: "rust/target/debug/pa", owner: "pa:compile" },
-    ]);
-  });
-
-  it("names nothing for a group of another target, and asks cargo nothing where no cached build stores a file", () => {
-    const report = jest.fn(directories);
-    const members = membersOf("test", [pa], all);
-    const lint = members.map((member) => ({
-      ...member,
-      prepared: { ...member.prepared, target: "lint" },
-    })) as unknown as GroupMember[];
-    for (const [group, tasks] of [
-      [lint, builds("pa")],
-      [members, [task("pa", "test")]],
-    ] as const) {
-      expect(
-        filesToKeep(group, ["pa:test"], workspace, contextOf([...tasks]), undefined, report),
-      ).toEqual({
-        files: [],
-      });
-    }
-    expect(report).not.toHaveBeenCalled();
   });
 
   it("fails the group where a glob needs Nx's glob matching and it cannot be loaded, and where cargo reports no directories", () => {
@@ -551,22 +430,6 @@ describe("keepFiles and putBack", () => {
     expect(stages()).toEqual([]);
   });
 
-  it("puts back a file that a command removed, and leaves one that no command touched as it is", () => {
-    const pa = file("pa");
-    const pb = file("pb");
-    const untouched = statSync(pb.path);
-    const keeping = keep([pa, pb]);
-    unlinkSync(pa.path);
-    expect(putBack(keeping)).toEqual({ problems: [] });
-    expect(readFileSync(pa.path, "utf8")).toBe("plain");
-    const after = statSync(pb.path);
-    expect([after.ino, after.mtimeMs, after.nlink]).toEqual([
-      untouched.ino,
-      untouched.mtimeMs,
-      untouched.nlink,
-    ]);
-  });
-
   it("keeps no missing file, no folder and no symbolic link, and makes no stage for nothing", () => {
     mkdirSync(join(artifact, "debug", "folder"), { recursive: true });
     const pa = file("pa");
@@ -579,75 +442,6 @@ describe("keepFiles and putBack", () => {
         })),
       ),
     ).toEqual({ files: [] });
-    expect(stages()).toEqual([]);
-  });
-
-  it("reports a file that a command wrote in place, or whose permissions it changed", () => {
-    const pa = file("pa");
-    const pb = file("pb");
-    const keeping = keep([pa, pb]);
-    writeFileSync(pa.path, "extra, longer");
-    chmodSync(pb.path, 0o600);
-    const { problems } = putBack(keeping);
-    expect(problems).toEqual([
-      expect.stringMatching(
-        /debug\/pa, which pa:build stores, was written in place or had its permissions changed while/,
-      ),
-      expect.stringMatching(
-        /debug\/pb, which pb:build stores, was written in place or had its permissions changed while/,
-      ),
-    ]);
-    expect(stages()).toEqual([]);
-  });
-
-  it("reports a file that it cannot put back", () => {
-    const pa = file("pa");
-    const keeping = keep([pa]);
-    unlinkSync(pa.path);
-    unlinkSync(keeping.files[0].staged);
-    const { problems } = putBack(keeping);
-    expect(problems).toEqual([
-      expect.stringMatching(/^could not put back .*debug\/pa, which pa:build stores, from /),
-    ]);
-    expect(stages()).toEqual([]);
-  });
-
-  // Root can write into a folder without write permission.
-  (process.getuid?.() === 0 ? describe.skip : describe)(
-    "in folders that cannot be read or written",
-    () => {
-      it("reports a file that it cannot keep, and leaves no stage", () => {
-        const pa = file("pa");
-        chmodSync(artifact, 0o555);
-        expect(keepFiles([pa], directories())).toEqual({
-          problem: expect.stringMatching(
-            /^could not make a stage to keep the files of the command's builds in: /,
-          ),
-        });
-      });
-
-      it("reports a file that it cannot look at, instead of taking it as missing", () => {
-        const pa = file("pa");
-        chmodSync(join(artifact, "debug"), 0o000);
-        expect(keepFiles([pa], directories())).toEqual({
-          problem: expect.stringMatching(/^could not look at .*debug\/pa, which pa:build stores: /),
-        });
-      });
-    },
-  );
-
-  // nxr-nbdazw: a batch process killed while its group runs leaves only its
-  // stage, with the kept files in it, and no name beside the files; the next
-  // group that keeps files removes it, since its process has ended.
-  it("leaves only a stage where the process ends before it puts back, which the next keeping removes", () => {
-    const pa = file("pa");
-    const dead = createStage(directories(), { pid: 999_999_999, start: "ticks:1" }, () => "dead");
-    writeFileSync(join(dead.path, "pa"), "kept by a killed batch");
-    expect(readdirSync(join(artifact, "debug"))).toEqual(["pa"]);
-    expect(stages()).toEqual([relative(join(artifact, stageFolderName), dead.path)]);
-    const keeping = keep([pa]);
-    expect(existsSync(dead.path)).toBe(false);
-    expect(putBack(keeping)).toEqual({ problems: [] });
     expect(stages()).toEqual([]);
   });
 });

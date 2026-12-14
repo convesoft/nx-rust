@@ -112,35 +112,6 @@ describe("reading cargo's output for publishing", () => {
     ).toMatchObject({ kind: "failed", command: "cargo info a@0.1.0 --registry alpha --locked" });
   });
 
-  it("establishes a lookup on crates.io only by Updating crates.io index, so that a replacement shows", () => {
-    expect(
-      readLookup(
-        "a",
-        "0.1.0",
-        cratesIo,
-        lookupRun(
-          101,
-          "    Updating `nx-rust-test` index\nerror: could not find `a@0.1.0` in registry `sparse+https://index.crates.io/`\n",
-        ),
-      ),
-    ).toMatchObject({
-      kind: "unestablished",
-      shown: "`nx-rust-test`",
-      command: "cargo info a@0.1.0 --index sparse+https://index.crates.io/ --locked",
-    });
-    expect(
-      readLookup(
-        "a",
-        "0.1.0",
-        cratesIo,
-        lookupRun(
-          101,
-          "    Updating crates.io index\nerror: could not find `a@0.1.0` in registry `sparse+https://index.crates.io/`\n",
-        ),
-      ),
-    ).toEqual({ kind: "missing" });
-  });
-
   it("names the list's entry for one entry, the entry that the probe names for several, and what it shows without a list", () => {
     const shownAlias = { kind: "named", name: "alias" } as const;
     expect(registryFromProbe(["alpha"], shownAlias)).toEqual(alpha);

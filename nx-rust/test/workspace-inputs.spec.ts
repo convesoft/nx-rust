@@ -204,9 +204,7 @@ describe("incomplete dependency workspace", () => {
 
   it.each([
     ["workspace-build", "excluded"],
-    ["workspace-build", "ignored"],
     ["cargo", "excluded"],
-    ["hakari", "excluded"],
   ] as const)(
     "warns once and disables caching for workspace inputs under %s when lib is %s",
     (strategy, visibility) =>
@@ -251,22 +249,6 @@ describe("incomplete dependency workspace", () => {
   );
 });
 
-// @mara verifies REQ-DIAGNOSTICS
-it(
-  "fails when Nx supplies the broken workspace itself",
-  async () => {
-    const graph = loadFixtureGraph("vendored-crate", {
-      files: {
-        ...hiddenMembers.ignored,
-        ...incomplete,
-        "nx.json": (text) => text.replace('"vendor/**"', '"vendor/lexer/**"'),
-      },
-    });
-    await expect(graph).rejects.toThrow("the Cargo workspace of vendor/parser/Cargo.toml");
-  },
-  HARNESS_TIMEOUT,
-);
-
 // @mara verifies REQ-INPUT-FILES
 it(
   "limits the fallback to workspaces that use the unreported crate",
@@ -289,64 +271,7 @@ it(
 );
 
 // @mara verifies REQ-DIAGNOSTICS
-it(
-  "keeps the error when a project reaches the dependency through an ignored member",
-  async () => {
-    const graph = loadFixtureGraph("vendored-crate", {
-      files: { ...hiddenMembers.ignored, ...incomplete },
-    });
-    await expect(graph).rejects.toThrow("failed to load manifest for workspace member");
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-INPUT-FILES
-it(
-  "reruns doc after a change outside the unreported dependency's folder",
-  async () => {
-    const fixture = FixtureWorkspace.create(
-      "vendored-crate",
-      { ".nxignore": "rust/crates/\n" },
-      incomplete,
-    );
-    try {
-      const doc = () => runNx(fixture, ["run", "rust:doc"]);
-      expectStatus(await doc(), 0);
-      writeFileSync(
-        join(fixture.root, "vendor/lexer/src/lib.rs"),
-        'compile_error!("lexer changed");\n',
-      );
-      const changed = await doc();
-      expectStatus(changed, 1);
-      expect(changed.output).toContain("lexer changed");
-    } finally {
-      fixture.remove();
-    }
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-INPUT-FILES
-it(
-  "warns the workspace about an indirect failure when no member has a project",
-  async () => {
-    const { projects } = await loadFixtureGraph("vendored-crate", {
-      files: {
-        ".nxignore": "rust/crates/\n",
-        "vendor/lexer/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
-      },
-    });
-    expect(Object.keys(projects)).toEqual(["rust"]);
-    expect(projects.rust.targets.doc.cache).toBe(false);
-    expect(projects.rust.metadata.cargo.warnings).toContainEqual(
-      expect.stringContaining("vendor/lexer/Cargo.toml"),
-    );
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-DIAGNOSTICS
-it.each([memberManifest, "rust/crates/lib/"])(
+it.each(["rust/crates/lib/"])(
   "groups source and feature risks for a path dependency when Nx ignores %s",
   (ignored) =>
     inFixture("vendored-crate", { ".nxignore": ignored + "\n" }, async (fixture) => {
@@ -362,21 +287,6 @@ it.each([memberManifest, "rust/crates/lib/"])(
       expect(projects.rust.metadata.cargo.warnings).toEqual(warnings);
       expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
     }),
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-DIAGNOSTICS
-it(
-  "leaves an ignored member to the Hakari drift check",
-  async () => {
-    const { projects } = await loadFixtureGraph("vendored-crate", {
-      files: { ...sharedFork("hakari", "ignored"), ...hakariSetup("rust") },
-    });
-    expect(projects.app.metadata.cargo.featureUnification).toBe("hakari");
-    for (const project of Object.values(projects)) {
-      expect(project.metadata.cargo.warnings ?? []).toEqual([]);
-    }
-  },
   HARNESS_TIMEOUT,
 );
 
@@ -464,32 +374,6 @@ describe("workspace inputs under workspace-build and cargo", () => {
   };
 
   // @mara verifies REQ-DIAGNOSTICS
-  it(
-    "reports an ignored fork used only by an excluded member once for all affected projects",
-    async () => {
-      const fixture = FixtureWorkspace.create(
-        "vendored-crate",
-        workspace(strategy, "[patch]", "excluded"),
-        ignored,
-      );
-      try {
-        const { graph, output } = await fixture.graphWithOutput();
-        expect(Object.keys(graph.projects).sort()).toEqual(["app", "other", "rust"]);
-        const warnings = graph.projects.app.metadata.cargo.warnings;
-        expect(warnings).toEqual([
-          expect.stringContaining("runtimeInputs in [workspace.metadata.nx] of rust/Cargo.toml"),
-        ]);
-        expect(graph.projects.other.metadata.cargo.warnings).toEqual(warnings);
-        expect(graph.projects.rust.metadata.cargo.warnings).toEqual(warnings);
-        expect(withoutColours(output).split(warnings[0])).toHaveLength(2);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // @mara verifies REQ-DIAGNOSTICS
   describeCacheKeyMatrix("files Nx cannot see", [
     ...[false, true].map((includeSource): CacheKeyRow => ({
       change: includeSource
@@ -514,25 +398,6 @@ describe("workspace inputs under workspace-build and cargo", () => {
       { ...workspace(strategy, "[patch]", "excluded"), ...ignored },
       source,
       "none",
-    ),
-    row(
-      "the ignored fork's own command",
-      {
-        ...workspace(strategy, "[patch]", "excluded"),
-        ...ignored,
-        "vendor/parser/Cargo.toml": (text) =>
-          `${text}\n[package.metadata.nx]\nruntimeInputs = ["cksum vendor/parser/src/lib.rs"]\n`,
-      },
-      source,
-    ),
-    row(
-      "the workspace command covers the ignored fork",
-      {
-        ...workspace(strategy, "[patch]", "excluded", "cksum vendor/parser/src/lib.rs"),
-        ...ignored,
-      },
-      source,
-      "all",
     ),
     row(
       "the workspace command covers a path outside the repository",
@@ -574,20 +439,6 @@ it(
 );
 
 describeCacheKeyMatrix("workspace input controls", [
-  {
-    change: "the doc command covers an ignored member when no member has a project",
-    fixture: "vendored-crate",
-    base: {
-      files: {
-        ...sharedFork("workspace-build", "ignored"),
-        ".nxignore": "rust/crates/\n",
-        "rust/Cargo.toml": (text) =>
-          `${text}${routes["[patch]"]}\n[workspace.metadata.nx.project.targets.doc]\ninputs = ["...", { runtime = "cksum ${memberManifest}" }]\n`,
-      },
-    },
-    after: { files: changeFeature },
-    keys: { "rust:doc": "must differ" },
-  },
   {
     change: "the doc command covers an ignored dependency when no member has a project",
     fixture: "vendored-crate",

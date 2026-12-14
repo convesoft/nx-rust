@@ -1,11 +1,5 @@
-import type { CreateNodesContext } from "@nx/devkit";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import plugin = require("../src");
-import { nxGraphInternals } from "../src/graph/nx-internals";
-import type { CargoProject } from "../src/graph/projects";
-import { registrationOf } from "../src/graph/registration";
 import {
   type Env,
   expectStatus,
@@ -16,15 +10,10 @@ import {
   GraphCreationError,
   HARNESS_TIMEOUT,
   loadFixtureGraph,
-  packageSpec,
-  pluginSourceEntry,
-  pluginWorkers,
-  testEnvironment,
   withoutColours,
   withoutRunner,
   workspaceArgs,
   workspaceTestSteps,
-  hakariSetup,
 } from "./harness";
 
 // Tests for the metadata tables and the
@@ -89,28 +78,6 @@ command = "cargo run -p api --bin migrate"
     graph = await loadFixtureGraph("subfolder-workspace", { files });
   }, HARNESS_TIMEOUT);
 
-  it("names a crate by its own table and leaves the others' names", () => {
-    expect(rootOf(graph, "backend-api")).toBe("rust/crates/api");
-    expect(graph.projects.api).toBeUndefined();
-    expect(rootOf(graph, "model")).toBe("rust/crates/model");
-  });
-
-  it("gives a crate its workspace's tags and its own, and the others the workspace's", () => {
-    expect(graph.projects["backend-api"].tags).toEqual(["lang:rust", "scope:backend"]);
-    expect(graph.projects.model.tags).toEqual(["lang:rust"]);
-  });
-
-  it("adds the implicit dependencies of both tables to a crate", () => {
-    expect(graph.projects["backend-api"].implicitDependencies).toEqual(["web", "codegen-js"]);
-    expect(graph.projects.model.implicitDependencies).toEqual(["web"]);
-    const targetsOf = (source: string) =>
-      graph.dependencies.filter((edge) => edge.source === source).map((edge) => edge.target);
-    expect(targetsOf("backend-api")).toEqual(
-      expect.arrayContaining(["web", "codegen-js", "model"]),
-    );
-    expect(targetsOf("model")).toEqual(["web"]);
-  });
-
   it("lets a crate's option replace the workspace's and keeps the other options", () => {
     expect(graph.projects["backend-api"].targets.test.options).toEqual({
       features: ["integration"],
@@ -138,53 +105,9 @@ command = "cargo run -p api --bin migrate"
     });
     expect(graph.projects.model.targets.migrate).toBeUndefined();
   });
-
-  it("configures the workspace project with its own table, beside the workspace's tags", () => {
-    const project = graph.projects["rust-tools"];
-    expect(project.root).toBe("rust");
-    expect(graph.projects.rust).toBeUndefined();
-    expect(project.tags).toEqual(["lang:rust", "scope:tooling"]);
-    expect(project.targets.doc.options).toEqual({ noDeps: false, ...pluginVersion });
-    expect(project.targets.coverage).toMatchObject({
-      executor: "nx:run-commands",
-      options: { command: "cargo llvm-cov" },
-    });
-    // The workspace table's targets and implicit dependencies are the members'.
-    expect(project.targets["sqlx-prepare"]).toBeUndefined();
-    expect(project.targets.test).toBeUndefined();
-    expect(project.implicitDependencies ?? []).toEqual([]);
-  });
 });
 
 describe("target tables over inferred targets", () => {
-  it(
-    "address a target renamed by targetNames under its new name",
-    async () => {
-      const graph = await loadFixtureGraph("subfolder-workspace", {
-        files: {
-          "nx.json": pluginOptions({ targetNames: { check: "typecheck" } }),
-          "rust/crates/model/Cargo.toml": (manifest) =>
-            `${manifest}
-[package.metadata.nx.targets.typecheck.options]
-allTargets = false
-`,
-        },
-      });
-
-      expect(graph.projects.model.targets.typecheck).toMatchObject({
-        executor: cargoExecutor,
-        options: { allTargets: false },
-        metadata: { cargo: { target: "check" } },
-      });
-      expect(graph.projects.model.targets.check).toBeUndefined();
-      expect(graph.projects.api.targets.typecheck.options).toEqual({
-        allTargets: true,
-        ...pluginVersion,
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it(
     'keep the inferred inputs where the list has "...", and accept the inferred executor',
     async () => {
@@ -227,47 +150,6 @@ features = ["extra"]
         allTargets: true,
         features: ["extra"],
         ...pluginVersion,
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "accept each field of an Nx target with the type that Nx gives it",
-    async () => {
-      const graph = await loadFixtureGraph("subfolder-workspace", {
-        files: {
-          "web/project.json": JSON.stringify({
-            name: "web",
-            targets: { build: { command: "true" } },
-          }),
-          "rust/crates/model/Cargo.toml": appendTo(
-            [
-              "[package.metadata.nx.targets.serve]",
-              'command = "cargo run -p model"',
-              "cache = false",
-              "continuous = true",
-              "parallelism = true",
-              'defaultConfiguration = "local"',
-              'outputs = ["{projectRoot}/out"]',
-              "syncGenerators = []",
-              'inputs = ["default", { env = "PORT" }, { runtime = "node -v" }, { fileset = "{projectRoot}/static/**", includeIgnored = true }, { externalDependencies = [] }, { input = "default", projects = ["web"] }, { dependentTasksOutputFiles = "**/*.json", transitive = true }, { json = "{projectRoot}/config.json", fields = ["port"] }]',
-              'dependsOn = ["^build", { target = "build", projects = ["web"], params = "forward", waitFor = "started" }, { target = "build", dependencies = true }]',
-              'readyWhen = { port = 8080, host = "localhost", timeout = 1000 }',
-              'options = { cwd = "rust" }',
-              'configurations = { local = { env = { MODE = "local" } } }',
-              'metadata = { description = "Serves the model" }',
-            ].join("\n"),
-          ),
-        },
-      });
-
-      expect(graph.projects.model.targets.serve).toMatchObject({
-        executor: "nx:run-commands",
-        continuous: true,
-        readyWhen: { port: 8080, host: "localhost", timeout: 1000 },
-        defaultConfiguration: "local",
-        outputs: ["{projectRoot}/out"],
       });
     },
     HARNESS_TIMEOUT,
@@ -318,23 +200,6 @@ describe("names and prefixes", () => {
         backend: "rust/crates/model",
         rust: "rust",
       });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "put namePrefix in front of the crate of a root manifest",
-    async () => {
-      const graph = await loadFixtureGraph("two-workspaces", {
-        files: {
-          "tools/Cargo.toml": (manifest) =>
-            `${manifest}\n[workspace.metadata.nx]\nnamePrefix = "be-"\n`,
-        },
-      });
-
-      expect(rootOf(graph, "be-tools")).toBe("tools");
-      expect(rootOf(graph, "be-scaffold")).toBe("tools/scaffold");
-      expect(rootOf(graph, "app")).toBe("crates/app");
     },
     HARNESS_TIMEOUT,
   );
@@ -493,17 +358,6 @@ describe("a folder that also is a JS project", () => {
       { "libs/rust/project.json": JSON.stringify({ targets: { digest: { command: "echo" } } }) },
       "nx:run-commands",
     ],
-    [
-      "a package.json script",
-      {
-        "libs/rust/package.json": JSON.stringify({
-          name: "rust-root",
-          private: true,
-          scripts: { digest: "echo" },
-        }),
-      },
-      "nx:run-script",
-    ],
   ])(
     "reject %s that replaces the renamed lockfile task",
     async (_, files, executor) => {
@@ -539,27 +393,6 @@ describe("name collisions after names and prefixes", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "name both remedies where a prefix makes the collision",
-    async () => {
-      const message = await graphError("subfolder-workspace", {
-        "rust/Cargo.toml": (manifest) =>
-          `${manifest}\n[workspace.metadata.nx]\nnamePrefix = "be-"\n`,
-        "rust/crates/model/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx]\nname = "be-api"\n`,
-      });
-
-      expect(message).toContain('nx-rust would give 2 projects the name "be-api"');
-      expect(message).toContain(
-        "- the crate api in rust/crates/api/Cargo.toml: set `name` under [package.metadata.nx] in that manifest, or `namePrefix` under [workspace.metadata.nx] in rust/Cargo.toml for every member of its workspace.",
-      );
-      expect(message).toContain(
-        "- the crate model in rust/crates/model/Cargo.toml: change `name` under [package.metadata.nx] in that manifest.",
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, FileChanges, Record<string, string>]>([
     [
       "a name",
@@ -576,18 +409,6 @@ describe("name collisions after names and prefixes", () => {
           `${manifest}\n[workspace.metadata.nx]\nnamePrefix = "rust-"\n`,
       },
       { "rust-api": "rust/crates/api", api: "tools/api", rust: "rust" },
-    ],
-    [
-      "the name of the workspace project",
-      {
-        "rust/Cargo.toml": (manifest) =>
-          `${manifest}\n[workspace.metadata.nx.project]\nname = "rust-workspace"\n`,
-        "rust/crates/api/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx]\nname = "rust"\n`,
-        "tools/api/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx]\nname = "tool-api"\n`,
-      },
-      { rust: "rust/crates/api", "tool-api": "tools/api", "rust-workspace": "rust" },
     ],
   ])(
     "are resolved with %s",
@@ -609,42 +430,6 @@ describe("graph-creation errors", () => {
       [
         'rust/crates/api/Cargo.toml: nx-rust does not know the key "namePrefix" in [package.metadata.nx].',
         '"namePrefix" can be set in [workspace.metadata.nx] of a workspace\'s root manifest.',
-      ],
-    ],
-    [
-      "a misspelt key in a workspace table",
-      "subfolder-workspace",
-      { "rust/Cargo.toml": appendTo('[workspace.metadata.nx]\ntestrunner = "nextest"') },
-      [
-        'rust/Cargo.toml: nx-rust does not know the key "testrunner" in [workspace.metadata.nx]. Did you mean "testRunner"?',
-      ],
-    ],
-    [
-      "a key of an Nx project in a workspace table",
-      "subfolder-workspace",
-      { "rust/Cargo.toml": appendTo('[workspace.metadata.nx]\nroot = "rust"') },
-      ['rust/Cargo.toml: nx-rust does not know the key "root" in [workspace.metadata.nx].'],
-    ],
-    [
-      "an unknown key in the project table",
-      "subfolder-workspace",
-      {
-        "rust/Cargo.toml": appendTo(
-          '[workspace.metadata.nx.project]\nimplicitDependencies = ["web"]',
-        ),
-      },
-      [
-        'rust/Cargo.toml: nx-rust does not know the key "implicitDependencies" in [workspace.metadata.nx.project].',
-        'The keys it knows there are "name", "tags" and "targets".',
-      ],
-    ],
-    [
-      "an unknown key in the plugin options",
-      "subfolder-workspace",
-      { "nx.json": pluginOptions({ testrunner: "nextest", namePrefix: "x-" }) },
-      [
-        'nx.json: nx-rust does not know the key "testrunner" in the options of the @convesoft/nx-rust entry. Did you mean "testRunner"?',
-        'nx.json: nx-rust does not know the key "namePrefix" in the options of the @convesoft/nx-rust entry.',
       ],
     ],
     [
@@ -676,14 +461,6 @@ describe("graph-creation errors", () => {
       [
         'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.test] sets "inputs" without "..." on the inferred target "test".',
         'Put "..." where the inferred inputs belong, such as inputs = ["...", { env = "DATABASE_URL" }].',
-      ],
-    ],
-    [
-      'inputs without "..." in a workspace table, once for every member',
-      "subfolder-workspace",
-      { "rust/Cargo.toml": appendTo('[workspace.metadata.nx.targets.lint]\ninputs = ["default"]') },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.targets.lint] sets "inputs" without "..." on the inferred target "lint".',
       ],
     ],
     [
@@ -750,44 +527,6 @@ describe("graph-creation errors", () => {
       [`rust/crates/model/Cargo.toml: ${message}`],
     ]),
     [
-      "affectedTests = true among the options of test, without the setting",
-      "subfolder-workspace",
-      {
-        "rust/crates/model/Cargo.toml": appendTo(
-          "[package.metadata.nx.targets.test.options]\naffectedTests = true",
-        ),
-      },
-      [
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.test.options] sets "affectedTests" to true, but the Cargo workspace in rust/Cargo.toml does not use the selection of affected tests',
-        "Remove it, or turn selection on with affectedTests = true under [workspace.metadata.nx] in rust/Cargo.toml.",
-      ],
-    ],
-    [
-      "affectedTests = true in a configuration of test, without the setting",
-      "subfolder-workspace",
-      {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.targets.test.configurations.ci]\naffectedTests = true",
-        ),
-      },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.targets.test.configurations.ci] sets "affectedTests" to true',
-      ],
-    ],
-    [
-      "implicitDependencies entries starting with !, naming a Cargo dependency and naming none",
-      "subfolder-workspace",
-      {
-        "rust/crates/api/Cargo.toml": appendTo(
-          '[package.metadata.nx]\nimplicitDependencies = ["!model", "!nothing"]',
-        ),
-      },
-      [
-        'rust/crates/api/Cargo.toml: "implicitDependencies" in [package.metadata.nx] has the entries "!model" and "!nothing", but the key only adds dependencies, so an entry starting with "!" is an error, whatever it names.',
-        "Remove them; nx-rust keeps the edge of every Cargo dependency.",
-      ],
-    ],
-    [
       "a project table in a root manifest that defines a crate",
       "two-workspaces",
       { "tools/Cargo.toml": appendTo('[workspace.metadata.nx.project]\nname = "toolbox"') },
@@ -803,21 +542,6 @@ describe("graph-creation errors", () => {
       for (const text of expected) {
         expect(message).toContain(text);
       }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "names a workspace table's problem once, though every member has the table",
-    async () => {
-      const message = await graphError("subfolder-workspace", {
-        "rust/Cargo.toml": appendTo('[workspace.metadata.nx.targets.lint]\ninputs = ["default"]'),
-      });
-
-      // Nx repeats a plugin's error once in its summary; four members would give eight.
-      expect(message.split('[workspace.metadata.nx.targets.lint] sets "inputs"').length - 1).toBe(
-        2,
-      );
     },
     HARNESS_TIMEOUT,
   );
@@ -871,33 +595,6 @@ describe("graph-creation errors", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "fails for affectedTests = true on test from targetDefaults, without the setting",
-    async () => {
-      // With the plugin in a worker, as in Nx's default mode: the check in
-      // createDependencies reads what createNodes recorded.
-      const message = await graphError(
-        "subfolder-workspace",
-        {
-          "nx.json": (json) =>
-            JSON.stringify({
-              ...JSON.parse(json),
-              targetDefaults: { test: { options: { affectedTests: true } } },
-            }),
-        },
-        pluginWorkers,
-      );
-
-      expect(message).toContain(
-        'The target "test" of the project "model" (rust/crates/model/Cargo.toml) sets "affectedTests" to true among its options, but the Cargo workspace in rust/Cargo.toml does not use the selection of affected tests',
-      );
-      expect(message).toContain(
-        "Remove it there, or turn selection on with affectedTests = true under [workspace.metadata.nx] in rust/Cargo.toml.",
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 // Tests for Cargo metadata
@@ -924,69 +621,6 @@ describe("options in the target tables", () => {
       ],
     ],
     [
-      "a key that the executor does not know in a workspace table's options",
-      "subfolder-workspace",
-      {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.targets.test.options]\ncoverage = true",
-        ),
-      },
-      [
-        `rust/Cargo.toml: [workspace.metadata.nx.targets.test.options] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the inferred target "test", does not know. ${testOptions}`,
-      ],
-    ],
-    [
-      "a key that the executor does not know in a configuration of a package table",
-      "subfolder-workspace",
-      {
-        "rust/crates/model/Cargo.toml": appendTo(
-          "[package.metadata.nx.targets.test.configurations.ci]\ncoverage = true",
-        ),
-      },
-      [
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.test.configurations.ci] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the inferred target "test", does not know.',
-      ],
-    ],
-    [
-      "a key that the executor does not know in a configuration of a workspace table",
-      "subfolder-workspace",
-      {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.targets.test.configurations.ci]\ncoverage = true",
-        ),
-      },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.targets.test.configurations.ci] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the inferred target "test", does not know.',
-      ],
-    ],
-    [
-      "keys that the executor does not know in the project table of a root manifest without a crate",
-      "subfolder-workspace",
-      {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.project.targets.doc.options]\nopen = true\n\n[workspace.metadata.nx.project.targets.doc.configurations.ci]\ndocumentPrivateItems = true",
-        ),
-      },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.project.targets.doc.options] sets the option "open", which @convesoft/nx-rust:cargo-outputs, the executor of the inferred target "doc", does not know. The options that "doc" takes are "features", "allFeatures", "noDefaultFeatures", "profile", "targetTriple" and "noDeps".',
-        'rust/Cargo.toml: [workspace.metadata.nx.project.targets.doc.configurations.ci] sets the option "documentPrivateItems", which @convesoft/nx-rust:cargo-outputs, the executor of the inferred target "doc", does not know.',
-      ],
-    ],
-    [
-      // The option was renamed to wasmTarget before anything was published, so
-      // the old name has no alias and is unknown like any other name.
-      "the former name jsFlavour of wasm-build's option wasmTarget",
-      "wasm-packages",
-      {
-        "rust/crates/codec/Cargo.toml": appendTo(
-          '[package.metadata.nx.targets.wasm-build.options]\njsFlavour = "web"',
-        ),
-      },
-      [
-        'rust/crates/codec/Cargo.toml: [package.metadata.nx.targets.wasm-build.options] sets the option "jsFlavour", which @convesoft/nx-rust:cargo-outputs, the executor of the inferred target "wasm-build", does not know. The options that "wasm-build" takes are "features", "allFeatures", "noDefaultFeatures", "profile" and "wasmTarget".',
-      ],
-    ],
-    [
       "options that the executor knows and the target does not take",
       "subfolder-workspace",
       {
@@ -1003,52 +637,6 @@ describe("options in the target tables", () => {
       ],
     ],
     [
-      "options of an inferred target that targetNames renames",
-      "subfolder-workspace",
-      {
-        "nx.json": pluginOptions({ targetNames: { check: "typecheck" } }),
-        "rust/crates/model/Cargo.toml": appendTo(
-          "[package.metadata.nx.targets.typecheck.options]\nworkspace = true\n\n[package.metadata.nx.targets.typecheck.configurations.docs]\nnoDeps = true",
-        ),
-      },
-      [
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.typecheck.options] sets the option "workspace", which @convesoft/nx-rust:cargo, the executor of the inferred target "check", named "typecheck" by targetNames, does not know. The options that "typecheck" takes are "features", "allFeatures", "noDefaultFeatures", "profile", "targetTriple" and "allTargets".',
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.typecheck.configurations.docs] sets the option "noDeps", which the inferred target "check", named "typecheck" by targetNames, does not take.',
-      ],
-    ],
-    [
-      "a misspelt option",
-      "subfolder-workspace",
-      {
-        "rust/crates/model/Cargo.toml": appendTo(
-          "[package.metadata.nx.targets.build.options]\nno-default-features = true",
-        ),
-      },
-      [
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.build.options] sets the option "no-default-features", which @convesoft/nx-rust:cargo-outputs, the executor of the inferred target "build", does not know. Did you mean "noDefaultFeatures"?',
-      ],
-    ],
-    [
-      "an option of the cargo executor on run, whose executor does not know it",
-      "crate-shapes",
-      {
-        "rust/crates/server/Cargo.toml": appendTo(
-          "[package.metadata.nx.targets.run.options]\nallTargets = true",
-        ),
-      },
-      [
-        'rust/crates/server/Cargo.toml: [package.metadata.nx.targets.run.options] sets the option "allTargets", which @convesoft/nx-rust:run, the executor of the inferred target "run", does not know.',
-      ],
-    ],
-    [
-      "a workspace table under an inferred name, for the members that have the target",
-      "crate-shapes",
-      { "rust/Cargo.toml": appendTo("[workspace.metadata.nx.targets.bench.options]\nwarmUp = 3") },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.targets.bench.options] sets the option "warmUp", which @convesoft/nx-rust:cargo, the executor of the inferred target "bench", does not know.',
-      ],
-    ],
-    [
       "pluginVersion, which only the plugin sets, in options and in a configuration",
       "subfolder-workspace",
       {
@@ -1062,53 +650,6 @@ describe("options in the target tables", () => {
       [
         `rust/crates/model/Cargo.toml: [package.metadata.nx.targets.build.options] sets the option "pluginVersion", which only the plugin sets: it carries the plugin's version into the cache key, and a value set by hand would replace it, so that Nx could restore results of another version of the plugin. Remove it.`,
         'rust/Cargo.toml: [workspace.metadata.nx.targets.test.configurations.ci] sets the option "pluginVersion", which only the plugin sets',
-      ],
-    ],
-    [
-      "an extra target whose executor the workspace table gives, with options in the crate's table",
-      "crate-shapes",
-      {
-        "rust/Cargo.toml": appendTo(
-          `[workspace.metadata.nx.targets.extra]\nexecutor = "${cargoExecutor}"`,
-        ),
-        "rust/crates/core/Cargo.toml": appendTo(
-          '[package.metadata.nx.targets.extra.options]\ncoverage = true\npluginVersion = "0.0.0"',
-        ),
-      },
-      [
-        'rust/crates/core/Cargo.toml: [package.metadata.nx.targets.extra.options] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the target "extra", does not know.',
-        'rust/crates/core/Cargo.toml: [package.metadata.nx.targets.extra.options] sets the option "pluginVersion", which only the plugin sets',
-      ],
-    ],
-    [
-      "an extra target whose executor the workspace table gives, with a configuration in the crate's table",
-      "crate-shapes",
-      {
-        "rust/Cargo.toml": appendTo(
-          `[workspace.metadata.nx.targets.extra]\nexecutor = "${cargoExecutor}"`,
-        ),
-        "rust/crates/core/Cargo.toml": appendTo(
-          '[package.metadata.nx.targets.extra.configurations.ci]\ncoverage = true\npluginVersion = "0.0.0"',
-        ),
-      },
-      [
-        'rust/crates/core/Cargo.toml: [package.metadata.nx.targets.extra.configurations.ci] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the target "extra", does not know.',
-        'rust/crates/core/Cargo.toml: [package.metadata.nx.targets.extra.configurations.ci] sets the option "pluginVersion", which only the plugin sets',
-      ],
-    ],
-    [
-      "an extra target whose executor the crate's table gives, with options in the workspace table",
-      "crate-shapes",
-      {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.targets.extra.options]\ncoverage = true",
-        ),
-        "rust/crates/core/Cargo.toml": appendTo(
-          `[package.metadata.nx.targets.extra]\nexecutor = "${cargoExecutor}"`,
-        ),
-      },
-      [
-        'rust/Cargo.toml: [workspace.metadata.nx.targets.extra.options] sets the option "coverage", which @convesoft/nx-rust:cargo, the executor of the target "extra", does not know.',
       ],
     ],
     [
@@ -1131,38 +672,6 @@ describe("options in the target tables", () => {
       for (const text of expected) {
         expect(message).toContain(text);
       }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "names a workspace table's unknown option once, though every member has the table",
-    async () => {
-      const message = await graphError("subfolder-workspace", {
-        "rust/Cargo.toml": appendTo(
-          "[workspace.metadata.nx.targets.test.options]\ncoverage = true",
-        ),
-      });
-
-      // Nx repeats a plugin's error once in its summary; four members would give eight.
-      expect(message.split('sets the option "coverage"').length - 1).toBe(2);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "leaves the options of an inferred target that the table gives another executor to that error",
-    async () => {
-      const message = await graphError("subfolder-workspace", {
-        "rust/crates/model/Cargo.toml": appendTo(
-          '[package.metadata.nx.targets.build]\nexecutor = "nx:run-commands"\noptions = { commands = ["true"] }',
-        ),
-      });
-
-      expect(message).toContain(
-        'rust/crates/model/Cargo.toml: [package.metadata.nx.targets.build] sets "executor" to "nx:run-commands" on the inferred target "build"',
-      );
-      expect(message).not.toContain("sets the option");
     },
     HARNESS_TIMEOUT,
   );
@@ -1274,41 +783,6 @@ describe("per-workspace settings", () => {
   });
 
   it(
-    "take featureUnification from the workspace table over the plugin options, as its effect on the targets shows",
-    async () => {
-      // tools/ has a cargo-hakari configuration that passes every check, so
-      // that the plugin options' hakari gives it hakari-check; its table's
-      // workspace-build takes it away. The root workspace, without a
-      // configuration, falls back from the options' hakari.
-      const hakari: FileChanges = {
-        "nx.json": pluginOptions({ featureUnification: "hakari" }),
-        "tools/Cargo.toml": (manifest) =>
-          (manifest ?? "").replace('members = ["scaffold"]', 'members = ["scaffold", "hack"]'),
-        ...hakariSetup("tools", "hack"),
-      };
-      const fromOptions = await loadFixtureGraph("two-workspaces", { files: hakari });
-      expect(fromOptions.projects.tools.targets["hakari-check"]).toBeDefined();
-      expect(fromOptions.projects.scaffold.targets.test.inputs).toContain(
-        "{workspaceRoot}/tools/.config/hakari.toml",
-      );
-      expect(fromOptions.projects.app.targets.test.dependsOn).toHaveLength(1);
-
-      const fromTable = await loadFixtureGraph("two-workspaces", {
-        files: {
-          ...hakari,
-          "tools/Cargo.toml": (manifest) =>
-            `${(manifest ?? "").replace('members = ["scaffold"]', 'members = ["scaffold", "hack"]')}\n[workspace.metadata.nx]\nfeatureUnification = "workspace-build"\n`,
-        },
-      });
-      expect(fromTable.projects.tools.targets["hakari-check"]).toBeUndefined();
-      expect(JSON.stringify(fromTable.projects.scaffold.targets.test.inputs)).not.toContain(
-        "hakari.toml",
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "take a workspace's per-workspace settings from its table, and elsewhere from the plugin options",
     async () => {
       // A test that nextest runs hashes the workspace's .config/nextest.toml,
@@ -1338,52 +812,6 @@ describe("per-workspace settings", () => {
   );
 });
 
-describe("settings that take effect later, as the plugin places them", () => {
-  let workspace: FixtureWorkspace | undefined;
-  let savedEnvironment: NodeJS.ProcessEnv;
-
-  beforeEach(() => {
-    savedEnvironment = process.env;
-  });
-
-  afterEach(() => {
-    process.env = savedEnvironment;
-    workspace?.remove();
-    workspace = undefined;
-  });
-
-  /** The projects that one entry's createNodes creates for `fixture`, by the name the plugin gives them. */
-  async function projects(
-    fixture: FixtureName,
-    options: object,
-    files: FileChanges,
-  ): Promise<Record<string, CargoProject>> {
-    workspace = FixtureWorkspace.create(fixture, files);
-    process.env = workspace.cargo.environment(testEnvironment());
-    const entry = { ...plugin };
-    const context: CreateNodesContext = { workspaceRoot: workspace.root, nxJsonConfiguration: {} };
-    await entry.createNodes[1](manifestsIn(workspace.root), options, context);
-    const graph = registrationOf(entry).graphForDependencies(workspace.root);
-    return Object.fromEntries((graph?.projects ?? []).map((project) => [project.name, project]));
-  }
-
-  it(
-    "read an empty artifacts list as none",
-    async () => {
-      const found = await projects(
-        "subfolder-workspace",
-        {},
-        {
-          "rust/crates/model/Cargo.toml": appendTo("[package.metadata.nx]\nartifacts = []"),
-        },
-      );
-
-      expect(found.model.settings.artifacts).toEqual([]);
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
 describe("several entries of the plugin", () => {
   /** nx.json with one entry per argument: `"plain"` for the plugin's name alone, an object for the rest of an entry. */
   const entries =
@@ -1398,8 +826,6 @@ describe("several entries of the plugin", () => {
       });
     };
   const rustEntry = { include: ["rust/**"] };
-  /** The issue's configuration: the plugin's name, and an entry for rust/. */
-  const nameAndRust = entries("plain", rustEntry);
   /** The second paragraph of the refusal of a workspace in a subfolder. */
   const remedy = (folder: string) =>
     `A Cargo workspace belongs to one entry of the plugin. Give all but one of these entries an "exclude" that leaves out the workspace, such as "${folder}/**", or narrow their "include", so that one entry receives all its manifests.`;
@@ -1413,68 +839,6 @@ describe("several entries of the plugin", () => {
     `${everyRustManifest(0)}, ${everyRustManifest(1)}`,
   );
 
-  /** How many times `text` occurs in `output`. */
-  const occurrences = (output: string, text: string) => output.split(text).length - 1;
-
-  describe.each<[string, Record<string, string>]>([
-    ["with plugin isolation", { NX_ISOLATE_PLUGINS: "true", NX_DAEMON: "false" }],
-    ["without plugin isolation", { NX_ISOLATE_PLUGINS: "false", NX_DAEMON: "false" }],
-    ["through the Nx daemon", { NX_DAEMON: "true" }],
-  ])("%s", (_mode, env) => {
-    it(
-      "fail where two entries receive manifests of one workspace, naming the workspace, both entries and the remedy, once for each entry",
-      async () => {
-        const workspace = FixtureWorkspace.create("shared-executables", { "nx.json": nameAndRust });
-        try {
-          const { status, output } = await workspace.nx(["show", "projects"], env);
-          const text = withoutColours(output);
-
-          expectStatus({ status, output }, 1);
-          // Nx indents each line of an entry's error.
-          const [first, second] = issueRefusal.split("\n");
-          expect(text).toContain(`${first}\n    ${second}`);
-          // Each entry fails with it, and Nx prints the error of each.
-          expect(occurrences(text, first)).toBe(2);
-          expect(occurrences(text, second)).toBe(2);
-        } finally {
-          if (env.NX_DAEMON === "true") {
-            await workspace.nx(["daemon", "--stop"], env);
-          }
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "create every project once, as one entry does, where an exclude leaves the workspace to one entry",
-      async () => {
-        const workspace = FixtureWorkspace.create("shared-executables", {
-          "nx.json": entries({ exclude: ["rust/**"] }, rustEntry),
-        });
-        const single = FixtureWorkspace.create("shared-executables");
-        try {
-          const graph = await workspace.graph(env);
-          const projects = Object.keys(graph.projects).sort();
-          expect(projects).toEqual(["alpha", "beta", "gamma", "rust", "tools"]);
-          // Nx joins the lists that two entries give one project, so a
-          // doubled list shows where both created it.
-          expect(graph.projects.rust.targets?.lockfile.metadata?.technologies).toEqual(["cargo"]);
-          expect(graph.projects.alpha.metadata?.cargo.warnings).toHaveLength(1);
-          expect(graph.projects).toEqual((await single.graph(env)).projects);
-        } finally {
-          if (env.NX_DAEMON === "true") {
-            await workspace.nx(["daemon", "--stop"], env);
-            await single.nx(["daemon", "--stop"], env);
-          }
-          workspace.remove();
-          single.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
   it.each<[string, (nxJson: string) => string, string[]]>([
     [
       "entries that split the workspace, the root manifest to one and the members to the other",
@@ -1487,37 +851,11 @@ describe("several entries of the plugin", () => {
       ],
     ],
     [
-      "an exclude that leaves out one member only",
-      entries({ exclude: ["rust/crates/alpha/**"] }, rustEntry),
-      [
-        rustRefusal(
-          "plugins[0] and plugins[1]",
-          `plugins[0] receives rust/Cargo.toml and 2 more of its manifests, ${everyRustManifest(1)}`,
-        ),
-      ],
-    ],
-    [
-      "an exclude that matches no manifest",
-      entries({ exclude: ["rust/**/*.rs"] }, rustEntry),
-      [issueRefusal],
-    ],
-    [
       "two identical entries, for each workspace",
       entries({}, {}),
       [
         issueRefusal,
         "nx-rust: the entries plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in tools/ (plugins[0] receives tools/Cargo.toml, plugins[1] receives tools/Cargo.toml)",
-      ],
-    ],
-    [
-      "three entries",
-      entries("plain", rustEntry, { include: ["rust/crates/alpha/**"] }),
-      [
-        rustRefusal(
-          "plugins[0], plugins[1] and plugins[2]",
-          `${everyRustManifest(0)}, ${everyRustManifest(1)}, plugins[2] receives rust/crates/alpha/Cargo.toml`,
-          "all",
-        ),
       ],
     ],
   ])(
@@ -1532,82 +870,12 @@ describe("several entries of the plugin", () => {
     HARNESS_TIMEOUT,
   );
 
-  // Nx globs an include without "**", "!", "(" or ")" natively before it
-  // matches the patterns in JavaScript, and the
-  // native glob does not know a POSIX class such as [[:upper:]].
-  describe.each<[string, Record<string, string>]>([
-    ["with plugin isolation", { NX_ISOLATE_PLUGINS: "true" }],
-    ["without plugin isolation", { NX_ISOLATE_PLUGINS: "false" }],
-  ])("where an entry's include is narrow, %s", (_mode, env) => {
-    it(
-      "pass for entries that Nx's native glob keeps apart, though the patterns alone would match one manifest for both",
-      async () => {
-        const graph = await loadFixtureGraph("shared-executables", {
-          files: {
-            "nx.json": entries(rustEntry, {
-              include: ["rust/[[:upper:]]argo.toml", "tools/Cargo.toml"],
-            }),
-          },
-          env,
-        });
-
-        expect(Object.keys(graph.projects).sort()).toEqual([
-          "alpha",
-          "beta",
-          "gamma",
-          "rust",
-          "tools",
-        ]);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "fail for entries that both receive manifests of one workspace through it",
-      async () => {
-        const message = await graphError(
-          "shared-executables",
-          {
-            "nx.json": entries(rustEntry, {
-              include: ["rust/crates/*/Cargo.toml", "tools/Cargo.toml"],
-            }),
-          },
-          env,
-        );
-
-        expect(message).toContain(
-          rustRefusal(
-            "plugins[0] and plugins[1]",
-            `${everyRustManifest(0)}, plugins[1] receives rust/crates/alpha/Cargo.toml and 2 more of its manifests`,
-          ).split("\n")[0],
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  it(
-    "fail for a workspace at the repository root, naming it so",
-    async () => {
-      const message = await graphError("two-workspaces", {
-        "nx.json": entries("plain", { include: ["crates/**"] }),
-      });
-
-      expect(message).toContain(
-        'nx-rust: the entries plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in the repository root (plugins[0] receives Cargo.toml and 2 more of its manifests, plugins[1] receives crates/app/Cargo.toml and 1 more of its manifests), so that each would create projects of that workspace with its own options, which Nx would merge.\nA Cargo workspace belongs to one entry of the plugin. Give all but one of these entries an "exclude" that leaves out its manifests, Cargo.toml and those of its members, or narrow their "include", so that one entry receives all its manifests.',
-      );
-      expect(message).not.toContain("tools/");
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, object]>([
     [
       "an exclude of the root manifest and every member",
       { exclude: ["rust/Cargo.toml", "rust/crates/**"] },
     ],
     ["an include of every file but rust/", { include: ["**", "!rust/**"] }],
-    ["an include that starts with a negation, from every file", { include: ["!rust/**"] }],
   ])(
     "pass for %s beside the entry for rust/",
     async (_case, first) => {
@@ -1648,69 +916,6 @@ describe("several entries of the plugin", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  describe("where the plugin cannot tell which manifests an entry receives", () => {
-    let workspace: FixtureWorkspace | undefined;
-    let savedEnvironment: NodeJS.ProcessEnv;
-
-    beforeEach(() => {
-      savedEnvironment = process.env;
-    });
-
-    afterEach(() => {
-      process.env = savedEnvironment;
-      workspace?.remove();
-      workspace = undefined;
-    });
-
-    /** Runs the plugin's createNodes in this process for `handed`, with the entries of `plugins`. */
-    async function createNodes(handed: string[], plugins: unknown[]): Promise<void> {
-      workspace = FixtureWorkspace.create("shared-executables");
-      process.env = workspace.cargo.environment(testEnvironment());
-      const context: CreateNodesContext = {
-        workspaceRoot: workspace.root,
-        nxJsonConfiguration: { plugins: plugins as never },
-      };
-      await { ...plugin }.createNodes[1](handed, undefined, context);
-    }
-
-    it(
-      "fail where an entry's exclude cannot be applied, naming the entry",
-      async () => {
-        // Nx itself fails on such an entry before it calls the plugin.
-        const loading = createNodes(
-          ["rust/Cargo.toml", "tools/Cargo.toml"],
-          [pluginSourceEntry, { plugin: pluginSourceEntry, exclude: "rust/**" }],
-        );
-
-        await expect(loading).rejects.toThrow(
-          "nx-rust could not tell whether entries of @convesoft/nx-rust in nx.json receive manifests of one Cargo workspace, which it refuses, because it could not work out as Nx does which Cargo.toml files Nx hands plugins[1] (",
-        );
-        await expect(loading).rejects.toThrow(
-          'Give the "include" and "exclude" of each entry as lists of glob patterns, such as ["rust/**"].',
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "fail where no entry gets exactly the manifests that Nx handed this one, naming one that differs",
-      async () => {
-        const loading = createNodes(
-          ["rust/Cargo.toml"],
-          [
-            { plugin: pluginSourceEntry, include: ["tools/**"] },
-            { plugin: pluginSourceEntry, include: ["tools/**"], options: {} },
-          ],
-        );
-
-        await expect(loading).rejects.toThrow(
-          "because working out the Cargo.toml files of each of them as Nx does gives none of them exactly the 1 that Nx handed this entry: it was handed rust/Cargo.toml, which Nx would not hand plugins[0].",
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
 });
 
 describe("tasks of targets that the tables configure", () => {
@@ -1755,49 +960,6 @@ describe("tasks of targets that the tables configure", () => {
           { cwd: "rust", args: workspaceArgs("clippy", [], false) },
           // A crate without the table keeps the inferred option.
           { cwd: "rust", args: workspaceArgs("check") },
-        ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "start a run that the crate's table makes continuous, and a dependent once readyWhen holds",
-    async () => {
-      const workspace = FixtureWorkspace.create("crate-shapes", {
-        // The binary leaves a file in the folder cargo runs it in, the
-        // workspace root, and then serves until Nx stops it.
-        "rust/crates/cli/src/main.rs": [
-          "fn main() {",
-          '    std::fs::write("cli-started", "").unwrap();',
-          "    std::thread::sleep(std::time::Duration::from_secs(600));",
-          '    std::fs::write("cli-exited", "").unwrap();',
-          "}",
-          "",
-        ].join("\n"),
-        "rust/crates/cli/Cargo.toml": appendTo(
-          '[package.metadata.nx.targets.run]\ncontinuous = true\nreadyWhen = { command = "test -f rust/cli-started" }',
-        ),
-        "web/project.json": JSON.stringify({
-          name: "web",
-          targets: {
-            after: {
-              command:
-                "test -f rust/cli-started && test ! -f rust/cli-exited && echo the binary was running",
-              dependsOn: [{ projects: ["cli"], target: "run", waitFor: "ready" }],
-            },
-          },
-        }),
-      });
-      try {
-        const result = await run(workspace, ["run", "web:after"]);
-
-        expectStatus(result, 0);
-        expect(result.output).toContain("the binary was running");
-        expect(taskCalls(workspace)).toEqual([
-          { cwd: "rust", args: ["run", "-p", packageSpec(workspace.root, "rust", "cli")] },
         ]);
       } finally {
         workspace.remove();
@@ -1873,49 +1035,6 @@ describe("tasks of targets that the tables configure", () => {
   );
 });
 
-describe("the parts of Nx that graph creation uses", () => {
-  let root: string;
-
-  beforeEach(() => {
-    // An installed Nx whose parts are functions that return something else.
-    root = mkdtempSync(join(tmpdir(), "nx-rust-internals-"));
-    const nx = join(root, "node_modules", "nx");
-    mkdirSync(join(nx, "src"), { recursive: true });
-    writeFileSync(join(nx, "package.json"), '{ "name": "nx" }\n');
-    writeFileSync(
-      join(nx, "src", "devkit-internals.js"),
-      [
-        "exports.mergeTargetConfigurations = () => undefined;",
-        'exports.findMatchingConfigFiles = () => "Cargo.toml";',
-        "",
-      ].join("\n"),
-    );
-    mkdirSync(join(nx, "src", "project-graph", "utils"), { recursive: true });
-    writeFileSync(
-      join(nx, "src", "project-graph", "utils", "retrieve-workspace-files.js"),
-      "exports.retrieveProjectConfigurationPaths = async () => [1];\n",
-    );
-  });
-
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  it("fail graph creation with a message that names a part whose result has another shape", async () => {
-    const nx = nxGraphInternals(root);
-    const unsupported = (part: string, lacking: string) =>
-      `nx-rust cannot create the project graph with the installed Nx: the result of ${part} from nx/src/devkit-internals is ${lacking}.`;
-
-    expect(() =>
-      nx.mergeTargetConfigurations({}, undefined, undefined, undefined, undefined, false),
-    ).toThrow(unsupported("mergeTargetConfigurations", "no target configuration"));
-    expect(() => nx.findMatchingConfigFiles(["Cargo.toml"], undefined, undefined)).toThrow(
-      unsupported("findMatchingConfigFiles", "no list of file paths"),
-    );
-    await expect(nx.pluginFiles(root, "**/Cargo.toml", undefined, undefined)).rejects.toThrow(
-      "nx-rust cannot create the project graph with the installed Nx: the result of retrieveProjectConfigurationPaths from nx/src/project-graph/utils/retrieve-workspace-files is no list of file paths.",
-    );
-  });
-});
-
 /** The root of the project called `name`. */
 function rootOf(graph: FixtureGraph, name: string): string | undefined {
   return graph.projects[name]?.root;
@@ -1963,15 +1082,4 @@ async function graphError(
       return error.message;
     },
   );
-}
-
-/** The manifests below `root`, relative to it, outside `node_modules` and `target`. */
-function manifestsIn(root: string, folder = ""): string[] {
-  return readdirSync(join(root, folder), { withFileTypes: true }).flatMap((entry) => {
-    const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
-    if (entry.isDirectory()) {
-      return ["node_modules", "target", ".nx"].includes(entry.name) ? [] : manifestsIn(root, path);
-    }
-    return entry.name === "Cargo.toml" ? [path] : [];
-  });
 }

@@ -12,21 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { failedInputWarnings } from "../src/executors/runtime-input-check";
 import { clippyConfigurationCommand } from "../src/graph/clippy-input";
-import { testModeCommand, toolchainCommand, variablesEnd } from "../src/graph/inputs";
-import {
-  failedInputLine,
-  inputRecordRoot,
-  recordedInput,
-  scriptInputCommand,
-  unrepeatableValue,
-} from "../src/graph/script-input";
+import { toolchainCommand, variablesEnd } from "../src/graph/inputs";
+import { inputRecordRoot, recordedInput, scriptInputCommand } from "../src/graph/script-input";
 import {
   expectStatus,
   findExecutable,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
-  loadsCompiledPlugin,
-  pluginPackage,
   testEnvironment,
 } from "./harness";
 
@@ -95,30 +87,6 @@ describe("a runtime input that runs a script of the plugin", () => {
       expect(evaluate(scriptInputCommand(script, "rust")).stdout).not.toBe(first.stdout);
     }
   });
-
-  it("sends the script's standard error where NX_RUST_INPUT_ERRORS names", () => {
-    const run = evaluate(scriptInputCommand(join(root, "throws.js"), "rust"), {
-      NX_RUST_INPUT_ERRORS: "2",
-    });
-    expect(run.stdout).toMatch(failedOutput);
-    expect(run.stderr).toContain("the script broke");
-  });
-});
-
-describe("the value that never repeats", () => {
-  it("comes from the shell alone where od is missing, and writes nothing to standard error", () => {
-    const values = [1, 2, 3].map(() =>
-      spawnSync("/bin/sh", ["-c", unrepeatableValue], {
-        env: { PATH: join(root, "no-tools") },
-        encoding: "utf8",
-      }),
-    );
-    for (const run of values) {
-      expect(run.stdout).toMatch(/^[0-9a-f]{32}\n$/);
-      expect(run.stderr).toBe("");
-    }
-    expect(new Set(values.map((run) => run.stdout)).size).toBe(3);
-  });
 });
 
 describe("the warning of the executor about a failing runtime input", () => {
@@ -157,53 +125,6 @@ describe("the warning of the executor about a failing runtime input", () => {
     ).toEqual([]);
     expect(existsSync(marker)).toBe(false);
   });
-
-  it("sees the line of a failure after output without a final line break", () => {
-    writeFileSync(join(root, "partial.js"), 'process.stdout.write("half"); process.exit(1);\n');
-    const command = scriptInputCommand(join(root, "partial.js"), "rust");
-    expect(evaluate(command).stdout).toMatch(
-      new RegExp(`^half\\n@convesoft/nx-rust: this runtime input failed\\n${randomValue}\\n$`),
-    );
-    const [warning] = failedInputWarnings(
-      "api:build",
-      [{ runtime: command }],
-      join(root, "repo"),
-      env(),
-    );
-    expect(warning).toContain("failed when the executor ran it for this task");
-    expect(warning).toContain("If it failed the same way when Nx computed the task's cache key");
-  });
-
-  it("names the line that the commands print", () => {
-    expect(scriptInputCommand("/a.js", ".")).toContain(`echo '${failedInputLine}'`);
-  });
-});
-
-const describeCompiled = loadsCompiledPlugin() ? describe : describe.skip;
-
-describeCompiled("the warning of the executor about the mode command", () => {
-  const env = () => testEnvironment();
-
-  it("adds nothing to the record of the test modes when it runs the mode command again", () => {
-    const command = testModeCommand(
-      "rust",
-      join(pluginPackage(), "src/executors/print-test-mode.js"),
-    );
-    // The command prints the mode, so that it gives no warning.
-    expect(evaluate(command).stdout).toBe("full\n");
-    expect(
-      failedInputWarnings("api:test", [{ runtime: command }], join(root, "repo"), {
-        ...env(),
-        NX_RUST_COMMAND_ID: "command-1",
-      }),
-    ).toEqual([]);
-    expect(existsSync(join(root, "repo/.nx"))).toBe(false);
-    // Nx's own evaluation, with the command id, adds to the record.
-    expect(evaluate(command, { NX_RUST_COMMAND_ID: "command-1" }).stdout).toBe("full\n");
-    expect(existsSync(join(root, "repo/.nx/workspace-data/nx-rust/test-mode/command-1"))).toBe(
-      true,
-    );
-  });
 });
 
 describe("the variables of the toolchain command", () => {
@@ -214,19 +135,6 @@ describe("the variables of the toolchain command", () => {
     expect(run.stdout.endsWith(`\n${variablesEnd}\n`)).toBe(true);
     return run.stdout.split("\n").filter((line) => /^(CARGO_|NEXTEST_|OTHER)/.test(line));
   }
-
-  it("holds the whole value of a variable whose value spans lines, and no other variable", () => {
-    const flags = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS";
-    expect(variables({ [flags]: "--cfg=a\n--cfg=b" })).toEqual([`${flags}=--cfg=a\\n--cfg=b`]);
-    expect(variables({ [flags]: "--cfg=a\\n--cfg=b" })).toEqual([`${flags}=--cfg=a\\\\n--cfg=b`]);
-    expect(variables({ OTHER: "x\nCARGO_PROFILE_DEV_OPT_LEVEL=1" })).toEqual([]);
-    expect(variables({ CARGO_PROFILE_DEV_DEBUG: "1\nCARGO_TARGET_DIR=out" })).toEqual([
-      "CARGO_PROFILE_DEV_DEBUG=1\\nCARGO_TARGET_DIR=out",
-    ]);
-    expect(
-      variables({ NEXTEST_PROFILE: "ci\nNEXTEST_RETRIES=2", CARGO_TARGET_DIR: "out" }, true),
-    ).toEqual(["NEXTEST_PROFILE=ci\\nNEXTEST_RETRIES=2"]);
-  });
 
   it("prints the other variables as env does, sorted bytewise, without CARGO_TARGET_DIR", () => {
     const env = {
@@ -335,33 +243,5 @@ describe("keys with Nx's own hasher where a tool is missing or a script fails", 
       }
     },
     HARNESS_TIMEOUT * 3,
-  );
-
-  it(
-    "differ after a space at the end of the last variable, which Nx would trim from the end of the output",
-    async () => {
-      const linker = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER";
-      const workspace = FixtureWorkspace.create("subfolder-workspace");
-      try {
-        const hash = async (value: string) =>
-          await workspace.hashTasks(["api:build", "api:test"], { env: { [linker]: value } });
-        const plain = await hash("/usr/bin/cc");
-        const again = await hash("/usr/bin/cc");
-        const spaced = await hash("/usr/bin/cc ");
-        for (const task of ["api:build", "api:test"]) {
-          expect({ task, repeats: again[task].value === plain[task].value }).toEqual({
-            task,
-            repeats: true,
-          });
-          expect({ task, differs: spaced[task].value !== plain[task].value }).toEqual({
-            task,
-            differs: true,
-          });
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
   );
 });

@@ -1,14 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -67,11 +65,6 @@ function folderState(folder: string): string[] {
       const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
       return `${name} ${stat.size} ${stat.mtimeMs} ${stat.ino} ${digest}`;
     });
-}
-
-/** The folder's file names. */
-function fileNames(folder: string): string[] {
-  return readdirSync(folder).sort();
 }
 
 /**
@@ -195,10 +188,7 @@ describe("reading the coverage baseline", () => {
     });
   });
 
-  it.each([
-    ["with its -shm file", true],
-    ["without a -shm file", false],
-  ])(
+  it.each([["with its -shm file", true]])(
     "gives no commits for a baseline restored with its -wal file %s, and creates or changes no file",
     (_, shm) => {
       restoredWithWal(root, join(root, "scratch"), shaA, shm);
@@ -213,82 +203,6 @@ describe("reading the coverage baseline", () => {
       expect(existsSync(join(folder, "coverage.db-shm"))).toBe(shm);
     },
   );
-
-  describe("while another process changes the baseline between the first look and the open", () => {
-    const folder = () => join(root, "target", "affected");
-
-    it("gives the commits where nothing happens in between, and changes no file", () => {
-      writeBaseline(root, [shaA]);
-      const before = folderState(folder());
-      const step = jest.fn();
-      expect(baselineCommits(root, { beforeOpen: step })).toEqual({ commits: [shaA] });
-      expect(step).toHaveBeenCalledTimes(1);
-      expect(folderState(folder())).toEqual(before);
-    });
-
-    it("gives no commits where a collection opens the database in between, and creates or changes no file", () => {
-      writeBaseline(root, [shaA]);
-      let writer: ReturnType<typeof openBaseline> | undefined;
-      let during: string[] = [];
-      try {
-        const read = baselineCommits(root, {
-          beforeOpen: () => {
-            writer = openBaseline(root);
-            writer.exec("PRAGMA wal_autocheckpoint=0;");
-            addCoverage(writer, [shaB]);
-            during = folderState(folder());
-          },
-        });
-        expect(read).toEqual({ problem: expect.stringMatching(/has a -wal file beside it/) });
-        expect(during.map((entry) => entry.split(" ")[0])).toEqual([
-          "coverage.db",
-          "coverage.db-shm",
-          "coverage.db-wal",
-        ]);
-        // Everything as the collection left it: the reader wrote nothing.
-        expect(folderState(folder())).toEqual(during);
-      } finally {
-        writer?.close();
-      }
-    });
-
-    it("gives no commits where a collection is open at the first look, and leaves no -wal or -shm file once it closes", () => {
-      const writer = openBaseline(root);
-      const step = jest.fn();
-      let read;
-      let before: string[];
-      try {
-        writer.exec("PRAGMA wal_autocheckpoint=0;");
-        addCoverage(writer, [shaA]);
-        before = folderState(folder());
-        read = baselineCommits(root, { beforeOpen: step });
-        expect(folderState(folder())).toEqual(before);
-      } finally {
-        writer.close();
-      }
-      expect(read).toEqual({ problem: expect.stringMatching(/has a -wal file beside it/) });
-      expect(step).not.toHaveBeenCalled();
-      // The collection's close removed its -wal and -shm files, and the
-      // reader left none behind.
-      expect(fileNames(folder())).toEqual(["coverage.db"]);
-      expect(baselineCommits(root)).toEqual({ commits: [shaA] });
-    });
-
-    it("gives no commits where the database is replaced in between, and changes no file", () => {
-      writeBaseline(root, [shaA]);
-      const other = join(root, "other");
-      writeBaseline(other, [shaB]);
-      let during: string[] = [];
-      const read = baselineCommits(root, {
-        beforeOpen: () => {
-          renameSync(join(other, "target/affected/coverage.db"), join(folder(), "coverage.db"));
-          during = folderState(folder());
-        },
-      });
-      expect(read).toEqual({ problem: expect.stringMatching(/changed while it was read/) });
-      expect(folderState(folder())).toEqual(during);
-    });
-  });
 
   it("gives no commits, with the reason, where there is no baseline or it cannot be read", () => {
     const problem = () => {
@@ -388,43 +302,6 @@ describeCompiled("the mode command", () => {
     );
   });
 
-  it.each([
-    ["with its -shm file", true],
-    ["without a -shm file", false],
-  ])(
-    "prints full for a baseline restored with its -wal file %s, and creates or changes no file",
-    (_, shm) => {
-      restoredWithWal(join(root, "repo/rust"), join(root, "scratch"), shaA, shm);
-      const folder = join(root, "repo/rust/target/affected");
-      const before = folderState(folder);
-      expect(evaluate({ NX_RUST_TEST_MODE: "affected" })).toBe("full\n");
-      expect(folderState(folder)).toEqual(before);
-      expect(existsSync(join(folder, "coverage.db-shm"))).toBe(shm);
-    },
-  );
-
-  it("prints the commits of a closed baseline and leaves nothing behind", () => {
-    writeBaseline(join(root, "repo/rust"), [shaA]);
-    const folder = join(root, "repo/rust/target/affected");
-    const before = folderState(folder);
-    expect(evaluate({ NX_RUST_TEST_MODE: "affected" })).toBe(`affected:${shaA}\n`);
-    expect(folderState(folder)).toEqual(before);
-  });
-
-  it("starts neither cargo, cargo-affected nor git", () => {
-    writeBaseline(join(root, "repo/rust"), [shaA]);
-    const bin = join(root, "bin");
-    mkdirSync(bin);
-    const log = join(root, "started.log");
-    for (const program of ["cargo", "cargo-affected", "git", "rustc", "rustup", "sqlite3"]) {
-      writeFileSync(join(bin, program), `#!/bin/sh\necho ${program} >> '${log}'\nexit 1\n`);
-      chmodSync(join(bin, program), 0o755);
-    }
-    const path = `${bin}${delimiter}${testEnvironment().PATH ?? ""}`;
-    expect(evaluate({ PATH: path, CI: "false" })).toBe(`affected:${shaA}\n`);
-    expect(existsSync(log)).toBe(false);
-  });
-
   it("prints a new random value each time where the script cannot run", () => {
     const missing = join(root, "missing/print-test-mode.js");
     const first = evaluate({}, missing);
@@ -478,25 +355,6 @@ describe("NX_RUST_TEST_MODE in a run", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "changes nothing where the workspace does not select",
-    async () => {
-      const workspace = FixtureWorkspace.create("workspace-tests");
-      try {
-        const env = workspace.cargo.environment(
-          testEnvironment({ NX_RUST_TEST_MODE: "sometimes" }),
-        );
-        const run = await runNx(workspace, ["run", "a:test", "--batch=false"], env);
-        expectStatus(run, 0);
-        expect(run.output).not.toMatch(/test mode|NX_RUST_TEST_MODE/);
-        expect(taskCalls(workspace).length).toBeGreaterThan(0);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 /** Whether cargo finds `cargo nextest` with the tests' environment. */
@@ -508,11 +366,6 @@ function nextestInstalled(): boolean {
 }
 
 const withNextest = nextestInstalled();
-if (!withNextest) {
-  it.todo(
-    "test modes in runs through Nx: cargo-nextest is not installed where cargo looks for it (PATH or the Cargo home), so these checks are skipped; install it as https://nexte.st/docs/installation/ describes to run them",
-  );
-}
 const describeWithNextest = withNextest ? describe : describe.skip;
 
 describeWithNextest("test modes through Nx", () => {

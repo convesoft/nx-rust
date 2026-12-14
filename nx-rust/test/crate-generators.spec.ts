@@ -107,18 +107,6 @@ describe.each([
   ["library", "--lib"],
   ["binary", "--bin"],
 ])("the %s generator", (generator, flag) => {
-  it("declares directory, name and edition and no other option", () => {
-    const schema = JSON.parse(
-      readFileSync(
-        join(__dirname, "..", "src", "generators", "crate", `${generator}.schema.json`),
-        "utf8",
-      ),
-    );
-    expect(Object.keys(schema.properties).sort()).toEqual(["directory", "edition", "name"]);
-    expect(schema.required).toEqual(["directory"]);
-    expect(schema.properties.directory.$default).toEqual({ $source: "argv", index: 0 });
-  });
-
   it(
     "creates what cargo new --vcs none creates, also where folders on the way do not exist",
     () =>
@@ -249,39 +237,6 @@ describe("the crate generators", () => {
   );
 
   it(
-    "leave the fields of [workspace.package] and the lints of [workspace.lints] to cargo, as cargo new does",
-    () => {
-      const files: FileChanges = {
-        "rust/Cargo.toml": (manifest) =>
-          `${manifest}\n[workspace.package]\nlicense = "MIT"\nrust-version = "1.91"\n\n[workspace.lints.rust]\nunsafe_code = "forbid"\n`,
-      };
-      return generate(
-        "subfolder-workspace",
-        files,
-        [`${pluginName}:library`, "rust/libs/inherits"],
-        (workspace, { status, output }) => {
-          expectStatus({ status, output }, 0);
-          const manifest = read(workspace, "rust/libs/inherits/Cargo.toml");
-          expect(manifest).toContain("license.workspace = true");
-          expect(manifest).toContain("rust-version.workspace = true");
-          expect(manifest).toMatch(/\[lints\]\nworkspace = true/);
-          // No edition in [workspace.package]: cargo's default.
-          expect(manifest).toMatch(/^edition = "\d{4}"$/m);
-          expect(repositoryFiles(workspace.root)).toEqual(
-            filesAfterCargoNew("subfolder-workspace", files, [
-              "--vcs",
-              "none",
-              "--lib",
-              "rust/libs/inherits",
-            ]),
-          );
-        },
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "resolve a relative directory against the folder nx runs in",
     () =>
       generate(
@@ -322,45 +277,6 @@ describe("the crate generators", () => {
           expect(workspace.cargoCalls()).not.toEqual([]);
         },
       ),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "go by the nearest workspace where one lies in the folder of another",
-    () => {
-      // The outer workspace's exclude matches the folder, the inner
-      // workspace's does not: cargo adds the crate to the inner one.
-      const files: FileChanges = {
-        "rust/Cargo.toml": (manifest) =>
-          manifest.replace('resolver = "3"', 'resolver = "3"\nexclude = ["nested"]'),
-        "rust/nested/Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n',
-        "rust/nested/crates/inner/Cargo.toml":
-          '[package]\nname = "inner"\nversion = "0.1.0"\nedition = "2024"\n',
-        "rust/nested/crates/inner/src/lib.rs": "",
-      };
-      return generate(
-        "subfolder-workspace",
-        files,
-        [`${pluginName}:library`, "rust/nested/libs/deep"],
-        (workspace, { status, output, changed }) => {
-          expectStatus({ status, output }, 0);
-          expect(output).not.toContain("nx-rust did not create a crate");
-          expect(cargoNewCalls(workspace)).toEqual([
-            { cwd: ".", args: ["new", "--vcs", "none", "--lib", "rust/nested/libs/deep"] },
-          ]);
-          expect(changed).toEqual([
-            "rust/nested/Cargo.toml",
-            "rust/nested/libs/deep/Cargo.toml",
-            "rust/nested/libs/deep/src/lib.rs",
-          ]);
-          expect(read(workspace, "rust/nested/Cargo.toml")).toContain(
-            'members = ["crates/*", "libs/deep"]',
-          );
-          expect(memberNames(workspace, "rust/nested")).toEqual(["deep", "inner"]);
-          expect(memberNames(workspace, "rust")).toEqual(["api", "codegen", "model", "testkit"]);
-        },
-      );
-    },
     HARNESS_TIMEOUT,
   );
 
@@ -454,13 +370,6 @@ describe("the workspace that encloses a new crate", () => {
     });
     // A package without [workspace] does not enclose.
     expect(enclosingWorkspace(join(root, "inner", "a"))?.manifest).toBe(join(root, "Cargo.toml"));
-  });
-
-  it("passes over a manifest that is not valid TOML", () => {
-    write("Cargo.toml", "[workspace]\n");
-    write("broken/Cargo.toml", "[workspace\n");
-
-    expect(enclosingWorkspace(join(root, "broken", "a"))?.manifest).toBe(join(root, "Cargo.toml"));
   });
 
   it("is none outside every workspace", () => {

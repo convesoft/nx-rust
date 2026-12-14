@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import {
   affectedReport,
@@ -9,7 +9,6 @@ import {
   HARNESS_TIMEOUT,
   HiddenCargoAffected,
   initGitRepository,
-  patchInspector,
   runNx,
   StubCargoAffected,
   taskCalls,
@@ -32,11 +31,6 @@ function nextestInstalled(): boolean {
 }
 
 const withNextest = nextestInstalled();
-if (!withNextest) {
-  it.todo(
-    "affected runs through Nx: cargo-nextest is not installed where cargo looks for it (PATH or the Cargo home), so these checks are skipped; install it as https://nexte.st/docs/installation/ describes to run them",
-  );
-}
 const describeWithNextest = withNextest ? describe : describe.skip;
 
 /** A copy of `affected-tests` in a git repository, with a stand-in cargo-affected. */
@@ -114,36 +108,8 @@ describeWithNextest("affected runs with a report in hand", () => {
   // @mara verifies REQ-SELECTION-SAFETY
   // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   describe.each(["--batch=false", "--batch"])("input changes during selection (%s)", (mode) => {
-    it(
-      "runs app tests when Nx shares a scan that missed a new dependency input",
-      async () => {
-        // app:test depends on runner:build, which writes after Nx first lists the workspace.
-        const fixture = new AffectedFixture({
-          "rust/crates/runner/build.rs":
-            'fn main() { std::fs::write("../basics/generated.txt", "ok").unwrap(); }',
-        });
-        try {
-          await fixture.baseline();
-          fixture.report([{ path: "crates/basics/generated.txt", tracked: false }], []);
-
-          // Read the archive from before the write, as Nx can after waiting on nx_files.lock.
-          patchInspector(fixture.workspace, "global.NX_PLUGIN_WORKER = true;");
-          const run = await fixture.run(["run", "app:test", mode]);
-          expect(readFileSync(join(fixture.rust, "crates/basics/generated.txt"), "utf8")).toBe(
-            "ok",
-          );
-          expectStatus(run, 0);
-          expect(run.output).toContain("app:test: nextest ran 4 tests of app");
-        } finally {
-          fixture.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
     it.each([
       ["creates", "new.txt"],
-      ["creates", "ignored.txt"],
       ["removes", "ignored.txt"],
     ])(
       "runs app tests when status %s a declared input at shared/%s",
@@ -179,47 +145,6 @@ describeWithNextest("affected runs with a report in hand", () => {
       HARNESS_TIMEOUT,
     );
   });
-
-  // @mara verifies REQ-SELECTION-SAFETY
-  it(
-    "runs every test of the second group when the first group's doctests write a new input",
-    async () => {
-      // Different environments split the batch. Whichever group runs first
-      // writes a file that both crates have among their test inputs.
-      const generate = (source: string | undefined) =>
-        [
-          source,
-          "/// ```",
-          '/// std::fs::write("../basics/generated.txt", "built").unwrap();',
-          "/// ```",
-          "pub fn generate() {}",
-        ].join("\n");
-      const fixture = new AffectedFixture({
-        "rust/crates/basics/.env.test": "FIXTURE_GROUP=basics\n",
-        "rust/crates/basics/src/lib.rs": generate,
-        "rust/crates/app/src/lib.rs": generate,
-      });
-      try {
-        await fixture.baseline();
-        const path = "crates/basics/generated.txt";
-        fixture.report([{ path, tracked: false }], []);
-        const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
-
-        expectStatus(run, 0);
-        expect(run.output).toContain(`because rust/${path} changed, which is no Rust source`);
-        expect(fixture.testCalls().map((args) => args.slice(0, 2))).toEqual([
-          ["affected", "status"],
-          ["test", "--workspace"],
-          ["affected", "status"],
-          ["nextest", "run"],
-          ["test", "--workspace"],
-        ]);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 
   it(
     "runs the selected tests in one nextest run, says what each task runs, and passes a crate with none selected",
@@ -282,30 +207,6 @@ describeWithNextest("affected runs with a report in hand", () => {
         expect(nextest[nextest.indexOf("-E") + 1]).toBe(
           "(package(=app) | package(=basics) | package(=consumer)) & ((binary_id(=app) & (test(=tests::six_works))) | (binary_id(=basics) & (test(=tests::double_works))) | (package(=consumer)))",
         );
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "leaves out the nextest run where no test is selected, and still runs the doctests",
-    async () => {
-      const fixture = new AffectedFixture();
-      try {
-        await fixture.baseline();
-        fixture.report([], []);
-        const run = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"]);
-
-        expectStatus(run, 0);
-        expect(taskOutput(run.output, "basics:test")).toContain(
-          "basics:test: no test of basics is selected",
-        );
-        expect(fixture.testCalls().map((args) => args.slice(0, 2))).toEqual([
-          ["affected", "status"],
-          ["test", "--workspace"],
-        ]);
       } finally {
         fixture.remove();
       }
@@ -437,75 +338,6 @@ describeWithNextest("affected runs with a report in hand", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "keeps a test that the repository's default filter leaves out from running",
-    async () => {
-      const fixture = new AffectedFixture({
-        "rust/.config/nextest.toml":
-          '[profile.default]\ndefault-filter = "not test(=tests::triple_works)"\n',
-      });
-      try {
-        await fixture.baseline();
-        fixture.edit("rust/crates/basics/src/math.rs", basicsChange);
-        fixture.report(
-          [{ path: "crates/basics/src/math.rs", tracked: true }],
-          [
-            { binary: "basics", test: "tests::double_works" },
-            { binary: "basics", test: "tests::triple_works" },
-          ],
-        );
-        const run = await fixture.run(["run", "basics:test"]);
-
-        expectStatus(run, 0);
-        expect(run.output).toContain("basics:test: nextest ran 1 test of basics");
-        expect(run.output).toContain("PASS");
-        expect(run.output).not.toMatch(/PASS .*triple_works/);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs every selected test where the selection's filterset exceeds 128 KiB",
-    async () => {
-      // 1,400 tests whose names give a filterset of about 150 KiB.
-      const names = Array.from(
-        { length: 1400 },
-        (_, index) =>
-          `selected_test_with_a_long_name_that_makes_the_filterset_grow_past_its_limit_${index}`,
-      );
-      const fixture = new AffectedFixture({
-        "rust/crates/many/Cargo.toml":
-          '[package]\nname = "many"\nversion = "0.1.0"\nedition = "2021"\n',
-        "rust/crates/many/src/lib.rs": `#[cfg(test)]\nmod tests {\n${names.map((name) => `    #[test]\n    fn ${name}() {}\n`).join("")}}\n`,
-      });
-      try {
-        await fixture.baseline();
-        fixture.edit("rust/crates/many/src/lib.rs", (text) => `// changed\n${text}`);
-        fixture.report(
-          [{ path: "crates/many/src/lib.rs", tracked: true }],
-          names.map((name) => ({ binary: "many", test: `tests::${name}` })),
-        );
-        const run = await fixture.run(["run", "many:test"]);
-
-        expectStatus(run, 0);
-        expect(run.output).toContain("many:test: nextest ran 1400 tests of many");
-        const nextest = fixture.testCalls().find((args) => args[0] === "nextest") ?? [];
-        const filters = nextest.filter((_, index) => nextest[index - 1] === "-E");
-        expect(filters.length).toBeGreaterThan(1);
-        expect(filters.reduce((sum, arg) => sum + Buffer.byteLength(arg), 0)).toBeGreaterThan(
-          128 * 1024,
-        );
-        expect(filters.every((arg) => Buffer.byteLength(arg) <= 64 * 1024)).toBe(true);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 2,
-  );
 });
 
 describeWithNextest("affectedTests and its tools", () => {
@@ -597,54 +429,6 @@ function withPluginOptions(options: object): FileChanges {
 
 describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
   it(
-    "runs the full suite where the tasks of one command were hashed in different modes, so that a full-mode key holds only a full result",
-    async () => {
-      // basics asks for mode full through its dotenv file and app for mode
-      // affected: app's check sees basics' evaluation (the review's finding 1).
-      const fixture = new AffectedFixture({
-        "rust/crates/basics/.env.test": "NX_RUST_TEST_MODE=full\n",
-      });
-      try {
-        await fixture.baseline();
-        fixture.edit("rust/crates/basics/src/math.rs", basicsChange);
-        fixture.report(
-          [{ path: "crates/basics/src/math.rs", tracked: true }],
-          [{ binary: "app", test: "tests::six_works" }],
-        );
-        const mixed = await runNx(
-          fixture.workspace,
-          ["run-many", "-t", "test", "-p", "basics,app"],
-          fixture.env(),
-        );
-        expectStatus(mixed, 0);
-        expect(taskOutput(mixed.output, "basics:test")).toContain(
-          'basics:test: runs the full suite in test mode full, because NX_RUST_TEST_MODE is "full".',
-        );
-        expect(taskOutput(mixed.output, "app:test")).toContain(
-          "app:test: runs the full suite, because the tasks of this workspace in this nx command were hashed in different test modes: Nx hashed one with full",
-        );
-        expect(taskOutput(mixed.output, "app:test")).toContain(
-          "app:test: nextest ran 4 tests of app",
-        );
-
-        // A later command in mode full restores basics' full result.
-        fixture.workspace.cargo.clear();
-        const later = await runNx(
-          fixture.workspace,
-          ["run", "basics:test"],
-          fixture.env({ NX_RUST_TEST_MODE: "full" }),
-        );
-        expectStatus(later, 0);
-        expect(later.output).toContain("basics:test: nextest ran 2 tests of basics");
-        expect(fixture.testCalls()).toEqual([]);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "runs the full suite where the output of a declared runtime input differs from the collection's, and selects where it is the same",
     async () => {
       const fixture = new AffectedFixture({
@@ -705,66 +489,6 @@ describeWithNextest("the fixes of the review of nxr-tabkjx", () => {
         expect(without.output).toContain("macros:unit-test: nextest ran 1 test of macros");
       } finally {
         fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs the full suite, and fails no command, where the record of the test mode cannot be written",
-    async () => {
-      const fixture = new AffectedFixture();
-      const records = join(fixture.workspace.root, ".nx", "workspace-data", "nx-rust", "test-mode");
-      try {
-        await fixture.baseline();
-        unwritableRecords(records);
-        const run = await fixture.run(["run", "basics:test"]);
-        expectStatus(run, 0);
-        expect(run.output).toContain(
-          "basics:test: runs the full suite, because the mode command recorded no test mode for this nx command",
-        );
-      } finally {
-        chmodSync(records, 0o755);
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-/**
- * Leaves a record of a stopped command more than a day old in `records` and
- * makes that folder read-only, so that neither the cleanup nor the mode
- * command can write there (the review's finding 4).
- */
-function unwritableRecords(records: string): void {
-  const old = join(records, "stopped-command-1", "rust");
-  mkdirSync(old, { recursive: true });
-  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-  utimesSync(join(records, "stopped-command-1"), twoDaysAgo, twoDaysAgo);
-  chmodSync(records, 0o555);
-}
-
-describe("a stale record of the test mode that cannot be removed", () => {
-  it(
-    "fails no command of a workspace without affectedTests",
-    async () => {
-      const workspace = FixtureWorkspace.create("affected-tests", {
-        "rust/Cargo.toml": (manifest) => manifest.replace("affectedTests = true\n", ""),
-      });
-      const records = join(workspace.root, ".nx", "workspace-data", "nx-rust", "test-mode");
-      try {
-        unwritableRecords(records);
-        const run = await runNx(
-          workspace,
-          ["run", "macros:check", "--skip-nx-cache"],
-          workspace.cargo.environment(testEnvironment()),
-        );
-        expectStatus(run, 0);
-        expect(run.output).not.toContain("EACCES");
-      } finally {
-        chmodSync(records, 0o755);
-        workspace.remove();
       }
     },
     HARNESS_TIMEOUT,

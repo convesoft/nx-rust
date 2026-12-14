@@ -703,26 +703,6 @@ export async function removeSharedRegistry(): Promise<void> {
   await registry?.remove();
 }
 
-/**
- * Variables that make cargo wait `seconds` instead of 60 for an upload to
- * appear in the index, so that a test can reach cargo's timeout, with an
- * index delay of `Infinity`, in a few seconds. Cargo 1.91 and later read
- * `publish.timeout` only with the unstable flag `publish-timeout`, which
- * `RUSTC_BOOTSTRAP=1` allows on a stable toolchain; the wait then ends with
- * the same messages and exit status as after 60 seconds. `RUSTC_BOOTSTRAP`
- * also lets rustc compile unstable features, which the fixtures do not use.
- * A test that has to show the wait of a cargo as users run it leaves this
- * out and takes the 60 seconds, best in a test file of its own, which Jest
- * runs beside the others.
- */
-export function shortPublishTimeout(seconds: number): Record<string, string> {
-  return {
-    RUSTC_BOOTSTRAP: "1",
-    CARGO_UNSTABLE_PUBLISH_TIMEOUT: "true",
-    CARGO_PUBLISH_TIMEOUT: String(seconds),
-  };
-}
-
 /** The path of a version's `.crate` file below the registry's folder, where `registry-server.mts` looks for it. */
 function crateFilePath(name: string, version: string): string[] {
   return ["crates", name.toLowerCase(), `${version}.crate`];

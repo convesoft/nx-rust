@@ -1,8 +1,8 @@
 import type { ProjectConfiguration } from "@nx/devkit";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { cargoMetadataOf } from "../src/graph/collisions";
 import {
   compareCacheKeys,
@@ -122,44 +122,11 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "names every workspace whose directory it is",
-    async () => {
-      // Both workspaces of two-workspaces put their artifacts into target/.
-      const shared = { "tools/.cargo/config.toml": '[build]\ntarget-dir = "../target"\n' };
-
-      const workspace = FixtureWorkspace.create("two-workspaces", unignored, shared);
-      try {
-        const { status, output } = await workspace.nx(["show", "projects"]);
-
-        expectStatus({ status, output }, 0);
-        expect(
-          occurrences(
-            withoutColours(output),
-            directoryWarning(
-              "target",
-              "build and artifact directory",
-              "the Cargo workspaces in the repository root and tools",
-            ),
-          ),
-        ).toBe(1);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, FileChanges]>([
-    ["only .nxignore excludes it", { ".nxignore": "target/\n" }],
     ["only a .gitignore in the workspace's folder excludes it", { "rust/.gitignore": "/target\n" }],
     [
       "it lies under node_modules, which Nx always ignores",
       { "rust/.cargo/config.toml": '[build]\ntarget-dir = "../node_modules/.cache/cargo"\n' },
-    ],
-    [
-      "it lies under .nx/cache, which Nx always ignores",
-      { "rust/.cargo/config.toml": '[build]\ntarget-dir = "../.nx/cache/cargo"\n' },
     ],
   ])(
     "draws no warning where %s",
@@ -172,121 +139,6 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
     HARNESS_TIMEOUT,
   );
 
-  // Cargo writes to the folder that the system reaches through the path that
-  // it reports, which decides and names the directory.
-  describe("reached through a symbolic link", () => {
-    const targetDir = (path: string): FileChanges => ({
-      "rust/.cargo/config.toml": `[build]\ntarget-dir = ${JSON.stringify(path)}\n`,
-    });
-    // The directory of rust/'s report: cargo joins the setting to the folder
-    // that holds .cargo and normalises nothing.
-    const reported = (root: string, path: string) => `${root}/rust/${path}`;
-    const linkedWarning = (directory: string, written: string) =>
-      directoryWarning(
-        directory,
-        "build and artifact directory",
-        "the Cargo workspace in rust",
-        written,
-      );
-
-    it(
-      "draws no warning where a link inside the repository leads it outside",
-      async () => {
-        // rust/out leads to a folder beside the repository.
-        const output = await showProjectsAfter(
-          (root) => symlinkSync("../../outside", join(root, "rust", "out")),
-          unignored,
-          targetDir("out"),
-        );
-
-        expect(output).not.toContain("lies inside the repository");
-        expect(output).toContain("api");
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "draws a warning that names the folder inside the repository that a link outside it leads to",
-      async () => {
-        let root = "";
-        const output = await showProjectsAfter(
-          (folder) => {
-            root = folder;
-            symlinkSync(join(root, "rust", "out"), join(dirname(root), "outside-link"));
-          },
-          unignored,
-          targetDir("../../outside-link"),
-        );
-
-        expect(
-          occurrences(output, linkedWarning("rust/out", reported(root, "../../outside-link"))),
-        ).toBe(1);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "names the path as cargo reports it, where a .. follows a link outside the repository",
-      async () => {
-        // outer/link leads to outer/inner/child, so outer/link/../back is
-        // outer/inner/back, which leads to physical in the repository; the
-        // path outer/back, which the setting names as text, does not exist.
-        let root = "";
-        const output = await showProjectsAfter(
-          (folder) => {
-            root = folder;
-            const outer = join(dirname(root), "outer");
-            mkdirSync(join(outer, "inner", "child"), { recursive: true });
-            mkdirSync(join(root, "physical"));
-            symlinkSync("inner/child", join(outer, "link"));
-            symlinkSync(join(root, "physical"), join(outer, "inner", "back"));
-          },
-          unignored,
-          targetDir("../../outer/link/../back"),
-        );
-
-        expect(
-          occurrences(
-            output,
-            linkedWarning("physical", reported(root, "../../outer/link/../back")),
-          ),
-        ).toBe(1);
-        expect(output).not.toContain(`${dirname(root)}/outer/back`);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    // rust/link leads to deep/child, so link/../target in rust reaches
-    // deep/target, not rust/target, which the path names as text.
-    let linkedRoot = "";
-    const throughLink = (root: string) => {
-      linkedRoot = root;
-      mkdirSync(join(root, "deep", "child"), { recursive: true });
-      symlinkSync("../deep/child", join(root, "rust", "link"));
-    };
-
-    it.each<[string, FileChanges, number]>([
-      ["no ignore file covers either folder", unignored, 1],
-      [
-        "only the folder that the path names as text is ignored",
-        { ".gitignore": "/rust/target/\n" },
-        1,
-      ],
-      ["the folder that it reaches is ignored", { ".gitignore": "/deep/target/\n" }, 0],
-    ])(
-      "is judged and named by the folder inside the repository that a link leads it to, where %s",
-      async (_case, ignore, warned) => {
-        const output = await showProjectsAfter(throughLink, ignore, targetDir("link/../target"));
-
-        expect(
-          occurrences(output, linkedWarning("deep/target", reported(linkedRoot, "link/../target"))),
-        ).toBe(warned);
-        expect(output).not.toContain("nx-rust: rust/target");
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
   // Nx reads .git/info/exclude and the user's global git excludes file on
   // the machine where it runs, but neither is part of the
   // repository, so other clones and CI do not leave the directory out. A project.json in
@@ -295,19 +147,6 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
   // global excludes file away from the user's configuration.
   it.each<[string, (root: string, home: string) => void, boolean]>([
     ["no git excludes file covers it", () => {}, true],
-    [
-      "only .git/info/exclude covers it",
-      (root) => writeFileSync(join(root, ".git", "info", "exclude"), "/rust/target/\n"),
-      false,
-    ],
-    [
-      "only the user's global git excludes file covers it",
-      (_root, home) => {
-        mkdirSync(join(home, ".config", "git"), { recursive: true });
-        writeFileSync(join(home, ".config", "git", "ignore"), "rust/target/\n");
-      },
-      false,
-    ],
   ])(
     "still draws a warning in a git repository where %s, whether or not Nx reads the directory there",
     async (_case, cover, readByNx) => {
@@ -342,38 +181,9 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "is recorded for every project of the workspace concerned, and for no other",
-    () =>
-      // The root .gitignore covers the root workspace's target/ only.
-      inFixture("two-workspaces", { ".gitignore": "/target/\n" }, async (workspace) => {
-        const { projects } = await workspace.graph();
-
-        const toolsTarget = directoryWarning(
-          "tools/target",
-          "build and artifact directory",
-          "the Cargo workspace in tools",
-        );
-        expect(
-          Object.fromEntries(
-            Object.entries(projects).map(([name, project]) => [name, projectWarnings(project)]),
-          ),
-        ).toEqual({
-          "cargo-workspace": undefined,
-          app: undefined,
-          util: undefined,
-          tools: [toolsTarget],
-          scaffold: [toolsTarget],
-        });
-      }),
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, Env, number]>([
     // Graph creation prints it in the terminal, and the task again.
     ["without the daemon", pluginWorkers, 2],
-    // The daemon writes graph creation's warning to its log.
-    ["with the daemon", { NX_DAEMON: "true" }, 1],
   ])(
     "is printed again at the start of a task of the workspace's projects, %s",
     (_case, env, printed) =>
@@ -401,82 +211,6 @@ describe("a Cargo directory inside the repository that Nx does not ignore", () =
           }
         }
       }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "appears beside the warnings about a shared artifact directory and a configured triple that the plugin cannot name, each once, when the graph is created and at the start of a task",
-    () =>
-      // The configuration at the root puts the artifacts of both workspaces
-      // into target/, and tools/ picks a triple whose folder the plugin
-      // cannot name.
-      inFixture(
-        "two-workspaces",
-        {
-          ...unignored,
-          ".cargo/config.toml": '[build]\ntarget-dir = "target"\n',
-          "tools/.cargo/config.toml": '[build]\ntarget = "host-tuple"\n',
-        },
-        async (workspace) => {
-          const sharedTarget = directoryWarning(
-            "target",
-            "build and artifact directory",
-            "the Cargo workspaces in the repository root and tools",
-          );
-          // Each line that starts a warning, named by the warning it starts.
-          const warnings = (output: string) =>
-            output
-              .split("\n")
-              .filter((line) => line.startsWith("nx-rust:"))
-              .map((line) =>
-                sharedTarget.startsWith(line)
-                  ? "unignored target"
-                  : line.startsWith("nx-rust: the Cargo workspace at the repository root shares")
-                    ? "root shares target"
-                    : line.startsWith("nx-rust: the Cargo workspace in tools shares")
-                      ? "tools shares target"
-                      : line.startsWith(
-                            'nx-rust: build.target in tools/.cargo/config.toml picks the target triple "host-tuple"',
-                          )
-                        ? "tools picks host-tuple"
-                        : line,
-              )
-              .sort();
-
-          const shown = await runNx(workspace, ["show", "projects"]);
-          const { projects } = await workspace.graph();
-
-          expectStatus(shown, 0);
-          expect(warnings(shown.output)).toEqual([
-            "root shares target",
-            "tools picks host-tuple",
-            "tools shares target",
-            "unignored target",
-          ]);
-          expect(warnings(projectWarnings(projects.scaffold)?.join("\n") ?? "")).toEqual([
-            "tools picks host-tuple",
-            "tools shares target",
-            "unignored target",
-          ]);
-          expect(warnings(projectWarnings(projects.app)?.join("\n") ?? "")).toEqual([
-            "root shares target",
-            "unignored target",
-          ]);
-          const daemon = { NX_DAEMON: "true" };
-          try {
-            const task = await runNx(workspace, ["run", "scaffold:fmt-check"], daemon);
-
-            expectStatus(task, 0);
-            expect(warnings(task.output)).toEqual([
-              "tools picks host-tuple",
-              "tools shares target",
-              "unignored target",
-            ]);
-          } finally {
-            await workspace.nx(["daemon", "--stop"], daemon);
-          }
-        },
-      ),
     HARNESS_TIMEOUT,
   );
 

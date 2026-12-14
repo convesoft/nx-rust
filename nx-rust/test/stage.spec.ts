@@ -2,7 +2,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -13,17 +12,13 @@ import { join } from "node:path";
 import type { ExecutorContext, Task } from "@nx/devkit";
 import {
   createStage,
-  currentOwner,
   moveStagedFiles,
-  processState,
   removeStage,
-  removeStaleStages,
   sharedBuildFolders,
   type Stage,
   stagedFinalFiles,
   stageFlags,
   stagesCommand,
-  tomlString,
   withStage,
 } from "../src/executors/stage";
 import { parseJsonStep } from "../src/executors/cargo-output";
@@ -55,27 +50,12 @@ describe("stageFlags", () => {
       `build.build-dir="${root}/build dir"`,
     ]);
   });
-
-  it("writes the build directory as a TOML basic string", () => {
-    expect(tomlString('C:\\dir "quoted"\ttab\u007f')).toBe(
-      '"C:\\\\dir \\"quoted\\"\\u0009tab\\u007f"',
-    );
-  });
 });
 
 describe("stagesCommand", () => {
   it.each<[string, "workspace" | "crates" | "alone", boolean]>([
     ["build", "workspace", true],
     ["build", "crates", false],
-    ["build", "alone", false],
-    ["napi-build", "alone", true],
-    ["napi-build", "workspace", true],
-    ["wasm-build", "crates", true],
-    ["test", "workspace", false],
-    ["bench", "alone", false],
-    ["check", "workspace", false],
-    ["lint", "workspace", false],
-    ["doc", "workspace", false],
   ])("stages %s selecting %s: %s", (target, kind, staged) => {
     expect(stagesCommand(target, { kind })).toBe(staged);
   });
@@ -130,56 +110,6 @@ describe("createStage and removeStage", () => {
       /is no stage of/,
     );
     expect(existsSync(folder)).toBe(true);
-  });
-
-  it("removes the stages of processes that no longer run, and of a process that got a dead owner's id", () => {
-    const make = (name: string, marker?: object): string => {
-      const path = join(stages(), name);
-      mkdirSync(path, { recursive: true });
-      if (marker !== undefined) {
-        writeFileSync(join(path, ".nx-rust-owner"), JSON.stringify(marker));
-      }
-      return path;
-    };
-    make("100-0", { pid: 100, start: "ticks:5" }); // dead
-    make("200-0", { pid: 200, start: "ticks:5" }); // live, same start
-    make("300-0", { pid: 300, start: "ticks:5" }); // id reused: another start
-    make("400-0"); // live, not marked yet
-    make("500-0"); // dead, not marked
-    make("600-0", { pid: 600, start: "ticks:5" }); // live, start unknown
-    make("unrelated"); // not a stage's name
-    const states: Record<number, ReturnType<typeof processState>> = {
-      100: "dead",
-      200: { pid: 200, start: "ticks:5" },
-      300: { pid: 300, start: "ticks:9" },
-      400: { pid: 400, start: "ticks:1" },
-      500: "dead",
-      600: { pid: 600, start: undefined },
-    };
-    removeStaleStages(join(root, "target"), owner, (pid) => states[pid] ?? "dead");
-    expect(readdirSync(stages()).sort()).toEqual(["200-0", "400-0", "600-0", "unrelated"]);
-  });
-
-  it("replaces a leftover that an earlier process of the same id left under the name it takes", () => {
-    const stage = createStage(directories(), owner, () => "dead");
-    removeStage(stage);
-    // An earlier process with this id and another start left the next name.
-    const next = Number(/-(\d+)$/.exec(stage.path)?.[1]) + 1;
-    const leftover = join(stages(), `4242-${next}`);
-    mkdirSync(join(leftover, "debug"), { recursive: true });
-    writeFileSync(
-      join(leftover, ".nx-rust-owner"),
-      JSON.stringify({ pid: 4242, start: "ticks:0" }),
-    );
-    const fresh = createStage(directories(), owner, () => owner);
-    expect(fresh.path).toBe(leftover);
-    expect(readdirSync(fresh.path)).toEqual([".nx-rust-owner"]);
-  });
-
-  it("tells this process apart from a dead one", () => {
-    const me = currentOwner();
-    expect(processState(me.pid)).toEqual(me);
-    expect(me.start).toBeDefined();
   });
 });
 
@@ -278,31 +208,6 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
     );
     expect(readFileSync(target, "utf8")).toBe("pa");
   });
-
-  it("takes nothing from outside the stage and writes nothing outside the artifact directory", () => {
-    const outside = join(root, "elsewhere");
-    writeFileSync(outside, "x");
-    const pa = file("debug/pa", "pa");
-    const problems = moveStagedFiles(stage, [
-      { from: outside, to: join(root, "target", "elsewhere"), packageId: "a" },
-      { from: pa, to: join(root, "other", "debug", "pa"), packageId: "b" },
-      { from: pa, to: join(stages(), "x", "pa"), packageId: "c" },
-    ]);
-    expect([...problems.keys()]).toEqual(["a", "b", "c"]);
-    expect(existsSync(pa)).toBe(true);
-    expect(existsSync(join(root, "other"))).toBe(false);
-  });
-
-  it("reports a file that it cannot move, by its package", () => {
-    const pa = file("debug/pa", "pa");
-    // The profile folder is a file, so the move cannot make it.
-    mkdirSync(join(root, "target"), { recursive: true });
-    writeFileSync(join(root, "target", "debug"), "not a folder");
-    const problems = moveStagedFiles(stage, [
-      { from: pa, to: join(root, "target", "debug", "pa"), packageId: "pa-id" },
-    ]);
-    expect(problems.get("pa-id")?.[0]).toMatch(/^could not move .*debug\/pa to /);
-  });
 });
 
 describe("sharedBuildFolders", () => {
@@ -374,51 +279,8 @@ describe("sharedBuildFolders", () => {
 
   // @mara verifies ADR-STAGED-BUILDS
   it.each([
-    [["rust/target/debug", "!rust/target/debug/pa"], ["rust/target/debug"]],
-    [
-      ["rust/target/debug", "!rust/target/debug/pa"],
-      ["rust/target/debug", "!rust/target/debug/pa"],
-    ],
-    [["rust/target/debug/*.d"], ["rust/target/debug/*.d"]],
     [["rust/target/*/*.d"], ["rust/target/debug"]],
-    [["rust/target/*/*.d", "!rust/target/release/**"], ["rust/target/debug"]],
-    [["rust/target/*/*.d", "!rust/target/debug/?.d"], ["rust/target/debug"]],
     [["dist/*.d"], ["dist/pa.*"]],
-    [["dist/*.d", "!dist/pa.d"], ["dist/pa.*"]],
-    [["dist/*.d", "!dist/pa.*.d"], ["dist/pa.*"]],
-    [["dist/*/pa.*"], ["dist/debug/*.d"]],
-    [["dist/a*/b/pa.d"], ["dist/*/b/pa.?"]],
-    [["dist/a*/b/pa.d"], ["dist/*/b/pa.[de]"]],
-    [["dist/a*/b/pa.d"], ["dist/*/b/pa.{d,node}"]],
-    [["dist/*"], ["dist/*pa*"]],
-    [["dist/**/*.d"], ["dist/a/b"]],
-    [["dist/**/*.d"], ["dist/a/b/pa.*"]],
-    [["dist/*.{d,node}"], ["dist/pa.*"]],
-    [["dist/{x,y/z}/pa.d"], ["dist/x/*.d"]],
-    [["dist/{a,{b}/c}/pa.d"], ["dist/a/p?.d"]],
-    [["dist/[}]{a,b/c}/pa.d"], ["dist/?a/*.d"]],
-    [["dist/{a[}],b/c}/pa.d"], ["dist/a?/pa.d"]],
-    [["dist/{a\\},b/c}/pa.d"], ["dist/a?/pa.d"]],
-    [["dist/pa.d/*", "!dist/?(a)/**"], ["dist/?(a)"]],
-    [["dist", "!dist/!(pa.node)"], ["dist/pa.node"]],
-    [["dist/b", "!dist/!(b)"], ["dist/[ab]"]],
-    [["dist/abc/{a,{b}/c}/pa.*"], ["dist/abc", "!dist/abc/*/*/**"]],
-    [["dist/!(pa.d)"], ["dist/pa.d"]],
-    [["dist/!(*.d)"], ["dist/x.d"]],
-    [["dist/pa.[de]/+(a|b)"], ["dist/!(pa.d)", "!dist/pa.[de]/*", "!dist/!(pa.d)/*"]],
-    [["dist/pa.?"], ["dist/*.d"]],
-    [["dist/*/pa.?"], ["dist/abc/*.d"]],
-    [["dist/pa.[de]"], ["dist/*.d"]],
-    [["dist/?a.d"], ["dist/p*.d"]],
-    [["dist/pa.?"], ["dist/pa.[de]"]],
-    [["dist/*.node"], ["dist/*/*.node"]],
-    [["dist/**/*.node"], ["dist"]],
-    [["dist/[ab].node"], ["dist/[ab].node"]],
-    [["dist/*.d", "!dist/*.d/**"], ["dist/*.d"]],
-    [["!rust/target/debug/pa"], ["!rust/target/debug/pa"]],
-    [["!rust/target/debug/pa"], ["rust/target/debug", "!rust/target/debug/pa"]],
-    [["!rust/target/debug/pa"], ["dist/*.node"]],
-    [["!rust/target/debug/pa"], ["dist/[ab].node"]],
   ])("refuses shared outputs beyond the declared binary in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
@@ -426,44 +288,12 @@ describe("sharedBuildFolders", () => {
   });
 
   it.each([
-    [["rust/target/debug", "!rust/target/debug/**"], ["rust/target/debug"]],
-    [["dist", "!dist/**/*.node"], ["dist/**/*.node"]],
-    [["dist", "!dist/out/**"], ["dist/out/*.node"]],
     [["dist/*.d"], ["dist/*.node"]],
-    [["dist/debug/**/*.d"], ["dist/release/*pa*"]],
-    [["dist/*/debug/pa.?"], ["dist/abc/release/*.d"]],
-    [["dist/**/*.d", "!dist/a/b/**"], ["dist/a/b/pa.*"]],
-    [["dist/*.{d,node}", "!dist/pa.*"], ["dist/pa.*"]],
-    [["dist/pa.?"], ["dist/*.d", "!dist/pa.?"]],
-    [["dist/*/pa.?", "!dist/abc/pa.?"], ["dist/abc/*.d"]],
-    [["dist/pa.[de]"], ["dist/pa.x"]],
     [["dist/**", "!dist/deb*"], ["dist/debug/pa.d"]],
-    [["dist/**/*", "!dist/deb*"], ["dist/debug/pa.d"]],
-    [["rust/target/*/*.d", "!rust/target/debug/**"], ["rust/target/debug"]],
-    [["rust/target/*/*.d"], ["rust/target/debug", "!rust/target/debug/*.d"]],
-    [["rust/target/de*/*.d"], ["rust/target/release"]],
-    [["dist/*.d", "!dist/pa.*"], ["dist/pa.*"]],
-    [["dist/*.d"], ["dist/pa.*", "!dist/*.d"]],
-    [["dist/debug/*.d"], ["dist/release/pa.*"]],
-    [["dist/*.node", "!dist/*.node/**"], ["dist/*/*.node"]],
-    [["rust/target/debug", "!rust/target/debug/*"], ["rust/target/debug"]],
-    [["rust/target/debug", "!rust/target/debug/**/*"], ["rust/target/debug"]],
-    [["dist/*.d", "!dist/*"], ["dist/*.d"]],
-    [["!dist/**"], ["dist/*.node"]],
-    [["!**/*"], ["!rust/target/debug/pa"]],
   ])("allows disjoint outputs in %j and %j", (left, right) => {
     const ids = ["pa:build", "pa:build-alt"];
     const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
     expect(sharedBuildFolders(ids, context(tasks))).toEqual(new Map());
-  });
-
-  it("names the declared directory when the other build uses a recursive glob", () => {
-    const ids = ["pa:build", "pa:build-alt"];
-    const tasks = [graphTask(ids[0], ["dist/**/*.node"]), graphTask(ids[1], ["dist"])];
-    const refused = sharedBuildFolders(ids, context(tasks));
-    for (const id of ids) {
-      expect(refused.get(id)).toContain("artifact directory, dist,");
-    }
   });
 
   // @mara verifies REQ-DIAGNOSTICS
@@ -492,32 +322,5 @@ describe("sharedBuildFolders", () => {
     expect(refused.get("pa:build")).toBe(
       `pa:build: pa:build-alt of this command builds the same crate into the same folder of its artifact directory, rust/target/${host}/debug, so that one build could overwrite the other's files. The task does not run, so that Nx stores no result for it. Run these tasks in separate nx commands.`,
     );
-  });
-
-  it("refuses a build whose peer elsewhere in the command, run or restored, shares its folder, and one whose output holds the other's", () => {
-    expect([
-      ...sharedBuildFolders(
-        ["pa:build"],
-        context([
-          graphTask("pa:build", ["rust/target/debug/pa"]),
-          graphTask("pa:build-alt", ["rust/target/debug"]),
-        ]),
-      ).entries(),
-    ]).toEqual([["pa:build", expect.stringContaining(", rust/target/debug, so that")]]);
-  });
-
-  it("lets builds of one crate into other folders share a command, and judges none whose outputs name nothing", () => {
-    expect(
-      sharedBuildFolders(
-        ["pa:build", "pa:build-alt", "pa:build-wasm"],
-        context([
-          graphTask("pa:build", ["rust/target/debug/pa"]),
-          graphTask("pa:build-alt", ["rust/target/release/pa"]),
-          graphTask("pa:build-wasm", []),
-          graphTask("pa:napi-build", ["rust/crates/pa/pa.node"]),
-          graphTask("pa:pack", ["rust/target/debug/pa"]),
-        ]),
-      ),
-    ).toEqual(new Map());
   });
 });

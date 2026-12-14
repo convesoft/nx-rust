@@ -143,11 +143,6 @@ export function trackedFiles(workspace: FixtureWorkspace, untracked = true): Map
   return files;
 }
 
-/** The lines of `output` that a task printed with `label`, the task's own lines, and the cargo lines between them are not told apart. */
-export function taskLines(output: string, label: string): string[] {
-  return output.split("\n").filter((line) => line.includes(label));
-}
-
 /** The uploads of every registry of the copy's server as `<registry>:<crate>@<version>`, in order of arrival per registry. */
 export function uploadNames(copy: PublishCopy): string[] {
   return copy.registry

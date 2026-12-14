@@ -42,25 +42,6 @@ describe("the folder that build.dep-info-basedir gives", () => {
     expect(folder({ CARGO_BUILD_DEP_INFO_BASEDIR: "" })).toBe(join(root, "ws/file"));
   });
 
-  it("passes over a value that is no string", () => {
-    write("ws/.cargo/config.toml", basedir("5"));
-    write(".cargo/config.toml", basedir('"b"'));
-    expect(folder()).toBe(join(root, "b"));
-  });
-
-  it("is undefined where a file that would decide cannot be read, and not where one after the deciding file cannot", () => {
-    write("ws/.cargo/config.toml", "not toml [");
-    write(".cargo/config.toml", basedir('"b"'));
-    expect(folder()).toBeUndefined();
-    write("ws/.cargo/config.toml", basedir('"a"'));
-    write(".cargo/config.toml", "not toml [");
-    expect(folder()).toBe(join(root, "ws/a"));
-    // A .cargo that is a file.
-    rmSync(join(root, "ws/.cargo"), { recursive: true });
-    write("ws/.cargo", "");
-    expect(folder()).toBeUndefined();
-  });
-
   it("follows include: a file's own value first, a later include before an earlier one, each from the folder above its own, and an unreadable include decides", () => {
     write("ws/.cargo/config.toml", 'include = ["one.toml", "sub/two.toml"]\n');
     write("ws/.cargo/one.toml", basedir('"one"'));

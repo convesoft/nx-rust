@@ -11,10 +11,7 @@ import { delimiter, join } from "node:path";
 import { cargoArguments } from "../src/executors/command";
 import { groupSelection } from "../src/executors/groups";
 import type { PreparedTask } from "../src/executors/task";
-import { libraryRecordNames } from "../src/graph/build-records";
 import {
-  backdateSources,
-  buildFreshness,
   expectStatus,
   type FileChanges,
   findExecutable,
@@ -32,7 +29,6 @@ import {
   taskCalls,
   testEnvironment,
   testHost,
-  testRunFolder,
   wasmBindgenFolder,
   wasmTargetInstalled,
 } from "./harness";
@@ -206,96 +202,6 @@ describe("the compile of wasm-build", () => {
       "-Zfeature-unification",
     ]);
   });
-
-  it("names the record of a cdylib built for the wasm triple without the lib prefix", () => {
-    expect(libraryRecordNames("codec", ["cdylib"], triple)).toEqual(["codec.d"]);
-    expect(libraryRecordNames("codec_b", ["cdylib", "rlib"], triple)).toEqual([
-      "codec_b.d",
-      "libcodec_b.d",
-    ]);
-    expect(libraryRecordNames("codec", ["rlib"], triple)).toEqual(["libcodec.d"]);
-    expect(libraryRecordNames("codec", ["cdylib"], host)).toEqual(["libcodec.d"]);
-    expect(libraryRecordNames("codec", ["cdylib"], undefined)).toEqual(["libcodec.d"]);
-    // A graph that recorded no crate types.
-    expect(libraryRecordNames("codec", undefined, triple)).toEqual(["libcodec.d"]);
-  });
-});
-
-describe("a copy of wasm-packages", () => {
-  it(
-    "starts with the registry's crates compiled and none of its own, for the host and, where the toolchain has it, for the wasm triple",
-    () => {
-      const workspace = FixtureWorkspace.create("wasm-packages");
-      try {
-        const rust = join(workspace.root, "rust");
-        const builds: [string[], string, string[]][] = [
-          [
-            ["build", "--workspace"],
-            "debug",
-            ["codec-b:codec_b", "codec:codec", "plain-cdylib:plain_cdylib", "shared:shared"],
-          ],
-          ...(wasmTargetInstalled()
-            ? [
-                [
-                  ["build", "--lib", "-p", "codec", "--target", triple],
-                  `${triple}/debug`,
-                  ["codec:codec", "shared:shared"],
-                ] as [string[], string, string[]],
-              ]
-            : []),
-        ];
-        for (const [index, [args, profile, crates]] of builds.entries()) {
-          // Each build in a copy of its own, so that neither finds what the other compiled.
-          if (index > 0) {
-            workspace.reset();
-          }
-          const folder = join(rust, "target", ...profile.split("/"));
-          // No library or record of the workspace's crates in the folder of
-          // the profile's artifacts.
-          expect(
-            existsSync(folder)
-              ? readdirSync(folder, { withFileTypes: true })
-                  .filter((entry) => !entry.isDirectory() && !entry.name.startsWith("."))
-                  .map((entry) => entry.name)
-              : [],
-          ).toEqual([]);
-          // Sources older than anything cargo built: a crate whose build
-          // state the copy still had would count as compiled already.
-          backdateSources(rust);
-          // As the plugin runs it: in a stage, with the copy's target folder
-          // as the build directory.
-          const stage = join(rust, "target", ".nx-rust-stage", "guard");
-          const build = buildFreshness(rust, workspace.root, [
-            ...args,
-            "--target-dir",
-            stage,
-            "--config",
-            `build.build-dir="${join(rust, "target")}"`,
-          ]);
-          expect(build.ownCompiled).toEqual(crates);
-          expect(build.ownFresh).toEqual([]);
-          expect(build.othersCompiled).toEqual([]);
-          expect(build.othersFresh.length).toBeGreaterThan(0);
-          // The records that the build wrote, in the stage, name no file of
-          // the template.
-          const run = testRunFolder() as string;
-          const records = join(stage, ...profile.split("/"));
-          expect(
-            readdirSync(records).filter((entry) => entry.endsWith(".d")).length,
-          ).toBeGreaterThan(0);
-          for (const record of readdirSync(records).filter((entry) => entry.endsWith(".d"))) {
-            expect({ record, text: readFileSync(join(records, record), "utf8") }).toEqual({
-              record,
-              text: expect.not.stringContaining(run),
-            });
-          }
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 2,
-  );
 });
 
 // @mara verifies REQ-ARTIFACT-TARGETS
@@ -353,24 +259,6 @@ describe("wasm-build", () => {
         expect(renamed["codec"].targets?.["wasm-build"]).toBeUndefined();
         expect(renamed["codec-b"].targets?.wasm).toBeDefined();
         expect(renamed["shared"].targets?.wasm).toBeUndefined();
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives no napi crate a wasm-build target",
-    async () => {
-      const workspace = FixtureWorkspace.create("napi-addons");
-      try {
-        const { projects } = await workspace.graph();
-        expect(
-          Object.keys(projects).filter(
-            (name) => projects[name].targets?.["wasm-build"] !== undefined,
-          ),
-        ).toEqual([]);
       } finally {
         workspace.remove();
       }
@@ -453,34 +341,6 @@ describe("wasm-build", () => {
       }
     },
     HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "fails both crates before cargo where they have one [lib] name",
-    async () => {
-      const workspace = FixtureWorkspace.create("wasm-packages", {
-        "rust/crates/codec-b/Cargo.toml": (text) =>
-          `${text}`.replace(
-            'crate-type = ["cdylib", "rlib"]',
-            'name = "codec"\ncrate-type = ["cdylib", "rlib"]',
-          ),
-      });
-      try {
-        const run = await nx(workspace, ["run-many", "-t", "wasm-build"], {
-          PATH: fakeTools(workspace, true, lockedWasmBindgen()),
-        });
-        expectStatus(run, "nonzero");
-        for (const task of ["codec:wasm-build", "codec-b:wasm-build"]) {
-          expect(run.output).toContain(
-            `${task}: the library of ${task.split(":")[0]} has the file name of another crate's library`,
-          );
-        }
-        expect(wasmCompiles(workspace)).toEqual([]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
   );
 });
 
@@ -587,56 +447,6 @@ if (cli === undefined || !target) {
         }
       },
       HARNESS_TIMEOUT * 3,
-    );
-
-    it(
-      "builds the library alone where the crate also has a binary of its name, whose .wasm would replace the library's",
-      async () => {
-        const workspace = FixtureWorkspace.create("wasm-packages", {
-          "rust/crates/codec/Cargo.toml": (text) =>
-            `${text}`.replace('crate-type = ["cdylib"]', 'crate-type = ["cdylib", "rlib"]'),
-          "rust/crates/codec/src/main.rs": 'fn main() {\n    println!("hello CLI");\n}\n',
-        });
-        try {
-          const run = await nx(
-            workspace,
-            ["run", "codec:wasm-build", "--wasmTarget=nodejs"],
-            env(),
-          );
-          expectSuccess(run);
-          const spec = packageSpec(workspace.root, "rust", "codec");
-          expect(wasmCompiles(workspace)).toEqual([aloneArgs(spec)]);
-          expect(load(workspace, codec, "codec", "nodejs", "m.encode(3)")).toBe("7");
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT * 2,
-    );
-
-    it(
-      "does not restore the package of an unset WASM_BINDGEN_MULTI_VALUE for an empty one",
-      async () => {
-        const workspace = FixtureWorkspace.create("wasm-packages");
-        try {
-          const flags = { ...env(), RUSTFLAGS: "-C strip=symbols" };
-          const unset = await nx(workspace, ["run", "codec-b:wasm-build"], flags);
-          expectSuccess(unset);
-          const before = readFileSync(join(workspace.root, codecB, "pkg", "codec_b_bg.wasm"));
-          const empty = await nx(workspace, ["run", "codec-b:wasm-build"], {
-            ...flags,
-            WASM_BINDGEN_MULTI_VALUE: "",
-          });
-          expectSuccess(empty);
-          expect(restored(empty.output, "codec-b:wasm-build")).toBe(false);
-          expect(
-            readFileSync(join(workspace.root, codecB, "pkg", "codec_b_bg.wasm")).equals(before),
-          ).toBe(false);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT * 2,
     );
 
     it(

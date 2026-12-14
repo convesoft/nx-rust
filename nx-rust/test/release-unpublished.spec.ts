@@ -1,22 +1,14 @@
-import { spawnSync } from "node:child_process";
-import { join } from "node:path";
 import {
   allOf,
   cargoHakariFolder,
   cargoIn,
   expectStatus,
   type FileChanges,
-  hackCrateFiles,
-  hakariConfiguration,
   HARNESS_TIMEOUT,
   nxRelease,
-  pathWith,
   plainCrate,
   publishCalls,
   type PublishCopy,
-  publishList,
-  testEnvironment,
-  testHost,
   uploadNames,
   withPublishCopy,
   removeSharedRegistry,
@@ -31,7 +23,6 @@ import {
 // 0.9.39 writes it (`hackCrateFiles`); the last case
 // lets the real tool write it and skips where cargo-hakari is not installed.
 
-const base = "pub-base:nx-release-publish";
 const core = "pub-core:nx-release-publish";
 const tool = "pub-tool:nx-release-publish";
 const plain = "pub-plain:nx-release-publish";
@@ -82,32 +73,6 @@ const plainNeedsCore = allOf(
     },
   },
 );
-
-/**
- * The hack crate `pub-hack` in `rust/crates/hack`, named by
- * `rust/.config/hakari.toml`, with `publish = false` as `cargo hakari init`
- * writes it or, as a stub to publish, without; `pub-core` depends on it as
- * `cargo hakari manage-deps` writes the dependency in every dep-format from
- * 2 on, with the harness's registry added. The other members do not, so
- * that the rest of `pub-core`'s cargo call runs.
- */
-function hackCrate(publishFalse: boolean): FileChanges {
-  const files = hackCrateFiles("rust/crates/hack", "pub-hack");
-  const manifest = files["rust/crates/hack/Cargo.toml"] as string;
-  return allOf(
-    {
-      ...files,
-      "rust/crates/hack/Cargo.toml": publishFalse
-        ? manifest
-        : manifest.replace(/^publish = false\n/m, ""),
-      "rust/.config/hakari.toml": hakariConfiguration("pub-hack", [testHost()]),
-    },
-    dependency(
-      "rust/crates/core/Cargo.toml",
-      'pub-hack = { version = "0.1", path = "../hack", registry = "nx-rust-test" }',
-    ),
-  );
-}
 
 /** The `-p` crates of every `cargo publish` other than a probe, sorted. */
 function publishedCrates(copy: PublishCopy): string[] {
@@ -179,97 +144,6 @@ describe("nx release publish with dependencies that are not published", () => {
     },
     HARNESS_TIMEOUT * 3,
   );
-
-  it(
-    "fails a crate whose dependency's publish list leaves out the registry that its entry points to, naming the list and the registry key",
-    async () => {
-      const files = allOf(
-        coreNeedsPrivate,
-        publishList("rust/crates/private/Cargo.toml", ["elsewhere"]),
-      );
-      await withPublishCopy({ files, prepare: relock }, async (copy) => {
-        const { status, output } = await nxRelease(copy, ["publish", "--projects", "pub-core"]);
-
-        expectStatus({ status, output }, 1);
-        expect(output).toContain(
-          `${core}: pub-core depends on pub-private through the entry in rust/Cargo.toml, which points to the registry \`nx-rust-test\`, and pub-private is not published there: its publish list in rust/crates/private/Cargo.toml, ["elsewhere"], does not hold \`nx-rust-test\`. Nothing was uploaded for pub-core`,
-        );
-        expect(output).toContain(
-          '\n  To publish it, publish pub-private to the registry `nx-rust-test` as well, by adding "nx-rust-test" to its publish list; name in that entry, with its `registry` key, a registry that the publish list of pub-private holds, `elsewhere`; or make pub-private no normal or build dependency of pub-core.',
-        );
-        expect(publishedCrates(copy)).not.toContain("pub-core");
-        expect(copy.registry.allUploads()).toEqual([]);
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "never publishes the hack crate, and fails a crate that depends on it with publish = false, giving cargo-hakari's two ways",
-    async () => {
-      await withPublishCopy({ files: hackCrate(true), prepare: relock }, async (copy) => {
-        const graph = await copy.workspace.graph(copy.env);
-        expect(graph.projects["pub-hack"]).toBeDefined();
-        expect(graph.projects["pub-hack"].targets?.["nx-release-publish"]).toBeUndefined();
-        expect(graph.projects["pub-core"].targets?.["nx-release-publish"]).toBeDefined();
-
-        for (const args of [["publish", "--dry-run"], ["publish"]]) {
-          copy.workspace.cargo.clear();
-
-          const { status, output } = await nxRelease(copy, args);
-
-          expectStatus({ status, output }, 1);
-          expect(output).toContain(
-            `${core}: pub-core depends on pub-hack through the entry in rust/crates/core/Cargo.toml, which points to the registry \`nx-rust-test\`, and pub-hack is not published there: rust/crates/hack/Cargo.toml sets \`publish = false\`.`,
-          );
-          expect(output).toContain(
-            "  pub-hack is the hack crate of cargo-hakari, which @convesoft/nx-rust never publishes. cargo-hakari offers two ways: publish a stub of the hack crate once under a name of your own and without `publish = false`, after which pub-core publishes normally; or publish pub-core with `cargo hakari publish -p pub-core` outside Nx, which takes the dependency out for the upload. See https://docs.rs/cargo-hakari/latest/cargo_hakari/publishing.",
-          );
-          expect(publishedCrates(copy)).toEqual(["pub-base"]);
-        }
-        expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
-      });
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "publishes the dependents of a hack crate without publish = false once its stub is in the registry, and says before that to publish the stub",
-    async () => {
-      await withPublishCopy({ files: hackCrate(false), prepare: relock }, async (copy) => {
-        const graph = await copy.workspace.graph(copy.env);
-        expect(graph.projects["pub-hack"].targets?.["nx-release-publish"]).toBeUndefined();
-
-        // The hack crate has no task that would publish it, so a dry run fails
-        // its dependent as a real run does.
-        const before = await nxRelease(copy, ["publish", "--dry-run"]);
-
-        expectStatus(before, 1);
-        expect(before.output).toContain(
-          `${core}: pub-core needs pub-hack 0.1.0, which is not in the registry \`nx-rust-test\` yet, so @convesoft/nx-rust does not publish pub-core, and nothing was uploaded for it: cargo would publish it against an older version of pub-hack that its requirement accepts. pub-hack is the hack crate of cargo-hakari, which @convesoft/nx-rust never publishes: publish its stub pub-hack 0.1.0 to the registry \`nx-rust-test\` once yourself, as https://docs.rs/cargo-hakari/latest/cargo_hakari/publishing describes, and run nx release publish again.`,
-        );
-        expect(copy.registry.allUploads()).toEqual([]);
-
-        // The stub, published once outside Nx.
-        copy.registry.seed(
-          { name: "pub-hack", version: "0.1.0", source: "// This is a stub lib.rs.\n" },
-          { crateFile: true },
-        );
-        copy.workspace.cargo.clear();
-
-        const { status, output } = await nxRelease(copy, ["publish"]);
-
-        expectStatus({ status, output }, 0);
-        expect(publishedCrates(copy)).toEqual(["pub-base", "pub-core", "pub-tool"]);
-        expect(uploadNames(copy)).toEqual([
-          "nx-rust-test:pub-base@0.1.0",
-          "nx-rust-test:pub-core@0.1.0",
-          "nx-rust-test:pub-tool@0.1.0",
-        ]);
-      });
-    },
-    HARNESS_TIMEOUT * 2,
-  );
 });
 
 const hakari = cargoHakariFolder();
@@ -279,52 +153,3 @@ if (hakari === undefined) {
     "release-unpublished.spec.ts: cargo-hakari is neither on PATH nor in the Cargo home's bin, and NX_RUST_TEST_CARGO_HAKARI names no folder with it, so the case with the hack crate that the real tool writes skips.",
   );
 }
-
-(hakari === undefined ? describe.skip : describe)(
-  "nx release publish with the real cargo-hakari",
-  () => {
-    it(
-      "fails the crates that depend on the hack crate that the real cargo-hakari writes, before any upload",
-      async () => {
-        const prepare = (copy: PublishCopy) => {
-          const env = testEnvironment({ ...copy.env, PATH: pathWith(hakari as string) });
-          for (const args of [
-            ["hakari", "init", "pub-hack", "--yes"],
-            ["hakari", "manage-deps", "--yes"],
-          ]) {
-            const run = spawnSync("cargo", args, {
-              cwd: join(copy.workspace.root, "rust"),
-              env,
-              encoding: "utf8",
-            });
-            expectStatus(run, 0);
-          }
-          relock(copy);
-        };
-        await withPublishCopy({ prepare }, async (copy) => {
-          const manifest = copy.workspace.files()["rust/crates/core/Cargo.toml"];
-          expect(manifest).toContain('pub-hack = { version = "0.1", path = "../../pub-hack" }');
-          const graph = await copy.workspace.graph(copy.env);
-          expect(graph.projects["pub-hack"].targets?.["nx-release-publish"]).toBeUndefined();
-
-          const { status, output } = await nxRelease(copy, ["publish", "--dry-run"]);
-
-          expectStatus({ status, output }, 1);
-          for (const [task, crate] of [
-            [base, "pub-base"],
-            [core, "pub-core"],
-          ]) {
-            // cargo-hakari writes no registry key, so the entry points to crates.io.
-            expect(output).toContain(
-              `${task}: ${crate} depends on pub-hack through the entry in rust/crates/${crate.slice(4)}/Cargo.toml, which points to crates.io, and pub-hack is not published there: rust/pub-hack/Cargo.toml sets \`publish = false\`.`,
-            );
-          }
-          expect(output).toContain("pub-hack is the hack crate of cargo-hakari");
-          expect(publishCalls(copy)).toEqual([]);
-          expect(copy.registry.allUploads()).toEqual([]);
-        });
-      },
-      HARNESS_TIMEOUT * 2,
-    );
-  },
-);

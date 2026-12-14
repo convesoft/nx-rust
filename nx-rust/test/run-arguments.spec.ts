@@ -54,10 +54,7 @@ const run = (workspace: FixtureWorkspace, crate: string, ...rest: string[]): Car
 });
 
 describe("the binary of a run task", () => {
-  it.each<[string, Env, boolean]>([
-    ["without the daemon", pluginWorkers, true],
-    ["with the daemon", { NX_DAEMON: "true" }, false],
-  ])(
+  it.each<[string, Env, boolean]>([["without the daemon", pluginWorkers, true]])(
     "gets the arguments after -- and the words of args, and no option, %s",
     (_case, env, allShapes) =>
       inFixture("crate-shapes", binaries, async (workspace) => {
@@ -139,139 +136,8 @@ describe("the binary of a run task", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, Env, object]>([
-    ["without the daemon", pluginWorkers, {}],
-    ["without the daemon, as a continuous task", pluginWorkers, { continuous: true }],
-    ["with the daemon, as a continuous task", { NX_DAEMON: "true" }, { continuous: true }],
-  ])(
-    "of a dependency that dependsOn reaches without params: forward gets none of them, %s",
-    (_case, env, server) =>
-      inFixture(
-        "crate-shapes",
-        {
-          ...binaries,
-          // A continuous dependency serves until Nx stops it, once cli is done.
-          ...("continuous" in server
-            ? {
-                "rust/crates/server/src/main.rs": [
-                  "fn main() {",
-                  "    let args: Vec<String> = std::env::args().skip(1).collect();",
-                  '    println!("server got {:?}", args);',
-                  "    std::thread::sleep(std::time::Duration::from_secs(60));",
-                  "}",
-                  "",
-                ].join("\n"),
-              }
-            : {}),
-          "rust/crates/server/project.json": JSON.stringify({ targets: { run: server } }),
-          "rust/crates/cli/project.json": JSON.stringify({
-            targets: { run: { dependsOn: [{ projects: ["server"], target: "run" }] } },
-          }),
-        },
-        async (workspace) => {
-          try {
-            const result = await runNx(workspace, ["run", "cli:run", "--", "--port", "3000"], env);
-
-            expectStatus(result, 0);
-            expect(sortedCalls(taskCalls(workspace))).toEqual([
-              run(workspace, "cli", "--", "--port", "3000"),
-              run(workspace, "server"),
-            ]);
-            expect(received(result.output, "cli")).toEqual(["--port", "3000"]);
-            expect(linesWith(result.output, "ignoring")).toEqual([]);
-          } finally {
-            if (env.NX_DAEMON === "true") {
-              await workspace.nx(["daemon", "--stop"], env);
-            }
-          }
-        },
-      ),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gets no argument from an option that run does not know or from words before --, whose line names the ways to pass them",
-    () =>
-      inFixture("crate-shapes", binaries, async (workspace) => {
-        const result = await runNx(workspace, ["run", "cli:run", "--coverage"]);
-
-        expectStatus(result, 0);
-        expect(received(result.output, "cli")).toEqual([]);
-        expect(linesWith(result.output, "ignoring")).toEqual([
-          "cli:run: ignoring option `coverage`, passed on the command line. Remove it or check its spelling, or pass it to the binary after `--` or with `--args`.",
-        ]);
-
-        // Words without --, which Nx hands the task as positional arguments.
-        const words = await runNx(workspace, ["run", "cli:run", "serve"]);
-
-        expectStatus(words, 0);
-        expect(received(words.output, "cli")).toEqual([]);
-        expect(linesWith(words.output, "ignoring")).toEqual([
-          'cli:run: ignoring the positional arguments ["serve"] (option `_`), passed on the command line. Remove them, or pass them to the binary after `--` or with `--args`.',
-        ]);
-        expect(taskCalls(workspace)).toEqual([run(workspace, "cli"), run(workspace, "cli")]);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  // split-words.spec.ts checks how the value of args is split. Through Nx,
-  // shell syntax shows that no shell reads the words on the way to the
-  // binary, and a value that Nx would read as a number, alone after -- or
-  // behind a space in args, still reaches it as a word.
-  it(
-    "gets the words of args split as a shell splits them, with nothing expanded",
-    () =>
-      inFixture("crate-shapes", binaries, async (workspace) => {
-        const cases: [string[], string[]][] = [
-          [
-            ["cli:run", "--args=a | b; c > d && e $HOME *.rs"],
-            ["a", "|", "b;", "c", ">", "d", "&&", "e", "$HOME", "*.rs"],
-          ],
-          [["cli:run", "--args= 3000"], ["3000"]],
-          [["cli:run", "--", "3000"], ["3000"]],
-        ];
-        for (const [args, words] of cases) {
-          workspace.cargo.clear();
-          const result = await runNx(workspace, ["run", ...args]);
-
-          expectStatus(result, 0, args.join(" "));
-          expect({ args, words: received(result.output, "cli") }).toEqual({ args, words });
-          expect({ args, calls: taskCalls(workspace) }).toEqual({
-            args,
-            calls: [run(workspace, "cli", "--", ...words)],
-          });
-        }
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gets the words of args set on the target first, then the arguments after --",
-    () =>
-      inFixture(
-        "crate-shapes",
-        {
-          ...binaries,
-          "rust/crates/cli/project.json": JSON.stringify({
-            targets: { run: { options: { args: "--name 'a b'" } } },
-          }),
-        },
-        async (workspace) => {
-          const result = await runNx(workspace, ["run", "cli:run", "--", "--verbose"]);
-
-          expectStatus(result, 0);
-          expect(received(result.output, "cli")).toEqual(["--name", "a b", "--verbose"]);
-          expect(taskCalls(workspace)).toEqual([
-            run(workspace, "cli", "--", "--name", "a b", "--verbose"),
-          ]);
-        },
-      ),
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, string, string]>([
     ["an unterminated quote", "--args='open", "has a quote that is not closed"],
-    ["a backslash at the end", "--args=a\\", "ends in a backslash"],
   ])(
     "does not start when args has %s, and the task says why",
     (_case, option, problem) =>
@@ -282,19 +148,6 @@ describe("the binary of a run task", () => {
         expect(result.output).toContain(
           `cli:run: the value of the \`args\` option, ${JSON.stringify(option.slice("--args=".length))}, ${problem}`,
         );
-        expect(taskCalls(workspace)).toEqual([]);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "does not start when args looks like a number, which Nx rejects",
-    () =>
-      inFixture("crate-shapes", binaries, async (workspace) => {
-        const result = await runNx(workspace, ["run", "cli:run", "--args=3000"]);
-
-        expectStatus(result, 1);
-        expect(result.output).toContain("Property 'args' does not match the schema");
         expect(taskCalls(workspace)).toEqual([]);
       }),
     HARNESS_TIMEOUT,

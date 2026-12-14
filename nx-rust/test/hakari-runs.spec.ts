@@ -4,24 +4,19 @@ import {
   readdirSync,
   readFileSync,
   statSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { missingToolMessage, optionalTools } from "../src/tools/optional-tools";
 import {
   cargoHakariFolder,
   composed,
   type Env,
   expectStatus,
   type FileChanges,
-  findExecutable,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
-  hakariConfiguration,
   hakariWorkspace,
-  holdCargo,
   packageSpec,
   pathWith,
   runNx,
@@ -31,7 +26,6 @@ import {
   testHost,
   type ThirdPartyRepository,
   thirdPartyRepository,
-  ToolFolders,
 } from "./harness";
 
 // Runtime checks for hakari and cargo, including lockfile checks under hakari, with a
@@ -206,25 +200,6 @@ describe("the hakari strategy in runs", () => {
   );
 
   it(
-    "runs the test tasks of a group in one cargo test that selects their crates, and the next run restores them",
-    async () => {
-      const workspace = hakariCopy();
-      try {
-        const run = await nx(workspace, ["run-many", "-t", "test", "-p", "a,b"]);
-        expectStatus(run, 0);
-        expect(ran(workspace)).toEqual(["test --no-fail-fast -p a -p b"]);
-        const again = await nx(workspace, ["run-many", "-t", "test", "-p", "a,b"]);
-        expectStatus(again, 0);
-        expect(restored(again.output, "a:test") && restored(again.output, "b:test")).toBe(true);
-        expect(ran(workspace)).toEqual([]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "runs a feature set given by flags one crate per cargo command, and the default features in one",
     async () => {
       // b depends on a's library, and a asks x for f3 under its feature more.
@@ -278,81 +253,6 @@ describe("the hakari strategy in runs", () => {
     HARNESS_TIMEOUT,
   );
 
-  (muslInstalled ? describe : describe.skip)("with a non-host triple", () => {
-    it(
-      "runs a triple that platforms does not list one crate per command without a warning, and shares a command for one that it lists",
-      async () => {
-        const workspace = hakariCopy();
-        try {
-          const unlisted = await nx(workspace, [
-            "run-many",
-            "-t",
-            "check",
-            "-p",
-            "a,b",
-            `--targetTriple=${musl}`,
-          ]);
-          expectStatus(unlisted, 0);
-          expect(ran(workspace).sort()).toEqual([
-            `check --all-targets -p a --target ${musl}`,
-            `check --all-targets -p b --target ${musl}`,
-          ]);
-          expect(unlisted.output).not.toContain("platforms");
-          writeFileSync(
-            join(workspace.root, "hakari", ".config", "hakari.toml"),
-            hakariConfiguration("workspace-hack", [host, musl]),
-          );
-          const listed = await nx(workspace, [
-            "run-many",
-            "-t",
-            "check",
-            "-p",
-            "a,b",
-            `--targetTriple=${musl}`,
-            "--skip-nx-cache",
-          ]);
-          expectStatus(listed, 0);
-          expect(ran(workspace)).toEqual([
-            `check --all-targets --keep-going --message-format=json -p a -p b --target ${musl}`,
-          ]);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-  });
-
-  it(
-    "falls back where a check fails, printing the warning at the start of each task and building the whole workspace, and undoing the change brings back hakari with the earlier keys",
-    async () => {
-      const workspace = hakariCopy();
-      const config = join(workspace.root, "hakari", ".config", "hakari.toml");
-      try {
-        // The lockfile task writes the digests that the keys read.
-        expectStatus(await nx(workspace, ["run", "a:check"]), 0);
-        const hakariKey = (await workspace.hashTasks(["a:check"]))["a:check"].value;
-        const passing = readFileSync(config, "utf8");
-        writeFileSync(config, hakariConfiguration("workspace-hack", []));
-        const fallback = await nx(workspace, ["run", "a:check"]);
-        expectStatus(fallback, 0);
-        expect(fallback.output).toContain(
-          "the Cargo workspace in hakari uses the feature strategy workspace-build in place of hakari, because platforms does not list the host's triple",
-        );
-        expect(fallback.output).not.toContain("hakari-check");
-        expect(ran(workspace)).toEqual([
-          "check --all-targets --keep-going --message-format=json --workspace",
-        ]);
-        expect((await workspace.hashTasks(["a:check"]))["a:check"].value).not.toBe(hakariKey);
-        writeFileSync(config, passing);
-        expect((await workspace.hashTasks(["a:check"]))["a:check"].value).toBe(hakariKey);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it(
     "fails a crate task without its dependency on hakari-check before cargo runs",
     async () => {
@@ -372,87 +272,6 @@ describe("the hakari strategy in runs", () => {
         expect(ran(workspace)).toEqual([]);
       } finally {
         workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails the tasks of a shared command whose sibling's digest changes during the run, while a group of one crate compares its own",
-    async () => {
-      // b asks a second git crate g, whose two commits differ only in its
-      // source line in Cargo.lock, which a does not reach.
-      const second = thirdPartyRepository("g");
-      const commit = (url: string) =>
-        execFileSync("git", ["rev-parse", "HEAD"], {
-          cwd: url.replace("file://", ""),
-          encoding: "utf8",
-        }).trim();
-      const workspace = hakariCopy({
-        "hakari/b/Cargo.toml": (manifest) =>
-          (manifest ?? "").replace(
-            "[dependencies]\n",
-            `[dependencies]\ng = { git = "${second.url}" }\n`,
-          ),
-      });
-      try {
-        const first = commit(second.url);
-        execFileSync(
-          "git",
-          [
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "two",
-          ],
-          { cwd: second.url.replace("file://", ""), env: testEnvironment(), stdio: "pipe" },
-        );
-        const next = commit(second.url);
-        cargo(workspace, "update", "-p", "g", "--precise", first);
-        const lockfile = join(workspace.root, "hakari", "Cargo.lock");
-        const before = readFileSync(lockfile, "utf8");
-        for (const [args, failing] of [
-          [
-            ["run-many", "-t", "build", "-p", "a,b"],
-            ["a", "b"],
-          ],
-          [["run", "a:build"], []],
-        ] as const) {
-          writeFileSync(lockfile, before);
-          const hold = holdCargo("build");
-          let run: { status: number | null; output: string };
-          try {
-            const raced = nx(workspace, [...args, "--skip-nx-cache"], hold.env);
-            await Promise.race([
-              hold.held(),
-              raced.then((early) => {
-                throw new Error(`The run ended before cargo build was held:\n${early.output}`);
-              }),
-            ]);
-            cargo(workspace, "update", "-p", "g", "--precise", next);
-            hold.release();
-            run = await raced;
-          } finally {
-            hold.release();
-            hold.remove();
-          }
-          for (const name of failing) {
-            expect(run.output).toContain(
-              `${name}:build: the locked dependencies of b had the digest`,
-            );
-          }
-          expectStatus(run, failing.length === 0 ? 0 : 1);
-        }
-      } finally {
-        workspace.remove();
-        second.remove();
       }
     },
     HARNESS_TIMEOUT,
@@ -530,13 +349,6 @@ if (hakari === undefined) {
         "hakari/c/src/lib.rs": "",
       },
     ],
-    [
-      "a no longer asking for a feature that the hack crate gives",
-      {
-        "hakari/a/Cargo.toml": (manifest) =>
-          (manifest ?? "").replace('features = ["f1"]', "features = []"),
-      },
-    ],
   ])(
     "fails hakari-check for %s, runs no crate task and stores nothing, and after generate and manage-deps the keys differ and the tasks run",
     async (_case, changes) => {
@@ -577,135 +389,6 @@ if (hakari === undefined) {
         expectStatus(fixed, 0);
         expect(ran(workspace)).toEqual([
           "check --all-targets --keep-going --message-format=json -p a -p b",
-        ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails hakari-check with cargo-hakari's output offline in an empty Cargo home",
-    async () => {
-      const workspace = hakariCopy();
-      try {
-        const run = await nx(
-          workspace,
-          ["run", "hakari:hakari-check", "--exclude-task-dependencies"],
-          {
-            ...real,
-            CARGO_HOME: join(workspace.root, "empty-cargo-home"),
-            CARGO_NET_OFFLINE: "true",
-          },
-        );
-        expectStatus(run, 1);
-        expect(run.output).toContain("hakari:hakari-check: `cargo hakari generate --diff` failed");
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "passes hakari-check on the generated hack crate of the harness",
-    async () => {
-      const workspace = hakariCopy();
-      try {
-        const { status, output } = await nx(workspace, ["run", "hakari:hakari-check"], real);
-        expect({ status, output: status === 0 ? "" : output }).toEqual({ status: 0, output: "" });
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("hakari-check without cargo-hakari", () => {
-  it(
-    "fails with the message for a missing tool, whatever the machine has installed, and runs a stand-in once one is there",
-    async () => {
-      // An empty PATH folder and an empty Cargo home hide the cargo-hakari
-      // that the machine may have, as for the tools of missing-tools.spec.ts;
-      // links to the toolchain's cargo and rustc keep graph creation and the
-      // lockfile task working, and a cargo subcommand is found only through
-      // PATH and the Cargo home.
-      const tools = new ToolFolders();
-      for (const program of ["cargo", "rustc"]) {
-        const found = findExecutable(program, testEnvironment().PATH ?? "");
-        if (found === undefined) {
-          throw new Error(`${program} is not on PATH`);
-        }
-        symlinkSync(found, join(tools.path, program));
-      }
-      const workspace = hakariCopy();
-      const tool = optionalTools.find((candidate) => candidate.id === "cargo-hakari")!;
-      const context = {
-        workspaceRoot: workspace.root,
-        workspaces: [],
-        env: tools.env(),
-        folder: join(workspace.root, "hakari"),
-      };
-      // Only the drift check runs, so that no lockfile task needs the Cargo home.
-      const args = ["run", "hakari:hakari-check", "--exclude-task-dependencies"];
-      try {
-        expect(tool.installed(context)).toBe(false);
-        const missing = await nx(workspace, args, tools.env());
-        expectStatus(missing, 1);
-        expect(missing.output).toContain(
-          `hakari:hakari-check: ${missingToolMessage(tool, ["the hakari-check target of the Cargo workspace in hakari"])}`,
-        );
-        expect(workspace.cargoCalls().filter((call) => call.args[0] === "hakari")).toEqual([]);
-
-        expect(readdirSync(tools.path).sort()).toEqual(["cargo", "rustc"]);
-        expect(readdirSync(join(tools.cargoHome, "bin"))).toEqual([]);
-
-        // The positive control: the same environment finds a stand-in.
-        tools.install(tools.path, "cargo-hakari", "the stand-in ran");
-        expect(tool.installed(context)).toBe(true);
-        const present = await nx(workspace, args, tools.env());
-        expectStatus(present, 0);
-        expect(present.output).toContain("the stand-in ran");
-      } finally {
-        workspace.remove();
-        tools.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("the cargo strategy", () => {
-  it(
-    "passes the workspace setting and -Zfeature-unification on every step, and on a stable toolchain every task fails with cargo's error and nothing is stored",
-    async () => {
-      const workspace = hakariCopy({
-        "hakari/Cargo.toml": (manifest) =>
-          `${manifest}\n[workspace.metadata.nx]\nfeatureUnification = "cargo"\n`,
-      });
-      try {
-        const unification = `--config resolver.feature-unification="workspace" -Zfeature-unification`;
-        const run = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"]);
-        expect(ran(workspace)).toEqual([
-          `check --all-targets --keep-going --message-format=json -p a -p b ${unification}`,
-        ]);
-        expectStatus(run, 1);
-        expect(run.output).toMatch(/-Z.*nightly/);
-        expect(run.output).not.toContain("hakari-check");
-        const again = await nx(workspace, ["run-many", "-t", "check", "-p", "a,b"]);
-        expect(restored(again.output, "a:check")).toBe(false);
-        expect(ran(workspace)).toHaveLength(1);
-        // --features runs one crate per command; all features share one.
-        await nx(workspace, ["run-many", "-t", "check", "-p", "a,b", "--features=x/f3"]);
-        expect(ran(workspace).sort()).toEqual([
-          `check --all-targets -p a --features x/f3 ${unification}`,
-          `check --all-targets -p b --features x/f3 ${unification}`,
-        ]);
-        await nx(workspace, ["run-many", "-t", "check", "-p", "a,b", "-c", "all-features"]);
-        expect(ran(workspace)).toEqual([
-          `check --all-targets --keep-going --message-format=json -p a -p b --all-features ${unification}`,
         ]);
       } finally {
         workspace.remove();

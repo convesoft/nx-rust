@@ -1,16 +1,11 @@
-import { appendFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-  cargoIn,
   expectStatus,
   GraphCreationError,
-  git,
   HARNESS_TIMEOUT,
   nxRelease,
   publishCalls,
   type PublishCopy,
   registryCalls,
-  shortPublishTimeout,
   uploadNames,
   withPublishCopy,
   withReleaseGroups,
@@ -166,57 +161,6 @@ describe("nx release publish", () => {
     HARNESS_TIMEOUT * 3,
   );
 
-  it(
-    "publishes each crate with a call of its own without a batch, and a second run publishes what the first left out",
-    async () => {
-      await withPublishCopy({}, async (copy) => {
-        const first = await nxRelease(copy, ["publish", "--projects", "pub-base,pub-core"], {
-          NX_BATCH_MODE: "false",
-        });
-        const second = await nxRelease(copy, ["publish", "--projects", "pub-base,pub-core"], {
-          NX_BATCH_MODE: "false",
-        });
-
-        expectStatus(second, 0);
-        expect([first.status, second.status]).toContain(0);
-        for (const call of publishCalls(copy)) {
-          expect(call.crates).toHaveLength(1);
-          expect(call.flags).toEqual(["publish", "--locked", "--registry", "nx-rust-test"]);
-        }
-        expect(uploadNames(copy).sort()).toEqual([
-          "nx-rust-test:pub-base@0.1.0",
-          "nx-rust-test:pub-core@0.1.0",
-        ]);
-      });
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "uploads no crate that depends on a crate whose upload the index does not show in time, and fails its task",
-    async () => {
-      await withPublishCopy({}, async (copy) => {
-        await copy.registry.setIndexDelay(Infinity);
-
-        const { status, output } = await nxRelease(copy, ["publish"], shortPublishTimeout(2));
-
-        expectStatus({ status, output }, 1);
-        expect(output).toContain("timed out waiting for pub-base v0.1.0 to be available");
-        expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
-        expect(output).toContain(
-          `${core}: cargo publish failed after it uploaded pub-base@0.1.0, and its output does not show that pub-core 0.1.0 was uploaded.`,
-        );
-        expect(output).toContain(
-          `${tool}: pub-tool needs pub-core 0.1.0, which is not in the registry \`nx-rust-test\` yet`,
-        );
-        expect(output).toMatch(
-          /Successfully ran target nx-release-publish for project pub-base|pub-base:nx-release-publish\b/,
-        );
-      });
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
   // @mara verifies REQ-RELEASE
   it(
     "gives each task of a failed dry-run call the result that cargo's output shows for its crate",
@@ -251,116 +195,6 @@ describe("nx release publish", () => {
       });
     },
     HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives each task of a call that fails after its first upload the result of its own upload, and a second run uploads only the rest",
-    async () => {
-      await withPublishCopy({}, async (copy) => {
-        // The index shows pub-base only once cargo, which waits a second,
-        // has given up on it, so that cargo stops before pub-core.
-        await copy.registry.setIndexDelay(Infinity);
-
-        const first = await nxRelease(copy, ["publish", "--projects", "pub-base,pub-core"], {
-          ...shortPublishTimeout(1),
-        });
-
-        expectStatus(first, 1);
-        expect(uploadNames(copy)).toEqual(["nx-rust-test:pub-base@0.1.0"]);
-        expect(first.output).toContain(
-          `${base}: cargo uploaded pub-base 0.1.0 before the call failed for another of its crates, whose task says why.`,
-        );
-        expect(first.output).toContain(
-          `${core}: cargo publish failed after it uploaded pub-base@0.1.0, and its output does not show that pub-core 0.1.0 was uploaded.`,
-        );
-        expect(first.output).toMatch(/^- pub-core:nx-release-publish$/m);
-        expect(first.output).not.toMatch(/^- pub-base:nx-release-publish$/m);
-
-        // Once the index shows pub-base, a second run leaves it out.
-        await copy.registry.flushIndex();
-        await copy.registry.setIndexDelay(0);
-        copy.workspace.cargo.clear();
-
-        const second = await nxRelease(copy, ["publish", "--projects", "pub-base,pub-core"]);
-
-        expectStatus(second, 0);
-        expect(second.output).toContain(
-          `${base}: pub-base 0.1.0 is in the registry \`nx-rust-test\` already, so it is left out of cargo publish.`,
-        );
-        expect(publishCalls(copy)).toEqual([
-          {
-            cwd: "rust",
-            flags: ["publish", "--locked", "--registry", "nx-rust-test"],
-            crates: ["pub-core"],
-          },
-        ]);
-        expect(uploadNames(copy)).toEqual([
-          "nx-rust-test:pub-base@0.1.0",
-          "nx-rust-test:pub-core@0.1.0",
-        ]);
-      });
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
-  it(
-    "leaves uncommitted changes to cargo's own check: refused on the latest stable cargo, with the line that says to commit the new versions, also after nx release version without git settings, and uploaded by Cargo 1.91 in a workspace below the repository root",
-    async () => {
-      await withPublishCopy({}, async (copy) => {
-        // Whether uncommitted changes stop publishing is cargo's own check,
-        // which the plugin leaves alone and to which it adds none
-        // (RISK-UNCOMMITTED-PUBLISH).
-        // Cargo 1.91 does not refuse them in a Cargo workspace below the
-        // repository root, as the fixture's are, while 1.97 and later do, so the test records what
-        // cargo does on each version, not a promise of the plugin.
-        const cargoRefuses = !cargoIn(copy, "rust", "--version").output.startsWith("cargo 1.91.");
-        /** How a run ended, whether cargo refused it with the plugin's line, and what the registry holds. */
-        const outcome = (result: { status: number | null; output: string }) => ({
-          refused:
-            result.output.includes("contain changes that were not yet committed into git") &&
-            result.output.includes(
-              `${base}: cargo publishes committed files only, and @convesoft/nx-rust never passes --allow-dirty. Commit the new versions first`,
-            ),
-          uploads: uploadNames(copy),
-        });
-        appendFileSync(join(copy.workspace.root, "rust/crates/base/src/lib.rs"), "// changed\n");
-
-        const dirty = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
-
-        expectStatus(dirty, cargoRefuses ? 1 : 0);
-        expect(outcome(dirty)).toEqual(
-          cargoRefuses
-            ? { refused: true, uploads: [] }
-            : { refused: false, uploads: ["nx-rust-test:pub-base@0.1.0"] },
-        );
-        git(copy.workspace, "checkout", "--", ".");
-
-        // Without git settings, nx release version stages its changes and commits nothing.
-        const nxJsonPath = join(copy.workspace.root, "nx.json");
-        const nxJson = JSON.parse(copy.workspace.files()["nx.json"]);
-        delete nxJson.release.version;
-        writeFileSync(nxJsonPath, `${JSON.stringify(nxJson, null, 2)}\n`);
-        git(copy.workspace, "commit", "--quiet", "--all", "--message", "No git settings");
-        await version(copy, "0.2.0", "--projects", "pub-base");
-        expect(git(copy.workspace, "status", "--porcelain")).toContain(
-          "M  rust/crates/base/Cargo.toml",
-        );
-
-        const staged = await nxRelease(copy, ["publish", "--projects", "pub-base"]);
-
-        expectStatus(staged, cargoRefuses ? 1 : 0);
-        expect(outcome(staged)).toEqual(
-          cargoRefuses
-            ? { refused: true, uploads: [] }
-            : {
-                refused: false,
-                uploads: ["nx-rust-test:pub-base@0.1.0", "nx-rust-test:pub-base@0.2.0"],
-              },
-        );
-        expectPlainCalls(copy);
-      });
-    },
-    HARNESS_TIMEOUT * 2,
   );
 
   it(

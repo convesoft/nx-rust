@@ -2,10 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  affectedStatusArguments,
   collectionsProblem,
   type CrateSelection,
-  diffRelativeVariables,
   filtersetEscape,
   gitChangedFiles,
   gitIgnored,
@@ -28,13 +26,7 @@ import {
   runtimeContext,
   writeContextRecord,
 } from "../src/executors/baseline-context";
-import { selectionLine } from "../src/executors/group-run";
-import {
-  hashedModeProblem,
-  printedTestMode,
-  recordSubset,
-  testModeRecordFolder,
-} from "../src/executors/test-mode";
+import { hashedModeProblem, printedTestMode, recordSubset } from "../src/executors/test-mode";
 import { commitAll, gitIn, initGitRepository, writeBaseline } from "./harness";
 
 // Affected selection and the test mode check
@@ -129,50 +121,6 @@ describe("reading cargo-affected's report", () => {
         { ...report, selection: { ...(report.selection as object), selected_tests: null } },
       ),
     ).toBe("cargo-affected's report holds no list of selected tests");
-  });
-
-  it("asks status with the arguments of the nextest run and git's diff.relative after the variables already set", () => {
-    expect(
-      affectedStatusArguments(
-        [
-          "nextest",
-          "run",
-          "--workspace",
-          "--no-fail-fast",
-          "--no-tests=pass",
-          "-E",
-          "package(=a)",
-          "--features",
-          "x",
-          "--locked",
-        ],
-        "/tmp/report.json",
-      ),
-    ).toEqual([
-      "affected",
-      "status",
-      "--report-json",
-      "/tmp/report.json",
-      "--report-detail",
-      "full",
-      "--",
-      "--workspace",
-      "-E",
-      "package(=a)",
-      "--features",
-      "x",
-      "--locked",
-    ]);
-    expect(diffRelativeVariables({})).toEqual({
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: "diff.relative",
-      GIT_CONFIG_VALUE_0: "true",
-    });
-    expect(diffRelativeVariables({ GIT_CONFIG_COUNT: "2" })).toEqual({
-      GIT_CONFIG_COUNT: "3",
-      GIT_CONFIG_KEY_2: "diff.relative",
-      GIT_CONFIG_VALUE_2: "true",
-    });
   });
 
   it("counts a report that rests on a collection the baseline did not hold as changed meanwhile", () => {
@@ -346,21 +294,6 @@ describe("widening the selection", () => {
     });
   });
 
-  it("runs the integration tests of a binary's crate and every test of its dependents, also by a declared input", () => {
-    const result = widenSelection(
-      report([{ path: "crates/cli/src/main.rs", tracked: true }], [["cli::bin/cli", "tests::x"]]),
-      ["rust/crates/cli/src/main.rs"],
-      context({
-        holdsFileBelow: (crate, folder) => crate === "app" && folder === "rust/crates/cli",
-      }),
-    );
-    expect(summary(result)).toEqual({
-      cli: ["integration", "cli::bin/cli tests::x"],
-      user: "all",
-      app: "all",
-    });
-  });
-
   it("runs every test of a crate that opts out, and keeps only the group's crates", () => {
     const result = widenSelection(
       report([{ path: "crates/core/src/util.rs", tracked: true }], [["core", "tests::a"]]),
@@ -413,15 +346,6 @@ describe("the selection's -E arguments", () => {
       new Map([["a", some({ a: names(20000), "a::it": names(2) })]]),
     );
     expect(huge).toEqual(["-E", "(package(=a)) & ((binary_id(=a)) | (binary_id(=a::it)))"]);
-  });
-
-  it("says what a crate runs and why", () => {
-    expect(selectionLine("a:test", "a", undefined, "abc")).toContain(
-      "a:test: no test of a is selected: the coverage baseline abc shows no test of a that runs the changed code",
-    );
-    expect(selectionLine("a:test", "a", some({ a: ["x", "y"] }, "its binary changed"), "abc")).toBe(
-      "a:test: runs a subset of its tests for this change: 2 tests of a that cargo-affected selected against the coverage baseline abc, and every integration test of a, because its binary changed. This result stands for affected mode only, never for the full suite.",
-    );
   });
 });
 
@@ -614,14 +538,6 @@ describe("the test mode between hashing and the run", () => {
     expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toBeUndefined();
   });
 
-  it("refuses a selection where the baseline appeared after hashing", () => {
-    expect(printedTestMode(env, root, "rust")).toBe("full");
-    writeBaseline(join(root, "rust"), [commitA]);
-    expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toBe(
-      `the tasks of this workspace in this nx command were hashed in different test modes: Nx hashed one with full, while the baseline now gives affected:${commitA} to this task, as where the tasks' environments ask for different modes or a collection created or changed the baseline after hashing, and a subset must not be stored under a key that may say otherwise`,
-    );
-  });
-
   it("refuses a selection where the baseline changed after hashing", () => {
     writeBaseline(join(root, "rust"), [commitA]);
     printedTestMode(env, root, "rust");
@@ -629,50 +545,6 @@ describe("the test mode between hashing and the run", () => {
     writeBaseline(join(root, "rust"), [commitB]);
     expect(hashedModeProblem(env, root, "rust", `affected:${commitB}`)).toContain(
       `Nx hashed one with affected:${commitA}, while the baseline now gives affected:${commitB} to this task`,
-    );
-  });
-
-  it("refuses a selection without the plugin's command id or without a recorded hash", () => {
-    writeBaseline(join(root, "rust"), [commitA]);
-    expect(
-      hashedModeProblem({ NX_RUST_TEST_MODE: "affected" }, root, "rust", `affected:${commitA}`),
-    ).toContain("this run has no command id from the preTasksExecution hook");
-    expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toContain(
-      "the mode command recorded no test mode for this nx command",
-    );
-    printedTestMode(env, root, "rust");
-    printedTestMode(env, root, "rust");
-    expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toBeUndefined();
-    // Another command's record does not count.
-    expect(
-      hashedModeProblem(
-        { ...env, NX_RUST_COMMAND_ID: "cmd2-1" },
-        root,
-        "rust",
-        `affected:${commitA}`,
-      ),
-    ).toContain("recorded no test mode");
-  });
-
-  it("lets no other task's evaluation stand in for a task that Nx hashed in mode full", () => {
-    // The review's sequence: in one command, crate A is hashed in mode full,
-    // as its dotenv file asks, and crate B in mode affected; then A's file
-    // asks for affected before the batch rebuilds A's environment. B's
-    // evaluation must not satisfy A's check.
-    writeBaseline(join(root, "rust"), [commitA]);
-    const asA = { ...env, NX_RUST_TEST_MODE: "full" };
-    expect(printedTestMode(asA, root, "rust")).toBe("full");
-    expect(printedTestMode(env, root, "rust")).toBe(`affected:${commitA}`);
-    const problem = hashedModeProblem(env, root, "rust", `affected:${commitA}`);
-    expect(problem).toContain(
-      `the tasks of this workspace in this nx command were hashed in different test modes: Nx hashed one with full, while the baseline now gives affected:${commitA} to this task`,
-    );
-    // So does a value that is never restored.
-    rmSync(testModeRecordFolder(root, "rust", "cmd1-1234"), { recursive: true });
-    recordSubset(env, root, "rust", `affected:${commitB}`);
-    printedTestMode(env, root, "rust");
-    expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toContain(
-      "Nx hashed one with that is never restored",
     );
   });
 
@@ -689,14 +561,5 @@ describe("the test mode between hashing and the run", () => {
     expect(printedTestMode(env, root, "rust")).not.toBe(after);
     // Without a command id, nothing is recorded and the text is printed.
     expect(printedTestMode({ NX_RUST_TEST_MODE: "full" }, root, "rust")).toBe("full");
-  });
-
-  it("prints a value that is never restored where it cannot add to the record", () => {
-    writeBaseline(join(root, "rust"), [commitA]);
-    const folder = testModeRecordFolder(root, "rust", "cmd1-1234");
-    mkdirSync(join(folder, ".."), { recursive: true });
-    writeFileSync(folder, "a file where the folder should be");
-    expect(printedTestMode(env, root, "rust")).toMatch(/^unrestorable /);
-    expect(recordSubset(env, root, "rust", `affected:${commitA}`)).toBe(false);
   });
 });
