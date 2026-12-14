@@ -1,10 +1,11 @@
 ---
 title: Speed up the nx-rust test suite by 10x without losing coverage
-status: in-progress
+status: done
 type: task
 related:
   - nxr-m7sbwe
 created_at: 2026-12-14T17:22:51Z
+closed_at: 2026-12-14T20:49:14Z
 ---
 
 Reduce uncached wall time of the `@convesoft/nx-rust` test suite by 10x without losing test coverage or weakening real Nx and Cargo checks.
@@ -46,3 +47,5 @@ Checks run:
 - `pnpm nx format:check --all`: passed.
 - `pnpm mara --no-daemon schema validate` and `pnpm mara --no-daemon project validate`: passed (0 errors, 0 warnings).
 - `pnpm zban check`: passed.
+
+Closed at the maintainer's request with the 10x target unmet: the suite reached 30% here, and `nxr-1afp5c` takes the rest by deleting tests. CI on the pull request covers the checks.
