@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { CargoPackage } from "../src/cargo/metadata";
+import { sharedArtifactNames } from "../src/graph/artifact-names";
+import type { ReportedWorkspace } from "../src/graph/discovery";
 import {
   expectStatus,
   FileChanges,
@@ -232,57 +235,63 @@ describe("crates whose artifacts share a file name in one artifact directory", (
     ["with plugin isolation", "true"],
     ["without plugin isolation", "false"],
   ])(
-    "leave the builds of crates that two entries of the plugin receive uncached where their workspaces have one artifact directory, and doc too, %s",
+    "leave the builds of crates that two entries of the plugin receive uncached where their workspaces have one artifact directory, print the warning once, and leave doc uncached too, %s",
     async (_case, isolation) => {
-      const graph = await loadFixtureGraph("shared-executables", {
-        files: { ...twoEntries, ...oneArtifactDirectory, ...betaRenamed },
-        env: { NX_ISOLATE_PLUGINS: isolation },
-      });
-      const { alpha, beta, gamma, rust, tools } = graph.projects;
-      const warning = alphaAndTools("Cargo's artifact directory target, where");
-
-      for (const project of [alpha, tools]) {
-        expect(project.targets?.build).toMatchObject({ cache: false, outputs: [] });
-      }
-      expect(alpha.targets?.test.cache).toBe(false);
-      // Each entry reaches the same verdict, with the same warning.
-      expect(warningsOf(graph, "alpha")).toContain(warning);
-      expect(warningsOf(graph, "tools")).toContain(warning);
-      for (const project of [beta, gamma]) {
-        expect(project.targets?.build.cache).toBe(true);
-      }
-      // A restored doc folder of one would delete the other's pages.
-      for (const project of [rust, tools]) {
-        expect(project.targets?.doc).toMatchObject({ cache: false, outputs: [] });
-      }
-      expect(warningsOf(graph, "rust")).toEqual([
-        expect.stringContaining(
-          "nx-rust: the Cargo workspace in rust shares Cargo's artifact directory target with the Cargo workspace in tools.",
-        ),
-      ]);
-      // Commands that create one directory together do not make each other
-      // fail, so its warning does not
-      // say that they can.
-      for (const project of ["rust", "tools"]) {
-        expect({ project, warnings: warningsOf(graph, project) }).toEqual({
-          project,
-          warnings: expect.not.arrayContaining([expect.stringContaining(firstBuildCanFail)]),
+      const workspace = FixtureWorkspace.create(
+        "shared-executables",
+        twoEntries,
+        oneArtifactDirectory,
+        betaRenamed,
+      );
+      try {
+        const { graph, output } = await workspace.graphWithOutput({
+          NX_ISOLATE_PLUGINS: isolation,
+          NX_DAEMON: "false",
         });
+        const { alpha, beta, gamma, rust, tools } = graph.projects;
+        const warning = alphaAndTools("Cargo's artifact directory target, where");
+
+        for (const project of [alpha, tools]) {
+          expect(project.targets?.build).toMatchObject({ cache: false, outputs: [] });
+        }
+        expect(alpha.targets?.test.cache).toBe(false);
+        // Each entry reaches the same verdict, with the same warning, printed once.
+        expect(warningsOf(graph, "alpha")).toContain(warning);
+        expect(warningsOf(graph, "tools")).toContain(warning);
+        expect(occurrences(withoutColours(output), warning)).toBe(1);
+        for (const project of [beta, gamma]) {
+          expect(project.targets?.build.cache).toBe(true);
+        }
+        // A restored doc folder of one would delete the other's pages.
+        for (const project of [rust, tools]) {
+          expect(project.targets?.doc).toMatchObject({ cache: false, outputs: [] });
+        }
+        expect(warningsOf(graph, "rust")).toEqual([
+          expect.stringContaining(
+            "nx-rust: the Cargo workspace in rust shares Cargo's artifact directory target with the Cargo workspace in tools.",
+          ),
+        ]);
+        // Commands that create one directory together do not make each other
+        // fail, so its warning does not say that they can.
+        for (const project of ["rust", "tools"]) {
+          expect({ project, warnings: warningsOf(graph, project) }).toEqual({
+            project,
+            warnings: expect.not.arrayContaining([expect.stringContaining(firstBuildCanFail)]),
+          });
+        }
+      } finally {
+        workspace.remove();
       }
     },
     HARNESS_TIMEOUT,
   );
 
-  it.each([
-    ["with plugin isolation", "true"],
-    ["without plugin isolation", "false"],
-  ])(
-    "leave the builds uncached where one workspace's artifact directory lies inside another's, so that a triple's folder of one is the other, %s",
-    async (_case, isolation) => {
+  it(
+    "leave the builds uncached where one workspace's artifact directory lies inside another's, so that a triple's folder of one is the other",
+    async () => {
       const triple = hostTriple();
       const graph = await loadFixtureGraph("shared-executables", {
         files: { ...nestedDirectories(triple), ...betaRenamed },
-        env: { NX_ISOLATE_PLUGINS: isolation },
       });
       const { alpha, beta, gamma, rust, tools } = graph.projects;
       const warning = alphaAndTools(
@@ -368,32 +377,6 @@ describe("crates whose artifacts share a file name in one artifact directory", (
     HARNESS_TIMEOUT,
   );
 
-  it.each([
-    ["with plugin isolation", "true"],
-    ["without plugin isolation", "false"],
-  ])(
-    "print the warning about crates of two entries of the plugin once, from the first entry, %s",
-    async (_case, isolation) => {
-      const workspace = FixtureWorkspace.create(
-        "shared-executables",
-        twoEntries,
-        oneArtifactDirectory,
-        betaRenamed,
-      );
-      const env = { NX_ISOLATE_PLUGINS: isolation, NX_DAEMON: "false" };
-      const warning = alphaAndTools("Cargo's artifact directory target, where");
-      try {
-        const shown = await workspace.nx(["show", "projects"], env);
-        expectStatus(shown, 0);
-        // Both entries find it; the first by its place prints it.
-        expect(occurrences(withoutColours(shown.output), warning)).toBe(1);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   // Two library crates added to the rust/ workspace; graph creation reads
   // their reports only, so they compile nothing.
   const libraries = (left: string, right: string, sources: FileChanges = {}): FileChanges => ({
@@ -405,39 +388,195 @@ describe("crates whose artifacts share a file name in one artifact directory", (
   });
   const lib = (name: string, types: string) => `[lib]\nname = "${name}"\ncrate-type = [${types}]`;
 
+  // All 9 artifact-name collision rules checked directly on sharedArtifactNames;
+  // two representative cases below verify the Cargo metadata -> Nx graph boundary.
+  it.each<
+    [
+      string,
+      { name: string; folder: string; targets: { name: string; kind: string[] }[] }[],
+      string[],
+      string | undefined,
+    ]
+  >([
+    [
+      "two cdylib files",
+      [
+        {
+          name: "left",
+          folder: "rust/crates/left",
+          targets: [{ name: "shared", kind: ["cdylib"] }],
+        },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "shared", kind: ["cdylib", "rlib"] }],
+        },
+      ],
+      ["left", "right"],
+      "the crates left in rust/crates/left and right in rust/crates/right put library files called libshared.so, libshared.dylib on macOS into Cargo's artifact directory rust/target, where cargo keeps the file of the crate that it wrote last, so that a cached build of one crate could hold another crate's file. The build targets of left and right run uncached; their other targets stay cached. To cache them, give one of the libraries another name, with the name key of its [lib] table in Cargo.toml.",
+    ],
+    [
+      "two staticlib files",
+      [
+        {
+          name: "left",
+          folder: "rust/crates/left",
+          targets: [{ name: "st", kind: ["staticlib"] }],
+        },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "st", kind: ["staticlib"] }],
+        },
+      ],
+      ["left", "right"],
+      "put library files called libst.a into",
+    ],
+    [
+      "a cdylib file whose name a package name with - gives, and one that [lib] gives",
+      [
+        {
+          name: "left",
+          folder: "rust/crates/left",
+          targets: [{ name: "my_addon", kind: ["cdylib"] }],
+        },
+        {
+          name: "my-addon",
+          folder: "rust/crates/right",
+          targets: [{ name: "my-addon", kind: ["cdylib"] }],
+        },
+      ],
+      ["left", "my-addon"],
+      "put library files called libmy_addon.so, libmy_addon.dylib on macOS into",
+    ],
+    [
+      "a cdylib and a dylib, whose file build does not declare",
+      [
+        { name: "left", folder: "rust/crates/left", targets: [{ name: "dynl", kind: ["cdylib"] }] },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "dynl", kind: ["dylib"] }],
+        },
+      ],
+      ["left"],
+      "The build target of left runs uncached; their other targets stay cached.",
+    ],
+    [
+      "a cdylib and a proc macro",
+      [
+        { name: "left", folder: "rust/crates/left", targets: [{ name: "pmx", kind: ["cdylib"] }] },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "pmx", kind: ["proc-macro"] }],
+        },
+      ],
+      ["left"],
+      "the crates left in rust/crates/left and right in rust/crates/right put library files called libpmx.so, libpmx.dylib on macOS into",
+    ],
+    [
+      "binaries whose names differ in case only",
+      [
+        { name: "alpha", folder: "rust/crates/alpha", targets: [{ name: "cli", kind: ["bin"] }] },
+        { name: "beta", folder: "rust/crates/beta", targets: [{ name: "Cli", kind: ["bin"] }] },
+      ],
+      ["alpha", "beta"],
+      "put executables called Cli and cli, which a file system that ignores case, as macOS's does by default, takes for one file, into Cargo's artifact directory rust/target",
+    ],
+    [
+      "a cdylib and an rlib, whose files differ",
+      [
+        {
+          name: "left",
+          folder: "rust/crates/left",
+          targets: [{ name: "shared", kind: ["cdylib"] }],
+        },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "shared", kind: ["rlib"] }],
+        },
+      ],
+      [],
+      undefined,
+    ],
+    [
+      "examples of one name, which build does not declare",
+      [
+        {
+          name: "left",
+          folder: "rust/crates/left",
+          targets: [{ name: "demo", kind: ["example"] }],
+        },
+        {
+          name: "right",
+          folder: "rust/crates/right",
+          targets: [{ name: "demo", kind: ["example"] }],
+        },
+      ],
+      [],
+      undefined,
+    ],
+    [
+      "two binaries of one crate whose names differ in case only, which its own command writes",
+      [
+        {
+          name: "gamma",
+          folder: "rust/crates/gamma",
+          targets: [
+            { name: "gamma", kind: ["bin"] },
+            { name: "Gamma", kind: ["bin"] },
+          ],
+        },
+      ],
+      [],
+      undefined,
+    ],
+  ])("classify artifact collisions directly for %s", (_case, crates, uncached, warning) => {
+    const repo = "/repo";
+    const packages = crates.map((crate): CargoPackage => ({
+      id: `path+file://${repo}/${crate.folder}#${crate.name}@0.1.0`,
+      name: crate.name,
+      version: "0.1.0",
+      manifest_path: `${repo}/${crate.folder}/Cargo.toml`,
+      targets: crate.targets.map((target) => ({
+        ...target,
+        crate_types: target.kind,
+        src_path: `${repo}/${crate.folder}/src/lib.rs`,
+      })),
+      dependencies: [],
+      features: {},
+      metadata: null,
+    }));
+    const workspace = {
+      manifest: `${repo}/rust/Cargo.toml`,
+      report: {
+        packages,
+        workspace_members: packages.map((pkg) => pkg.id),
+        workspace_default_members: packages.map((pkg) => pkg.id),
+        workspace_root: `${repo}/rust`,
+        target_directory: `${repo}/rust/target`,
+      },
+    } as unknown as ReportedWorkspace;
+    const result = sharedArtifactNames([workspace], new Map(), () => "rust/target", repo);
+    const uncachedNames = packages
+      .filter((pkg) => result.build.has(pkg.manifest_path))
+      .map((pkg) => pkg.name);
+    expect(uncachedNames).toEqual(uncached);
+    const messages = result.warnings.map((entry) => entry.message);
+    expect(messages.filter((text) => warning !== undefined && text.includes(warning))).toEqual(
+      messages,
+    );
+    expect(messages.length > 0).toBe(warning !== undefined);
+  });
+
   it.each<[string, FileChanges, string[], string | undefined]>([
     [
       "two cdylib files",
       libraries(lib("shared", '"cdylib"'), lib("shared", '"cdylib", "rlib"')),
       ["left", "right"],
       "the crates left in rust/crates/left and right in rust/crates/right put library files called libshared.so, libshared.dylib on macOS into Cargo's artifact directory rust/target, where cargo keeps the file of the crate that it wrote last, so that a cached build of one crate could hold another crate's file. The build targets of left and right run uncached; their other targets stay cached. To cache them, give one of the libraries another name, with the name key of its [lib] table in Cargo.toml.",
-    ],
-    [
-      "two staticlib files",
-      libraries(lib("st", '"staticlib"'), lib("st", '"staticlib"')),
-      ["left", "right"],
-      "put library files called libst.a into",
-    ],
-    [
-      "a cdylib file whose name a package name with - gives, and one that [lib] gives",
-      {
-        ...libraries(lib("my_addon", '"cdylib"'), ""),
-        "rust/crates/right/Cargo.toml": `[package]\nname = "my-addon"\nversion = "0.1.0"\nedition = "2024"\n\n[lib]\ncrate-type = ["cdylib"]\n`,
-      },
-      ["left", "my-addon"],
-      "put library files called libmy_addon.so, libmy_addon.dylib on macOS into",
-    ],
-    [
-      "a cdylib and a dylib, whose file build does not declare",
-      libraries(lib("dynl", '"cdylib"'), lib("dynl", '"dylib"')),
-      ["left"],
-      "The build target of left runs uncached; their other targets stay cached.",
-    ],
-    [
-      "a cdylib and a proc macro",
-      libraries(lib("pmx", '"cdylib"'), '[lib]\nname = "pmx"\nproc-macro = true'),
-      ["left"],
-      "the crates left in rust/crates/left and right in rust/crates/right put library files called libpmx.so, libpmx.dylib on macOS into",
     ],
     [
       "binaries whose names differ in case only",
@@ -447,28 +586,6 @@ describe("crates whose artifacts share a file name in one artifact directory", (
       },
       ["alpha", "beta"],
       "put executables called Cli and cli, which a file system that ignores case, as macOS's does by default, takes for one file, into Cargo's artifact directory rust/target",
-    ],
-    [
-      "a cdylib and an rlib, whose files differ",
-      libraries(lib("shared", '"cdylib"'), lib("shared", '"rlib"')),
-      [],
-      undefined,
-    ],
-    [
-      "examples of one name, which build does not declare",
-      {
-        ...libraries("", ""),
-        "rust/crates/left/examples/demo.rs": "fn main() {}\n",
-        "rust/crates/right/examples/demo.rs": "fn main() {}\n",
-      },
-      [],
-      undefined,
-    ],
-    [
-      "two binaries of one crate whose names differ in case only, which its own command writes",
-      { "rust/crates/gamma/src/bin/Gamma.rs": "fn main() {}\n" },
-      [],
-      undefined,
     ],
   ])(
     "count %s",
@@ -636,14 +753,13 @@ describe("crates whose artifacts share a file name in one artifact directory", (
         }
         expect(restored(second.output, "gamma:build")).toBe(true);
 
-        // Without the file, each build runs cargo, which writes its own.
-        for (const crate of ["alpha", "tools"]) {
-          rmSync(join(workspace.root, executable(triple)));
-          const alone = await nx(workspace, ["run", `${crate}:build`]);
-          expectStatus(alone, 0, `${crate}:build`);
-          expect({ crate, ran: calls(workspace).length }).toEqual({ crate, ran: 1 });
-          expect(prints(workspace, executable(triple))).toBe(crate);
-        }
+        // Without the file, the crate's build runs cargo and writes its own.
+        const single = firstBuildNotes === 0 ? "alpha" : "tools";
+        rmSync(join(workspace.root, executable(triple)));
+        const alone = await nx(workspace, ["run", `${single}:build`]);
+        expectStatus(alone, 0, `${single}:build`);
+        expect({ crate: single, ran: calls(workspace).length }).toEqual({ crate: single, ran: 1 });
+        expect(prints(workspace, executable(triple))).toBe(single);
         // Graph creation printed the warning once, whichever entry held it.
         const warned = first.output.slice(0, first.output.indexOf("> nx run "));
         expect(occurrences(warned, "put executables called cli into")).toBe(1);

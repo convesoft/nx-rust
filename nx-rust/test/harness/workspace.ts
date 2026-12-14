@@ -4,7 +4,7 @@ import type {
   ProjectGraphDependency,
   ProjectGraphExternalNode,
 } from "@nx/devkit";
-import { spawn } from "node:child_process";
+import { type ChildProcess, fork, spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -62,6 +62,8 @@ export class GraphCreationError extends Error {
      * `createNodes` failed.
      */
     readonly errors: string[] = [],
+    /** What Nx and the plugins printed before graph creation failed. */
+    readonly output = "",
   ) {
     super(message);
     this.name = "GraphCreationError";
@@ -112,6 +114,7 @@ export class FixtureWorkspace {
   /** The wrapper that logs the cargo invocations in this workspace. */
   readonly cargo: CargoWrapper;
   private requests = 0;
+  private customNx = false;
 
   private constructor(
     readonly fixture: FixtureName,
@@ -153,6 +156,7 @@ export class FixtureWorkspace {
    * left, not even Nx's workspace data.
    */
   reset(...files: (FileChanges | undefined)[]): void {
+    this.customNx = false;
     rmSync(this.root, { recursive: true, force: true });
     // Nx compiles a TypeScript plugin, such as the plugin's source or the
     // discovery probe, only where the workspace root has a tsconfig; this one
@@ -185,6 +189,7 @@ export class FixtureWorkspace {
    * run that copy. {@link FixtureWorkspace.reset} links the real Nx again.
    */
   useNx(version: string): void {
+    this.customNx = true;
     const copy = join(this.base, `nx-${version}`);
     const nx = existsSync(copy) ? join(copy, "node_modules", "nx") : fakeNxPackage(copy, version);
     const link = join(this.root, "node_modules", "nx");
@@ -248,7 +253,7 @@ export class FixtureWorkspace {
   ): Promise<{ graph: FixtureGraph; output: string }> {
     const { result, output } = await this.inspectWithOutput({ command: "graph" }, env);
     if (!result.ok) {
-      throw new GraphCreationError(result.error, this.cargoCalls(), result.errors);
+      throw new GraphCreationError(result.error, this.cargoCalls(), result.errors, output);
     }
     return { graph: arrangeGraph(result.graph), output };
   }
@@ -422,19 +427,24 @@ export class FixtureWorkspace {
 
   // Runs inspect-workspace.cjs in the workspace and returns its result.
   private async inspect(
-    request: object,
+    request: { command: string } & Record<string, unknown>,
     env: Record<string, string | undefined>,
   ): Promise<InspectResult> {
     return (await this.inspectWithOutput(request, env)).result;
   }
 
   // Runs inspect-workspace.cjs in the workspace and returns its result with
-  // what the process printed. Request and result live outside the
-  // workspace, so that Nx does not see them.
+  // what the process printed. Eligible non-daemon, non-isolated calls run in a
+  // persistent worker process per Jest worker; special cases (fake Nx, daemon,
+  // isolated plugin workers, custom plugins, .nx/installation) run one-shot.
   private async inspectWithOutput(
-    request: object,
+    request: { command: string } & Record<string, unknown>,
     env: Record<string, string | undefined>,
   ): Promise<{ result: InspectResult; output: string }> {
+    const fullEnv = this.environment(env);
+    if (canUseInspectWorker(this.root, this.customNx, env, fullEnv, request)) {
+      return runInInspectWorker(this.root, fullEnv, request);
+    }
     const directory = join(this.base, "requests");
     mkdirSync(directory, { recursive: true });
     const number = ++this.requests;
@@ -444,7 +454,7 @@ export class FixtureWorkspace {
     const { status, output } = await run(
       process.execPath,
       [inspectScript, requestFile, resultFile],
-      { cwd: this.root, env: this.environment(env) },
+      { cwd: this.root, env: fullEnv },
     );
     if (!existsSync(resultFile)) {
       throw new Error(
@@ -649,5 +659,162 @@ function run(
     child.stderr.on("data", (chunk) => (output += chunk));
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, output }));
+  });
+}
+
+// Persistent inspect-workspace worker, shared across all spec files in one Jest worker.
+interface InspectWorkerState {
+  worker: ChildProcess | undefined;
+  nextId: number;
+  exitHookRegistered: boolean;
+  pending: Map<
+    number,
+    {
+      resolve: (reply: { result: InspectResult; output: string }) => void;
+      reject: (error: Error) => void;
+    }
+  >;
+}
+
+const inspectWorkerKey = Symbol.for("@convesoft/nx-rust.test.inspectWorker");
+
+function inspectWorkerState(): InspectWorkerState {
+  // Jest gives each spec file its own VM globalThis while sharing `process`
+  // across the worker, so hang the per-worker singleton on `process`.
+  const holder = process as unknown as Record<symbol, InspectWorkerState | undefined>;
+  let state = holder[inspectWorkerKey];
+  if (state === undefined) {
+    state = { worker: undefined, nextId: 0, exitHookRegistered: false, pending: new Map() };
+    holder[inspectWorkerKey] = state;
+  }
+  return state;
+}
+
+function canUseInspectWorker(
+  root: string,
+  customNx: boolean,
+  callerEnv: Record<string, string | undefined>,
+  fullEnv: NodeJS.ProcessEnv,
+  request: { command: string },
+): boolean {
+  if (
+    customNx ||
+    !loadsCompiledPlugin() ||
+    callerEnv.NODE_OPTIONS !== undefined ||
+    fullEnv.NX_DAEMON !== "false" ||
+    fullEnv.NX_ISOLATE_PLUGINS !== "false" ||
+    fullEnv.NX_WORKSPACE_ROOT_PATH !== undefined ||
+    fullEnv.NX_CACHE_DIRECTORY !== undefined ||
+    fullEnv.NX_WORKSPACE_DATA_DIRECTORY !== undefined ||
+    existsSync(join(root, ".nx", "installation"))
+  ) {
+    return false;
+  }
+  if (request.command === "glob") {
+    return true;
+  }
+  const nxJsonPath = join(root, "nx.json");
+  if (!existsSync(nxJsonPath)) {
+    return false;
+  }
+  try {
+    const nxJson = JSON.parse(readFileSync(nxJsonPath, "utf8")) as {
+      cacheDirectory?: unknown;
+      tasksRunnerOptions?: unknown;
+      plugins?: unknown;
+    };
+    if (nxJson.cacheDirectory !== undefined || nxJson.tasksRunnerOptions !== undefined) {
+      return false;
+    }
+    const entry = pluginEntry();
+    const plugins = nxJson.plugins;
+    if (plugins !== undefined) {
+      if (!Array.isArray(plugins)) {
+        return false;
+      }
+      for (const item of plugins) {
+        const plugin = typeof item === "string" ? item : (item as { plugin?: unknown })?.plugin;
+        if (plugin !== entry) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function setWorkerRef(child: ChildProcess, active: boolean): void {
+  const channel = (child as unknown as { channel?: { ref?: () => void; unref?: () => void } })
+    .channel;
+  if (active) {
+    child.ref();
+    channel?.ref?.();
+  } else {
+    child.unref();
+    channel?.unref?.();
+  }
+}
+
+function ensureInspectWorker(): ChildProcess {
+  const state = inspectWorkerState();
+  if (state.worker !== undefined && state.worker.connected && state.worker.exitCode === null) {
+    return state.worker;
+  }
+  const child = fork(inspectScript, ["--worker"], {
+    cwd: __dirname,
+    execArgv: loadsCompiledPlugin() ? ["--enable-source-maps"] : [],
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  child.on("message", (reply: { id: number; result: InspectResult; output: string }) => {
+    const entry = state.pending.get(reply.id);
+    if (entry !== undefined) {
+      state.pending.delete(reply.id);
+      if (state.pending.size === 0) {
+        setWorkerRef(child, false);
+      }
+      entry.resolve({ result: reply.result, output: reply.output });
+    }
+  });
+  const failAll = (reason: string) => {
+    if (state.worker === child) {
+      state.worker = undefined;
+    }
+    for (const [id, entry] of state.pending) {
+      state.pending.delete(id);
+      entry.reject(new Error(reason));
+    }
+  };
+  child.on("error", (error) => failAll(`inspect worker error: ${error.message}`));
+  child.on("exit", (code, signal) =>
+    failAll(`inspect worker exited unexpectedly (${signal ?? code ?? "unknown"})`),
+  );
+  if (!state.exitHookRegistered) {
+    state.exitHookRegistered = true;
+    const shutdown = () => {
+      if (state.worker !== undefined && state.worker.exitCode === null) {
+        state.worker.kill();
+      }
+    };
+    process.once("beforeExit", shutdown);
+    process.once("exit", shutdown);
+  }
+  state.worker = child;
+  return child;
+}
+
+function runInInspectWorker(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  request: { command: string } & Record<string, unknown>,
+): Promise<{ result: InspectResult; output: string }> {
+  const state = inspectWorkerState();
+  const child = ensureInspectWorker();
+  const id = ++state.nextId;
+  setWorkerRef(child, true);
+  return new Promise((resolve, reject) => {
+    state.pending.set(id, { resolve, reject });
+    child.send({ id, cwd, env, request });
   });
 }

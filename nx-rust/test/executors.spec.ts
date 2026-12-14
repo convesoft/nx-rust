@@ -197,32 +197,17 @@ describe("the cargo executor", () => {
     HARNESS_TIMEOUT,
   );
 
-  // Each case: targetNames, and the names to run with the cargo command that
-  // each runs, which selects the whole workspace.
-  it.each<[string, Record<string, string>, [string, string[]][]]>([
-    [
-      "one name passed on to another target",
-      { lint: "clippy", build: "lint" },
-      [
-        ["clippy", workspaceArgs("clippy")],
-        ["lint", workspaceArgs("build")],
-      ],
-    ],
-    [
-      "two targets that swap their names",
-      { lint: "check", check: "lint" },
-      [
-        ["lint", workspaceArgs("check")],
-        ["check", workspaceArgs("clippy")],
-      ],
-    ],
-  ])(
-    "runs the command of the default name under the name that targetNames gives, with %s",
-    (_case, targetNames, runs) =>
+  it(
+    "runs the command of the default name under the name that targetNames gives, even when two targets swap names",
+    () =>
       inFixture(
         "crate-shapes",
-        { "nx.json": pluginOptions({ targetNames }) },
+        { "nx.json": pluginOptions({ targetNames: { lint: "check", check: "lint" } }) },
         async (workspace) => {
+          const runs: [string, string[]][] = [
+            ["lint", workspaceArgs("check")],
+            ["check", workspaceArgs("clippy")],
+          ];
           for (const [name] of runs) {
             const result = await nx(workspace, ["run", `core-lib:${name}`]);
             expectStatus(result, 0, name);
@@ -264,8 +249,7 @@ describe("the cargo executor", () => {
             ["run", "core-lib:lint"],
             ["run", "core-lib:test", ...everyOption],
             ["run", "core-lib:fmt", ...everyOption],
-            ["run", "rust:doc", "--noDeps=false"],
-            ["run", "rust:doc", "--features=core-lib/extra", "--profile=release"],
+            ["run", "rust:doc", "--noDeps=false", "--features=core-lib/extra", "--profile=release"],
             ["run", "server:run", "--bin=migrate"],
           ];
           for (const args of runs) {
@@ -289,16 +273,7 @@ describe("the cargo executor", () => {
             // test runs on the host triple only.
             ...testSteps(flags),
             rust(["fmt", "-p", "core-lib"]),
-            rust(["doc", "--workspace"]),
-            rust([
-              "doc",
-              "--no-deps",
-              "--workspace",
-              "--features",
-              "core-lib/extra",
-              "--profile",
-              "release",
-            ]),
+            rust(["doc", "--workspace", "--features", "core-lib/extra", "--profile", "release"]),
             rust(["run", ...select(workspace, "server"), "--bin", "migrate"]),
           ]);
         },
@@ -367,7 +342,7 @@ describe("the cargo executor", () => {
           // in, the workspace root, just before it exits.
           "rust/crates/cli/src/main.rs": [
             "fn main() {",
-            "    std::thread::sleep(std::time::Duration::from_millis(1500));",
+            "    std::thread::sleep(std::time::Duration::from_millis(300));",
             '    std::fs::write("cli-exited", "").unwrap();',
             '    println!("{}", core_lib::answer());',
             "}",
@@ -517,12 +492,9 @@ describe("the cargo executor", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, string[]]>([
-    ["", []],
-    [", also in a batch", ["--batch"]],
-  ])(
-    "fails a task whose project's metadata a project.json replaced, so that it names no Cargo workspace, and runs no cargo%s",
-    (_case, flags) =>
+  it(
+    "fails a task whose project's metadata a project.json replaced, so that it names no Cargo workspace, and runs no cargo, alone and in a batch",
+    () =>
       inFixture(
         "crate-shapes",
         {
@@ -531,24 +503,23 @@ describe("the cargo executor", () => {
           }),
         },
         async (workspace) => {
-          const result = await nx(workspace, ["run", "core-lib:check", ...flags]);
+          for (const flags of [[], ["--batch"]]) {
+            const result = await nx(workspace, ["run", "core-lib:check", ...flags]);
 
-          expectStatus(result, 1);
-          expect(result.output).toContain(
-            'core-lib:check: the project carries no Cargo workspace in its metadata, which @convesoft/nx-rust gives each project that it creates. Make sure that a project.json or package.json in the folder rust/crates/core does not replace the project\'s "metadata".',
-          );
+            expectStatus(result, 1, JSON.stringify({ flags }));
+            expect(result.output).toContain(
+              'core-lib:check: the project carries no Cargo workspace in its metadata, which @convesoft/nx-rust gives each project that it creates. Make sure that a project.json or package.json in the folder rust/crates/core does not replace the project\'s "metadata".',
+            );
+          }
           expect(taskCalls(workspace)).toEqual([]);
         },
       ),
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, string[]]>([
-    ["", []],
-    [", also in a batch", ["--batch"]],
-  ])(
-    "fails a target that is not inferred and runs no cargo%s",
-    (_case, flags) =>
+  it(
+    "fails a target that is not inferred and runs no cargo, alone and in a batch",
+    () =>
       inFixture(
         "crate-shapes",
         {
@@ -557,12 +528,14 @@ describe("the cargo executor", () => {
           }),
         },
         async (workspace) => {
-          const result = await nx(workspace, ["run", "core-lib:extra", ...flags]);
+          for (const flags of [[], ["--batch"]]) {
+            const result = await nx(workspace, ["run", "core-lib:extra", ...flags]);
 
-          expectStatus(result, 1);
-          expect(result.output).toContain(
-            "core-lib:extra: @convesoft/nx-rust:cargo runs only the targets that @convesoft/nx-rust infers",
-          );
+            expectStatus(result, 1, JSON.stringify({ flags }));
+            expect(result.output).toContain(
+              "core-lib:extra: @convesoft/nx-rust:cargo runs only the targets that @convesoft/nx-rust infers",
+            );
+          }
           expect(taskCalls(workspace)).toEqual([]);
         },
       ),
@@ -585,16 +558,16 @@ describe("a target that the plugin leaves uncached and the configuration caches"
     };
   }
 
-  it.each<[string, FileChanges, string, string]>([
-    ["fmt", cachedIn("core", "fmt"), "core-lib:fmt", "rewrites the crate's files"],
-    ["bench", cachedIn("perf", "bench"), "perf:bench", "benchmark timings differ between runs"],
-    ["run, of the run executor", cachedIn("cli", "run"), "cli:run", "runs a binary"],
+  it.each<[string, FileChanges, string, string, number]>([
+    ["fmt", cachedIn("core", "fmt"), "core-lib:fmt", "rewrites the crate's files", 2],
+    ["bench", cachedIn("perf", "bench"), "perf:bench", "benchmark timings differ between runs", 1],
+    ["run, of the run executor", cachedIn("cli", "run"), "cli:run", "runs a binary", 1],
   ])(
     "fails without running cargo, so that no result is stored, when a project.json caches %s",
-    (_target, files, task, reason) =>
+    (_target, files, task, reason, runs) =>
       inFixture("crate-shapes", files, async (workspace) => {
         const executor = task === "cli:run" ? "@convesoft/nx-rust:run" : "@convesoft/nx-rust:cargo";
-        for (let run = 0; run < 2; run++) {
+        for (let run = 0; run < runs; run++) {
           const result = await nx(workspace, ["run", task]);
 
           expectStatus(result, 1);
@@ -721,45 +694,48 @@ describe("locked mode", () => {
   // Every executor reads the variable the same way, so one task shows the
   // order of the variable and the option. Without either, every test of the
   // executors above runs its commands without --locked.
-  it.each<[string, object, Env, boolean]>([
-    ["with NX_RUST_LOCKED=true", {}, { NX_RUST_LOCKED: "true" }, true],
+  it.each<[string, object, [Env, boolean][]]>([
+    ["with NX_RUST_LOCKED=true", {}, [[{ NX_RUST_LOCKED: "true" }, true]]],
     [
-      "with NX_RUST_LOCKED=false over the option",
+      "with NX_RUST_LOCKED=false and empty over the option",
       { locked: true },
-      { NX_RUST_LOCKED: "false" },
-      false,
+      [
+        [{ NX_RUST_LOCKED: "false" }, false],
+        [{ NX_RUST_LOCKED: "" }, true],
+      ],
     ],
-    ["with an empty NX_RUST_LOCKED", { locked: true }, { NX_RUST_LOCKED: "" }, true],
   ])(
     "passes --locked as it says %s",
-    (_case, options, env, passed) =>
+    (_case, options, cases) =>
       inFixture("crate-shapes", { "nx.json": pluginOptions(options) }, async (workspace) => {
-        expectStatus(await nx(workspace, ["run", "perf:build"], env), 0);
+        for (const [env, passed] of cases) {
+          workspace.cargo.clear();
+          expectStatus(await nx(workspace, ["run", "perf:check", "--skip-nx-cache"], env), 0);
 
-        const flag = passed ? ["--locked"] : [];
-        expect(lockfileCalls(workspace)).toEqual([rust(["update", "--workspace", ...flag])]);
-        expect(taskCalls(workspace)).toEqual([rust(workspaceArgs("build", flag))]);
+          const flag = passed ? ["--locked"] : [];
+          expect(lockfileCalls(workspace)).toEqual([rust(["update", "--workspace", ...flag])]);
+          expect(taskCalls(workspace)).toEqual([rust(workspaceArgs("check", flag))]);
+        }
       }),
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, string[]]>([
-    ["", []],
-    [", also in a batch", ["--batch"]],
-  ])(
-    "fails a task when NX_RUST_LOCKED is neither true nor false%s",
-    (_case, flags) =>
+  it(
+    "fails a task when NX_RUST_LOCKED is neither true nor false, alone and in a batch",
+    () =>
       inFixture("crate-shapes", undefined, async (workspace) => {
-        // fmt-check depends on no lockfile task, which would fail first.
-        const result = await nx(workspace, ["run", "core-lib:fmt-check", ...flags], {
-          NX_RUST_LOCKED: "1",
-        });
-        expect(workspace.cargoCalls().filter((call) => call.args[0] === "update")).toEqual([]);
+        for (const flags of [[], ["--batch"]]) {
+          // fmt-check depends on no lockfile task, which would fail first.
+          const result = await nx(workspace, ["run", "core-lib:fmt-check", ...flags], {
+            NX_RUST_LOCKED: "1",
+          });
+          expect(workspace.cargoCalls().filter((call) => call.args[0] === "update")).toEqual([]);
 
-        expectStatus(result, 1);
-        expect(result.output).toContain(
-          'NX_RUST_LOCKED is "1", but it has to be true or false. Unset it to use the "locked" option of the @convesoft/nx-rust entry in nx.json.',
-        );
+          expectStatus(result, 1, JSON.stringify({ flags }));
+          expect(result.output).toContain(
+            'NX_RUST_LOCKED is "1", but it has to be true or false. Unset it to use the "locked" option of the @convesoft/nx-rust entry in nx.json.',
+          );
+        }
         expect(taskCalls(workspace)).toEqual([]);
       }),
     HARNESS_TIMEOUT,

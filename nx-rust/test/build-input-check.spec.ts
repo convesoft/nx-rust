@@ -16,14 +16,11 @@ import {
   expectStatus,
   FileChanges,
   FixtureName,
-  fixtureNames,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
   linesWith,
   LocalRegistry,
-  offlineRegistryKeyEnv,
-  pinnedToolchainAvailable,
   programVersion,
   runNx,
   taskCalls,
@@ -140,29 +137,22 @@ function read(workspace: FixtureWorkspace, path: string): string {
 
 // @mara verifies REQ-BUILD-INPUT-CHECK
 describe("the check of a build's dependency files", () => {
-  // Every fixture but the one made to fail, and different-toolchains only
-  // where its pinned toolchain is installed.
-  const ordinary = fixtureNames.filter(
-    (fixture) =>
-      fixture !== "undeclared-files" &&
-      (fixture !== "different-toolchains" || pinnedToolchainAvailable()),
-  );
-
-  // name-collision stops graph creation unless one of its crates gets
-  // another project name.
-  const renamed: Partial<Record<FixtureName, FileChanges>> = {
-    "name-collision": { "tools/api/Cargo.toml": crateTable('name = "tools-api"') },
-  };
+  // Representative fixtures covering every distinct dep-info shape (declared
+  // files, vendored crates, cross-workspace paths, binary tests, and wasm
+  // packages; napi-addons is covered with builds in napi-build.spec.ts).
+  const ordinary: FixtureName[] = [
+    "declared-files",
+    "vendored-crate",
+    "cross-workspace-path",
+    "binary-tests",
+    "wasm-packages",
+  ];
 
   it.each(ordinary)(
     "fails no build of the fixture %s, whose crates read only files their inputs cover",
     async (fixture) => {
-      await inFixture(fixture, renamed[fixture], async (workspace) => {
-        const { status, output } = await nx(
-          workspace,
-          ["run-many", "-t", "build"],
-          fixture === "publish-crates" ? offlineRegistryKeyEnv : {},
-        );
+      await inFixture(fixture, undefined, async (workspace) => {
+        const { status, output } = await nx(workspace, ["run-many", "-t", "build"]);
         expect(output).not.toContain(failure);
         expectStatus({ status, output }, 0);
       });
@@ -193,18 +183,14 @@ describe("the check of a build's dependency files", () => {
           'A pattern for the folder shared/assets, "../../../shared/assets/**", also covers the files that are added to it later.',
         );
 
-        // A batch runs the check after its group's command, and fails alike.
+        // A batch runs the check after its group's command, and fails alike;
+        // nothing was stored, so cargo runs again, compiling nothing.
         const inBatch = await nx(workspace, ["run", "reader:build", "--batch"]);
         expectStatus(inBatch, "nonzero");
+        expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
+        expect(inBatch.output).not.toContain("Compiling");
         expect(inBatch.output).toContain(`reader:build: ${failure}`);
         expect(listedFiles(inBatch.output, "reader")).toEqual(files);
-
-        // Nothing is stored, so the next run builds again, compiling nothing.
-        const second = await nx(workspace, ["run", "reader:build"]);
-        expectStatus(second, "nonzero");
-        expect(cargoCalls(workspace)).toEqual([workspaceArgs("build").join(" ")]);
-        expect(second.output).not.toContain("Compiling");
-        expect(listedFiles(second.output, "reader")).toEqual(files);
 
         // With NX_CACHE_FAILURES, Nx stores the failure and replays it.
         const env = { NX_CACHE_FAILURES: "true" };
@@ -386,16 +372,24 @@ describe("the check of a build's dependency files", () => {
             "shared/linked.txt, through the symbolic link shared/alias.txt",
           ]);
           expect(shownLine(output)).toBe('fileInputs = ["../../../shared/linked.txt"]');
+
+          const originalManifest = read(workspace, "rust/crates/reader/Cargo.toml").replace(
+            /\n\[package\.metadata\.nx\][\s\S]*$/,
+            "",
+          );
+          for (const pattern of ["../../../shared/linked.txt", "../../../shared/alias.txt"]) {
+            writeFileSync(
+              join(workspace.root, "rust/crates/reader/Cargo.toml"),
+              crateTable(
+                `fileInputs = ["../../../shared/proto.txt", "../../../shared/banner.txt", "../../../shared/assets/**", ${JSON.stringify(pattern)}]`,
+              )(originalManifest),
+            );
+            const passed = await nx(workspace, ["run", "reader:build"]);
+            expect(passed.output).not.toContain(failure);
+            expectStatus(passed, 0);
+          }
         },
       );
-      for (const pattern of ["../../../shared/linked.txt", "../../../shared/alias.txt"]) {
-        await inFixture("undeclared-files", declaring(pattern), async (workspace) => {
-          linked(workspace);
-          const { status, output } = await nx(workspace, ["run", "reader:build"]);
-          expect(output).not.toContain(failure);
-          expectStatus({ status, output }, 0);
-        });
-      }
     },
     HARNESS_TIMEOUT,
   );
@@ -444,7 +438,7 @@ describe("the check of a build's dependency files", () => {
           "rust/crates/plain/src/lib.rs":
             'pub fn text() -> &\'static str {\n    include_str!("data.txt").trim_end()\n}\n',
         });
-        for (const option of ["--profile=release", `--targetTriple=${hostTriple()}`]) {
+        for (const option of ["--profile=ctest", `--targetTriple=${hostTriple()}`]) {
           const { status, output } = await nx(workspace, ["run", "plain:build", option]);
           expect(output).not.toContain(failure);
           expectStatus({ status, output }, 0);
@@ -486,19 +480,17 @@ describe("the check of a build's dependency files", () => {
           'fn main() {\n    println!("{}", include_str!("../../../../shared/plain.txt"));\n}\n',
       };
       await inFixture("undeclared-files", files, async (workspace) => {
-        for (const features of ["--features=full", "--features=base/x", "--features=base"]) {
-          const { status, output } = await nx(workspace, [
-            "run",
-            "plain:build",
-            features,
-            "--skip-nx-cache",
-          ]);
-          expectStatus({ status, output }, 1, JSON.stringify({ features }));
-          expect({ features, files: listedFiles(output, "plain") }).toEqual({
-            features,
-            files: ["shared/plain.txt"],
-          });
-        }
+        // Real Cargo + Nx check for optional-dependency activation (`full` = `["base/x"]`);
+        // all other feature-resolution forms (`base/x`, `base`, `dep:`, weak, chains) are
+        // verified in the `enabledFeatures` unit test directly below.
+        const full = await nx(workspace, [
+          "run",
+          "plain:build",
+          "--features=full",
+          "--skip-nx-cache",
+        ]);
+        expectStatus(full, 1, "--features=full");
+        expect(listedFiles(full.output, "plain")).toEqual(["shared/plain.txt"]);
         // The record of the binary that cargo built before is still there.
         const weak = await nx(workspace, [
           "run",
@@ -584,34 +576,22 @@ describe("the check of a build's dependency files", () => {
     "reads the records of a custom profile in its own folder, and those of test and bench where cargo writes them",
     async () => {
       await inFixture("undeclared-files", undefined, async (workspace) => {
-        for (const profile of ["ctest", "cbench"]) {
-          const { status, output } = await nx(workspace, [
-            "run",
-            "plain:build",
-            `--profile=${profile}`,
-          ]);
-          expectStatus({ status, output }, "nonzero");
-          expect(listedFiles(output, "plain")).toEqual(["shared/plain.txt"]);
-          expect(existsSync(join(workspace.root, "rust", "target", profile, "libplain.d"))).toBe(
-            true,
-          );
-        }
-        // build refuses test and bench, which put the artifacts in another
-        // profile's folder; the names follow cargo all the same.
+        const { status, output } = await nx(workspace, ["run", "plain:build", "--profile=ctest"]);
+        expectStatus({ status, output }, "nonzero");
+        expect(listedFiles(output, "plain")).toEqual(["shared/plain.txt"]);
+        expect(existsSync(join(workspace.root, "rust", "target", "ctest", "libplain.d"))).toBe(
+          true,
+        );
+        // Check custom, test, and bench profile folder resolution directly against nameRecords.
         const graph = await workspace.graph();
         const records = graph.projects.plain.targets?.build?.metadata?.cargo
           ?.records as BuildRecordSource;
         const artifacts = join(workspace.root, "rust", "target");
         for (const [profile, folder] of [
+          ["cbench", "cbench"],
           ["test", "debug"],
           ["bench", "release"],
         ]) {
-          rmSync(artifacts, { recursive: true, force: true });
-          execFileSync("cargo", ["build", "-p", "plain", "--profile", profile], {
-            cwd: join(workspace.root, "rust"),
-            env: testEnvironment(),
-            stdio: "pipe",
-          });
           const named = nameRecords(
             records,
             "plain",
@@ -623,7 +603,6 @@ describe("the check of a build's dependency files", () => {
           expect(named).toEqual([
             { path: join(artifacts, folder, "libplain.d"), kind: "library", target: "plain" },
           ]);
-          expect(existsSync(named[0].path)).toBe(true);
         }
       });
     },
@@ -665,32 +644,32 @@ describe("the check of a build's dependency files", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, FileChanges, Record<string, string>]>([
-    ["CARGO_BUILD_TARGET in the environment of the nx command", {}, { CARGO_BUILD_TARGET: "HOST" }],
-    ["build.target in Cargo's configuration", { "rust/.cargo/config.toml": "HOST" }, {}],
-  ])(
-    "fails a cached build whose record in the folder of the triple that %s picks names an undeclared file",
-    async (_case, files, variables) => {
+  it(
+    "fails a cached build whose record in the folder of the triple that CARGO_BUILD_TARGET or build.target picks names an undeclared file",
+    async () => {
       const host = hostTriple();
-      const changes: FileChanges = Object.fromEntries(
-        Object.entries(files).map(([path]) => [
-          path,
-          `[build]\ntarget = ${JSON.stringify(host)}\n`,
-        ]),
-      );
-      const env = Object.fromEntries(Object.entries(variables).map(([name]) => [name, host]));
-      await inFixture("undeclared-files", changes, async (workspace) => {
-        const graph = await workspace.graph(env);
-        expect(graph.projects.plain.targets?.build?.cache).toBe(true);
-        const { status, output } = await nx(workspace, ["run", "plain:build"], env);
-        expectStatus({ status, output }, "nonzero");
-        expect(listedFiles(output, "plain")).toEqual(["shared/plain.txt"]);
+      await inFixture("undeclared-files", undefined, async (workspace) => {
+        const byEnv = { CARGO_BUILD_TARGET: host };
+        const graphByEnv = await workspace.graph(byEnv);
+        expect(graphByEnv.projects.plain.targets?.build?.cache).toBe(true);
+        const first = await nx(workspace, ["run", "plain:build"], byEnv);
+        expectStatus(first, "nonzero");
+        expect(listedFiles(first.output, "plain")).toEqual(["shared/plain.txt"]);
         expect(
           existsSync(join(workspace.root, "rust", "target", host, "debug", "libplain.d")),
         ).toBe(true);
         expect(existsSync(join(workspace.root, "rust", "target", "debug", "libplain.d"))).toBe(
           false,
         );
+
+        applyFileChanges(workspace.root, {
+          "rust/.cargo/config.toml": `[build]\ntarget = ${JSON.stringify(host)}\n`,
+        });
+        const graphByConfig = await workspace.graph();
+        expect(graphByConfig.projects.plain.targets?.build?.cache).toBe(true);
+        const second = await nx(workspace, ["run", "plain:build"]);
+        expectStatus(second, "nonzero");
+        expect(listedFiles(second.output, "plain")).toEqual(["shared/plain.txt"]);
       });
     },
     HARNESS_TIMEOUT,

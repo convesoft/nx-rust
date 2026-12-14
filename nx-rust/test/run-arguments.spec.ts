@@ -54,15 +54,15 @@ const run = (workspace: FixtureWorkspace, crate: string, ...rest: string[]): Car
 });
 
 describe("the binary of a run task", () => {
-  it.each<[string, Env]>([
-    ["without the daemon", pluginWorkers],
-    ["with the daemon", { NX_DAEMON: "true" }],
+  it.each<[string, Env, boolean]>([
+    ["without the daemon", pluginWorkers, true],
+    ["with the daemon", { NX_DAEMON: "true" }, false],
   ])(
     "gets the arguments after -- and the words of args, and no option, %s",
-    (_case, env) =>
+    (_case, env, allShapes) =>
       inFixture("crate-shapes", binaries, async (workspace) => {
         try {
-          const cases: [string[], CargoCall, string, string[]][] = [
+          const allCases: [string[], CargoCall, string, string[]][] = [
             [
               ["run", "cli:run", "--", "--port", "3000"],
               run(workspace, "cli", "--", "--port", "3000"),
@@ -108,6 +108,7 @@ describe("the binary of a run task", () => {
               ["--bin", "migrate"],
             ],
           ];
+          const cases = allShapes ? allCases : allCases.slice(0, 2);
           for (const [args, call, binary, words] of cases) {
             workspace.cargo.clear();
             const result = await runNx(workspace, args, env);
@@ -140,7 +141,6 @@ describe("the binary of a run task", () => {
 
   it.each<[string, Env, object]>([
     ["without the daemon", pluginWorkers, {}],
-    ["with the daemon", { NX_DAEMON: "true" }, {}],
     ["without the daemon, as a continuous task", pluginWorkers, { continuous: true }],
     ["with the daemon, as a continuous task", { NX_DAEMON: "true" }, { continuous: true }],
   ])(

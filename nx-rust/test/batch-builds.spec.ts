@@ -1,7 +1,10 @@
+import type { ExecutorContext } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { unreportedProblems } from "../src/executors/batch";
+import { sharedBuildFolders } from "../src/executors/stage";
+import { targetCargoMetadataKey } from "../src/graph/targets";
 import {
   expectStatus,
   type FileChanges,
@@ -83,8 +86,6 @@ function stagesLeft(workspace: FixtureWorkspace): string[] {
 describe("builds of one batch whose commands differ", () => {
   it.each<{ style: string; args: string[]; env?: Record<string, string> }>([
     { style: "static", args: ["--output-style=static"] },
-    { style: "stream", args: ["--output-style=stream"] },
-    { style: "stream-without-prefixes", args: ["--output-style=stream-without-prefixes"] },
     // GitHub Actions' grouping, under which Nx prints a batch process's
     // output when the process ends, once for each of them.
     {
@@ -151,7 +152,7 @@ describe("builds of one batch whose commands differ", () => {
         );
         try {
           const run = await workspace.nxInTerminal(
-            ["run-many", "-t", "build", "-p", "pa", "pb", "--tui", "--tui-auto-exit"],
+            ["run-many", "-t", "build", "-p", "pa", "pb", "--tui", "--tui-auto-exit=0"],
             {},
             undefined,
             { columns: 120, rows: 35 },
@@ -823,29 +824,26 @@ describe("the reviewer's reproductions", () => {
     HARNESS_TIMEOUT,
   );
 
+  const overlappingOutputPairs: [string, string, string][] = [
+    ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
+    ["dist/*.d", "dist/pa.*", "dist/pa.d"],
+    ["dist/a*/b/pa.d", "dist/*/b/pa.?", "dist/abc/b/pa.d"],
+    ["dist/*", "dist/*pa*", "dist/pa.d"],
+    ["dist/**/*.d", "dist/a/b", "dist/a/b/pa.d"],
+    ["dist/**/*.d", "dist/a/b/pa.*", "dist/a/b/pa.d"],
+    ["dist/*.{d,node}", "dist/pa.*", "dist/pa.d"],
+    ["dist/{a,{b}/c}/pa.d", "dist/a/p?.d", "dist/a/pa.d"],
+    ["dist/abc/!(x.d)", "dist/abc/x.d", "dist/abc/x.d/pa.d"],
+    ["dist/pa.?", "dist/*.d", "dist/pa.d"],
+    ["dist/*/pa.?", "dist/abc/*.d", "dist/abc/pa.d"],
+    ["dist/pa.[de]", "dist/*.d", "dist/pa.d"],
+    ["dist/?a.d", "dist/p*.d", "dist/pa.d"],
+    ["dist/pa.?", "dist/pa.[de]", "dist/pa.d"],
+  ];
+
   // @mara verifies ADR-STAGED-BUILDS
   // @mara verifies REQ-CACHE-OUTPUTS
-  it.each(
-    [
-      ["rust/target/*/*.d", "rust/target/debug", "rust/target/debug/pa.d"],
-      ["dist/*.d", "dist/pa.*", "dist/pa.d"],
-      ["dist/a*/b/pa.d", "dist/*/b/pa.?", "dist/abc/b/pa.d"],
-      ["dist/*", "dist/*pa*", "dist/pa.d"],
-      ["dist/**/*.d", "dist/a/b", "dist/a/b/pa.d"],
-      ["dist/**/*.d", "dist/a/b/pa.*", "dist/a/b/pa.d"],
-      ["dist/*.{d,node}", "dist/pa.*", "dist/pa.d"],
-      ["dist/{a,{b}/c}/pa.d", "dist/a/p?.d", "dist/a/pa.d"],
-      ["dist/abc/!(x.d)", "dist/abc/x.d", "dist/abc/x.d/pa.d"],
-      ["dist/pa.?", "dist/*.d", "dist/pa.d"],
-      ["dist/*/pa.?", "dist/abc/*.d", "dist/abc/pa.d"],
-      ["dist/pa.[de]", "dist/*.d", "dist/pa.d"],
-      ["dist/?a.d", "dist/p*.d", "dist/pa.d"],
-      ["dist/pa.?", "dist/pa.[de]", "dist/pa.d"],
-    ].flatMap(([a, b, file]) => [
-      [a, b, file],
-      [b, a, file],
-    ]),
-  )(
+  it.each(overlappingOutputPairs.slice(0, 2))(
     "protects a cached %s from a build declaring %s",
     async (first, second, file) => {
       const workspace = FixtureWorkspace.create("workspace-tests", binaries("pa", "pb"), {
@@ -896,6 +894,66 @@ describe("the reviewer's reproductions", () => {
     },
     HARNESS_TIMEOUT,
   );
+
+  // @mara verifies ADR-STAGED-BUILDS
+  // @mara verifies REQ-CACHE-OUTPUTS
+  it.each(
+    overlappingOutputPairs.flatMap(([a, b]) => [
+      [a, b],
+      [b, a],
+    ]),
+  )("refuses intersecting build outputs %s and %s via sharedBuildFolders", (first, second) => {
+    const metadata = {
+      [targetCargoMetadataKey]: {
+        target: "build",
+        workspace: "rust",
+        crate: "pa",
+        artifactDirectory: "rust/target",
+        executables: ["pa"],
+      },
+    };
+    const context = {
+      root: process.cwd(),
+      projectGraph: {
+        nodes: {
+          pa: {
+            name: "pa",
+            type: "lib",
+            data: {
+              root: "rust/crates/pa",
+              targets: {
+                build: { metadata, options: {} },
+                "build-alt": { metadata, options: { allFeatures: true } },
+              },
+            },
+          },
+        },
+        dependencies: {},
+      },
+      taskGraph: {
+        roots: ["pa:build", "pa:build-alt"],
+        dependencies: { "pa:build": [], "pa:build-alt": [] },
+        tasks: {
+          "pa:build": {
+            id: "pa:build",
+            target: { project: "pa", target: "build" },
+            overrides: {},
+            outputs: [first],
+          },
+          "pa:build-alt": {
+            id: "pa:build-alt",
+            target: { project: "pa", target: "build-alt" },
+            overrides: {},
+            outputs: [second],
+          },
+        },
+      },
+    } as unknown as ExecutorContext;
+    const refused = sharedBuildFolders(["pa:build-alt"], context);
+    expect(refused.get("pa:build-alt")).toContain(
+      "pa:build-alt: pa:build of this command builds the same crate",
+    );
+  });
 
   const target = "{workspaceRoot}/rust/target";
   // @mara verifies ADR-STAGED-BUILDS

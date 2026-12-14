@@ -116,6 +116,71 @@ describe.each([
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-MULTI-WORKSPACE
+  it(
+    "rejects overlapping entries through an alias in the installation",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        const rootAlias = join(workspace.root, "node_modules", alias);
+        const config = { plugins: [pluginPackageName, { plugin: alias, include: ["tools/**"] }] };
+        install(workspace, config);
+        writeFileSync(rootAlias + ".js", "module.exports = {};");
+        const result = await runNx(workspace, ["show", "projects"], env);
+        expect(result.output).toContain(
+          "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in tools/xtask/",
+        );
+        expectStatus(result, 1);
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-MULTI-WORKSPACE
+  // @mara verifies REQ-INFERRED-PROJECTS
+  it(
+    "allows separate copies to infer disjoint workspaces alongside another plugin",
+    async () => {
+      await inFixture("standalone-crate", undefined, async (workspace) => {
+        installAliases(workspace);
+        const other = join(workspace.root, "node_modules", "other-plugin");
+        mkdirSync(join(other, "src"), { recursive: true });
+        writeFileSync(
+          join(other, "package.json"),
+          JSON.stringify({ name: "other-plugin", main: "./src/index.js" }),
+        );
+        writeFileSync(join(other, "src/index.js"), "module.exports = {};");
+        const plugins = [
+          { plugin: alias, include: ["rust/**"] },
+          "other-plugin",
+          { plugin: secondAlias, include: ["tools/**"] },
+        ];
+        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify({ plugins }));
+        const { projects } = await workspace.graph(env);
+        expect(projects.api.root).toBe("rust/crates/api");
+        expect(projects.xtask.root).toBe("tools/xtask");
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+});
+
+describe("Nx installation in a worker", () => {
+  const env = pluginWorkers;
+
+  async function build(workspace: FixtureWorkspace) {
+    workspace.cargo.clear();
+    const result = await runNx(workspace, ["run", "xtask:build"], env);
+    expectStatus(result, 0);
+    const ran = taskCalls(workspace).some((call) => call.args[0] === "build");
+    expect(result.output.includes("[local cache]")).toBe(!ran);
+    const hash = (await workspace.hashTasks(["xtask:build"], { env }))["xtask:build"].value;
+    // Force a cache hit to restore the executable.
+    const binary = join(workspace.root, "tools/xtask/target/debug/xtask");
+    expect(existsSync(binary)).toBe(true);
+    unlinkSync(binary);
+    return { hash, ran };
+  }
+
   // @mara verifies REQ-COMPATIBILITY
   // @mara verifies REQ-INPUT-FILES
   it(
@@ -153,19 +218,14 @@ describe.each([
   );
 
   // @mara verifies REQ-MULTI-WORKSPACE
-  it.each(["installation", "root"])(
-    "rejects overlapping entries through an alias in the %s",
-    async (location) => {
+  it(
+    "rejects overlapping entries through an alias in the root",
+    async () => {
       await inFixture("standalone-crate", undefined, async (workspace) => {
         const rootAlias = join(workspace.root, "node_modules", alias);
         const config = { plugins: [pluginPackageName, { plugin: alias, include: ["tools/**"] }] };
-        if (location === "installation") {
-          install(workspace, config);
-          writeFileSync(rootAlias + ".js", "module.exports = {};");
-        } else {
-          symlinkSync(pluginPackage(), rootAlias, "dir");
-          writeFileSync(join(workspace.root, "nx.json"), JSON.stringify(config));
-        }
+        symlinkSync(pluginPackage(), rootAlias, "dir");
+        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify(config));
         const result = await runNx(workspace, ["show", "projects"], env);
         expect(result.output).toContain(
           "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in tools/xtask/",
@@ -192,34 +252,6 @@ describe.each([
           "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml, plugins[1] receives rust/crates/api/Cargo.toml)",
         );
         expectStatus(result, 1);
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // @mara verifies REQ-MULTI-WORKSPACE
-  // @mara verifies REQ-INFERRED-PROJECTS
-  it(
-    "allows separate copies to infer disjoint workspaces alongside another plugin",
-    async () => {
-      await inFixture("standalone-crate", undefined, async (workspace) => {
-        installAliases(workspace);
-        const other = join(workspace.root, "node_modules", "other-plugin");
-        mkdirSync(join(other, "src"), { recursive: true });
-        writeFileSync(
-          join(other, "package.json"),
-          JSON.stringify({ name: "other-plugin", main: "./src/index.js" }),
-        );
-        writeFileSync(join(other, "src/index.js"), "module.exports = {};");
-        const plugins = [
-          { plugin: alias, include: ["rust/**"] },
-          "other-plugin",
-          { plugin: secondAlias, include: ["tools/**"] },
-        ];
-        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify({ plugins }));
-        const { projects } = await workspace.graph(env);
-        expect(projects.api.root).toBe("rust/crates/api");
-        expect(projects.xtask.root).toBe("tools/xtask");
       });
     },
     HARNESS_TIMEOUT,

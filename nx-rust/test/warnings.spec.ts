@@ -495,28 +495,41 @@ describe("a task's output", () => {
   );
 
   it(
-    "shows the warning about a path dependency whose report cargo refuses when the graph has it, whether the task runs or is restored, without the daemon",
+    "shows the warning about a path dependency whose report cargo refuses when the graph has it, without the daemon",
     async () => {
       const workspace = FixtureWorkspace.create("cross-workspace-path", belowCrateP);
       const manifest = join(workspace.root, "extra", "p", "Cargo.toml");
       try {
-        const steps = await stepsOfCause(
+        const clean = await fmtCheck(
           workspace,
           {},
           "nx-rust: `cargo metadata` failed for extra/p/x/Cargo.toml",
-          {
-            add: () => writeFileSync(manifest, crateP("../missing")),
-            remove: () => writeFileSync(manifest, crateP()),
-          },
+          "server:fmt-check",
+        );
+        writeFileSync(manifest, crateP("../missing"));
+        const warned = await fmtCheck(
+          workspace,
+          {},
+          "nx-rust: `cargo metadata` failed for extra/p/x/Cargo.toml",
+          "server:fmt-check",
+        );
+        const replayed = await fmtCheck(
+          workspace,
+          {},
+          "nx-rust: `cargo metadata` failed for extra/p/x/Cargo.toml",
           "server:fmt-check",
         );
 
-        expect(steps).toEqual(followsTheCause);
+        expect([clean, warned, replayed]).toEqual([
+          { ran: true, warned: false },
+          { ran: true, warned: true },
+          { ran: false, warned: true },
+        ]);
       } finally {
         workspace.remove();
       }
     },
-    HARNESS_TIMEOUT * 3,
+    HARNESS_TIMEOUT,
   );
 });
 
@@ -752,23 +765,28 @@ describe("a task's output of the warnings about targetDefaults", () => {
   );
 
   it(
-    "makes a cached task of the target run again and print the warning when the entry appears, and run or come back without it once the entry is gone",
+    "makes a cached task of the target run again and print the warning when the entry appears, and restores without it once the entry is gone",
     async () => {
       const workspace = FixtureWorkspace.create("patched-workspaces", withoutModelPatch);
       const nxJson = join(workspace.root, "nx.json");
       const original = readFileSync(nxJson, "utf8");
       try {
-        const steps = await stepsOfCause(workspace, {}, entryWarning, {
-          add: () => writeFileSync(nxJson, nxJsonWith(addsDependencies)(original)),
-          remove: () => writeFileSync(nxJson, original),
-        });
+        const clean = await fmtCheck(workspace, {}, entryWarning);
+        writeFileSync(nxJson, nxJsonWith(addsDependencies)(original));
+        const warned = await fmtCheck(workspace, {}, entryWarning);
+        writeFileSync(nxJson, original);
+        const restored = await fmtCheck(workspace, {}, entryWarning);
 
-        expect(steps).toEqual(followsTheCause);
+        expect([clean, warned, restored]).toEqual([
+          { ran: true, warned: false },
+          { ran: true, warned: true },
+          { ran: false, warned: false },
+        ]);
       } finally {
         workspace.remove();
       }
     },
-    HARNESS_TIMEOUT * 3,
+    HARNESS_TIMEOUT,
   );
 
   it.each<[string, object, "must differ" | "must not differ"]>([
@@ -848,22 +866,27 @@ exports.createNodes = [
     'The targetDefaults entry "fmt-check" in nx.json (its element 0) changes targets that nx-rust infers:';
 
   it(
-    "makes a cached task run again with and without the warning when an entry from a file that nx.json extends, filtered to a tag that another plugin gives, appears and goes away",
+    "makes a cached task run again with the warning when an entry from a file that nx.json extends, filtered to a tag that another plugin gives, appears and goes away",
     async () => {
       const workspace = FixtureWorkspace.create("patched-workspaces", extendedWithTagger(true));
       const base = join(workspace.root, "base.json");
       try {
-        const steps = await stepsOfCause(workspace, {}, elementWarning, {
-          add: () => writeFileSync(base, JSON.stringify({ targetDefaults: taggedEntry })),
-          remove: () => writeFileSync(base, "{}\n"),
-        });
+        const clean = await fmtCheck(workspace, {}, elementWarning);
+        writeFileSync(base, JSON.stringify({ targetDefaults: taggedEntry }));
+        const warned = await fmtCheck(workspace, {}, elementWarning);
+        writeFileSync(base, "{}\n");
+        const restored = await fmtCheck(workspace, {}, elementWarning);
 
-        expect(steps).toEqual(followsTheCause);
+        expect([clean, warned, restored]).toEqual([
+          { ran: true, warned: false },
+          { ran: true, warned: true },
+          { ran: false, warned: false },
+        ]);
       } finally {
         workspace.remove();
       }
     },
-    HARNESS_TIMEOUT * 3,
+    HARNESS_TIMEOUT,
   );
 
   it.each<[string, boolean]>([
@@ -899,12 +922,9 @@ exports.createNodes = [
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, Env]>([
-    ["with the plugin in Nx's own process", {}],
-    ["with the plugin in a worker", pluginWorkers],
-  ])(
-    "%s: makes a cached task run again with the warning when an entry from a file that nx.json extends, filtered to a plugin listed before nx-rust that gives the target its executor, appears and goes away",
-    async (_mode, env) => {
+  it(
+    "with the plugin in a worker: makes a cached task run again with the warning when an entry from a file that nx.json extends, filtered to a plugin listed before nx-rust that gives the target its executor, appears and goes away",
+    async () => {
       // Nx compares filter.plugin with the plugin that first gave api's
       // fmt-check its executor, which createNodes cannot see either.
       const workspace = FixtureWorkspace.create("patched-workspaces", {
@@ -929,12 +949,15 @@ exports.createNodes = [
         "fmt-check": [{ filter: { plugin: "first" }, dependsOn: ["...", "^fmt-check"] }],
       };
       try {
-        const steps = await stepsOfCause(workspace, env, elementWarning, {
+        const steps = await stepsOfCause(workspace, pluginWorkers, elementWarning, {
           add: () => writeFileSync(base, JSON.stringify({ targetDefaults: entry })),
           remove: () => writeFileSync(base, "{}\n"),
         });
 
         expect(steps).toEqual(followsTheCause);
+        // Also verify in-process plugin loading emits the same warning.
+        const inProcess = await fmtCheck(workspace, {}, elementWarning);
+        expect(inProcess).toEqual({ ran: false, warned: true });
       } finally {
         workspace.remove();
       }

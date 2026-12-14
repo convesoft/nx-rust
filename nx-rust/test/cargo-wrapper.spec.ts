@@ -166,6 +166,8 @@ describe("cargo wrapper with a stand-in for the real cargo", () => {
         ["metadata", "--format-version", "1", "--manifest-path", "/a folder/Cargo.toml"],
         ["a b", " ", "'", "$HOME", "`id`", "*", "[!a]", "%s", "-n", "~", "{}", "a|b;c&d"],
         ['say "hi"'],
+        ["build", "--config", 'build.build-dir="/a folder/target"'],
+        ['""', '"a"b"'],
         ["back\\slash", "\\", "\\n"],
         ["line\nbreak", "tab\tand\rreturn", "\u0001", "\u001b[31m", "\u007f"],
         ["é", "日本語", "😀", "\u2028"],
@@ -221,6 +223,8 @@ describe("cargo wrapper with a stand-in for the real cargo", () => {
         nx_rust_line: "kept",
         nx_rust_comma: "kept",
         nx_rust_arg: "kept",
+        nx_rust_rest: "kept",
+        nx_rust_part: "kept",
       };
 
       execFileSync("cargo", ["check"], { cwd: directory, env: given });

@@ -294,6 +294,26 @@ export interface NxGetPlugins {
 }
 
 const getPluginsModule = "nx/src/project-graph/plugins/get-plugins";
+const projectGraphModule = "nx/src/project-graph/project-graph";
+
+/**
+ * Loads `readCachedProjectGraph` from `nx/src/project-graph/project-graph`
+ * so `preTasksExecution` does not load `@nx/devkit` at module-import time.
+ *
+ * @throws {NxBridgeError} When the module cannot be loaded or lacks the export.
+ */
+export function loadReadCachedProjectGraph(
+  workspaceRoot: string,
+  options?: BridgeLoadOptions,
+): () => ProjectGraph {
+  const { module } = loadPrivateModule(projectGraphModule, workspaceRoot, options?.load);
+  return requireExport(
+    module,
+    projectGraphModule,
+    "readCachedProjectGraph",
+    "function",
+  ) as () => ProjectGraph;
+}
 
 /**
  * Loads `getPluginsSeparated` from `nx/src/project-graph/plugins/get-plugins`.

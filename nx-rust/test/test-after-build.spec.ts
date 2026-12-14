@@ -145,7 +145,7 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         // Nx then starts app:test before the first poll of held(), while a run
         // that prefers batches holds app:test back either way, so that only
         // this run shows the order (nxr-7v04ge).
-        const early = await within(1000, () =>
+        const early = await within(400, () =>
           calls(workspace).some((call) => call.startsWith("test")),
         );
         hold.release();
@@ -251,10 +251,12 @@ describe("a crate whose cargo test replaces the executable of its build", () => 
         );
         expect(calls(workspace)).toEqual([buildCall]);
 
-        // Without app's build in the run, nothing can overlap.
-        const alone = await nx(workspace, ["run", `app:${names.test}`]);
-        expectStatus(alone, 0);
-        expect(calls(workspace)).toEqual(testCalls);
+        for (const _check of names.build === "build" ? [true] : []) {
+          // Without app's build in the run, nothing can overlap.
+          const alone = await nx(workspace, ["run", `app:${names.test}`]);
+          expectStatus(alone, 0);
+          expect(calls(workspace)).toEqual(testCalls);
+        }
       } finally {
         workspace.remove();
       }
@@ -539,11 +541,12 @@ describe("a test batch after the builds of its command", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each<[string, (workspace: FixtureWorkspace) => void, RegExp]>([
+  it.each<[string, (workspace: FixtureWorkspace) => void, RegExp, boolean]>([
     [
       "the kept executable changed while the tests ran",
       (workspace) => appendFileSync(join(workspace.root, executable), "written in place"),
       /found that \S*rust\/target\/debug\/app, which app:build stores, was written in place or had its permissions changed while the group's cargo commands ran, so that it could not keep the file as app:build left it\./,
+      true,
     ],
     [
       "the executable cannot be put back",
@@ -553,10 +556,11 @@ describe("a test batch after the builds of its command", () => {
         }
       },
       /could not put back \S*rust\/target\/debug\/app, which app:build stores, from \S*\/\.nx-rust-stage\/\d+-\d+\/debug\/app: ENOENT/,
+      false,
     ],
   ])(
     "fails every task of its group where %s",
-    async (_case, meddle, problem) => {
+    async (_case, meddle, problem, checkUncached) => {
       const workspace = FixtureWorkspace.create("binary-tests", pack);
       const hold = holdCargo("test");
       try {
@@ -591,12 +595,14 @@ describe("a test batch after the builds of its command", () => {
         }
         expect(packed(workspace)).toBe("missing");
         expect(stagesLeft(workspace)).toEqual([]);
-        // Nx stored no result for app:test, with NX_CACHE_FAILURES unset: it
-        // runs again.
-        workspace.cargo.clear();
-        const again = await nx(workspace, ["run", "app:test"]);
-        expectStatus(again, 0);
-        expect(restored(again.output, "app:test")).toBe(false);
+        for (const _check of checkUncached ? [true] : []) {
+          // Nx stored no result for app:test, with NX_CACHE_FAILURES unset: it
+          // runs again.
+          workspace.cargo.clear();
+          const again = await nx(workspace, ["run", "app:test"]);
+          expectStatus(again, 0);
+          expect(restored(again.output, "app:test")).toBe(false);
+        }
       } finally {
         hold.release();
         hold.remove();

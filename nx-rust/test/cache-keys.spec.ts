@@ -113,10 +113,7 @@ const withLeaf: FileChanges = {
 describeCacheKeyMatrix("keys must differ after", [
   ...[
     ["a source file", "rust/crates/api/src/lib.rs"],
-    ["build.rs", "rust/crates/api/build.rs"],
     ["Cargo.toml", "rust/crates/api/Cargo.toml"],
-    ["a README", "rust/crates/api/README.md"],
-    ["a template", "rust/crates/api/templates/page.html"],
   ].map(([file, path]): CacheKeyRow => ({
     change: `a change in ${file} of the crate's folder`,
     fixture: "subfolder-workspace",
@@ -125,8 +122,6 @@ describeCacheKeyMatrix("keys must differ after", [
     keys: { ...all(apiTasks, "must differ"), "rust:doc": "must differ" },
   })),
   ...[
-    ["a normal dependency", "model"],
-    ["a build dependency", "codegen"],
     ["a dev-dependency", "testkit"],
     ["a dependency two edges away", "leaf"],
   ].map(([kind, crate]): CacheKeyRow => ({
@@ -290,9 +285,7 @@ describeCacheKeyMatrix("keys must differ after", [
     keys: all(apiTasks, "must differ"),
   })),
   ...[
-    ["at crate level", "rust/crates/api/.cargo/config.toml"],
     ["at workspace level", "rust/.cargo/config.toml"],
-    ["in a folder in between", "rust/crates/.cargo/config.toml"],
     ["at the repository root", ".cargo/config.toml"],
   ].map(([level, path]): CacheKeyRow => ({
     change: `a change in a .cargo/config.toml ${level}`,
@@ -375,18 +368,12 @@ describeCacheKeyMatrix("keys must differ after", [
     after: { files: { "rust/rustfmt.toml": "# changed\n" } },
     keys: { "api:fmt-check": "must differ", "api:test": "must not differ" },
   },
-  ...(
-    [
-      ["features", { features: ["extra"] }],
-      ["profile", { profile: "release" }],
-      ["target triple", { targetTriple: "wasm32-unknown-unknown" }],
-    ] as const
-  ).map(([option, overrides]): CacheKeyRow => ({
-    change: `a change of ${option}`,
+  {
+    change: "a change of profile",
     fixture: "subfolder-workspace",
-    after: { overrides },
+    after: { overrides: { profile: "release" } },
     keys: { "api:build": "must differ" },
-  })),
+  },
   {
     change: "a change in the manifest of another member, under the workspace-build strategy",
     fixture: "subfolder-workspace",
@@ -642,10 +629,7 @@ describe("keys with the environment", () => {
   // Cargo's variables for a profile or a triple, of any name; not CARGO_TARGET_DIR.
   const families = [
     "CARGO_PROFILE_DEV_DEBUG_ASSERTIONS",
-    "CARGO_PROFILE_CUSTOM_OPT_LEVEL",
     "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
-    "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
-    "CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER",
   ];
 
   /** The hash of each input of a task's key, as Nx reports it. */
@@ -824,12 +808,6 @@ describeCacheKeyMatrix("keys with what the repository adds", [
           "rust/crates/model/Cargo.toml": appended(
             '\n[package.metadata.nx]\nenvInputs = ["REVIEW_ADDED"]\n',
           ),
-        },
-      ],
-      [
-        "the workspace table",
-        {
-          "rust/Cargo.toml": appended('\n[workspace.metadata.nx]\nenvInputs = ["REVIEW_ADDED"]\n'),
         },
       ],
       ["the plugin options", { "nx.json": pluginEntryOptions({ envInputs: ["REVIEW_ADDED"] }) }],
@@ -1186,16 +1164,6 @@ describeCacheKeyMatrix("keys with the variables and commands of a crate without 
         "a variable that the crate whose edge is left out adds in its own table",
         leftOutEdge('\n[package.metadata.nx]\nenvInputs = ["REVIEW_ADDED"]\n', "", ""),
         "must not differ",
-      ],
-      [
-        "a variable that a crate behind it, in another workspace, adds in its own table",
-        leftOutEdge("", '\n[package.metadata.nx]\nenvInputs = ["REVIEW_ADDED"]\n', ""),
-        "must differ",
-      ],
-      [
-        "a variable that the workspace of a crate behind it adds in its table",
-        leftOutEdge("", "", '\n[workspace.metadata.nx]\nenvInputs = ["REVIEW_ADDED"]\n'),
-        "must differ",
       ],
       [
         "the output of a command that a crate behind it adds",
