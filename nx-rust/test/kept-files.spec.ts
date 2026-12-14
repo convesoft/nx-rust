@@ -15,7 +15,7 @@ import {
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import type { ExecutorContext, Task } from "@nx/devkit";
+import { type ExecutorContext, getOutputsForTargetAndConfiguration, type Task } from "@nx/devkit";
 import type { CargoDirectories } from "../src/cargo/directories";
 import type { CargoPackage } from "../src/cargo/metadata";
 import * as bridge from "../src/compatibility/nx-bridge";
@@ -296,7 +296,8 @@ describe("filesToKeep", () => {
   });
 
   // @mara verifies REQ-CACHE-OUTPUTS
-  it("matches ..config under either spelling of a linked repository root", () => {
+  // @mara verifies ADR-STAGED-BUILDS
+  it("protects ..config through a linked root unless Nx excludes the file", () => {
     const repo = join(realpathSync(root), "repo");
     const link = join(root, "linked");
     mkdirSync(join(repo, "..config"), { recursive: true });
@@ -306,20 +307,46 @@ describe("filesToKeep", () => {
     const file = "..config/target/debug/pa";
     const peer = task("pa", "compile", [file], false);
     const members = membersOf("test", [pa], [pa]);
-    for (const [outputs, includes] of [
+    // Nx validates the tokens before substituting the path.
+    const resolve = (path: string, ...outputs: string[]) =>
+      getOutputsForTargetAndConfiguration(
+        { project: "pa", target: "build" },
+        { path },
+        {
+          name: "pa",
+          type: "lib",
+          data: { root: "rust", targets: { build: { outputs } } },
+        },
+      );
+    const folder = "{workspaceRoot}/..config/target";
+    const reentered = resolve(file, folder, "!{workspaceRoot}/../repo/{options.path}");
+    expect(reentered).toEqual(["..config/target", `!repo/${file}`]);
+    for (const [outputs, includes, repository = link] of [
       [[`${link}//..config/./target///`], true],
       [[join(repo, file)], true],
       [["..config//target/*/p?"], true],
       [["./rust/../"], true],
       [[`${repo}/./`], true],
       [[".", `!${join(link, file)}`], false],
+      [resolve(join(link, file), folder, "!{options.path}"), false],
+      [resolve(join(repo, file), folder, "!{options.path}"), true],
+      [resolve(join(repo, file), "!{options.path}"), true],
+      [resolve(join(repo, file), folder, "!{options.path}"), false, repo],
+      [resolve("../repo/..config/target", "{options.path}"), false, repo],
+      [resolve(`../repo/${file}`, folder, "!{options.path}"), true, repo],
+      [reentered, false, repo],
+      [reentered, true, link],
+      [[...reentered, "!..config/target/debug/!(pa)"], true, repo],
+      [[...reentered, "!repo/..config/target/debug/!(pa)"], true, repo],
+      [[...reentered, "!debug/!(pa)"], true, repo],
+      [["..config/target", `!linked/${file}`, "!linked/..config/target/debug/!(pa)"], true, link],
       [[join(link, "out/target")], false],
       [["../..config/target", "!other"], false],
       [["!../..config/target"], true],
       [[`!${join(repo, "..", "other")}`], true],
     ] as const) {
       const build = task("pa", "build", [...outputs]);
-      const context = { ...contextOf([build, peer]), root: link };
+      const context = { ...contextOf([build, peer]), root: repository };
       const refused = sharedBuildFolders([build.id, peer.id], context);
       const result = filesToKeep(members, ["pa:test"], workspace, context, undefined, directories);
       expect({ outputs, refused: [...refused.keys()] }).toEqual({
