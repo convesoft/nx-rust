@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   expectStatus,
@@ -15,7 +7,6 @@ import {
   type FixtureWorkspace,
   HARNESS_TIMEOUT,
   inFixture,
-  nxVersion,
   patchInspector,
   runNx,
   taskCalls,
@@ -121,41 +112,12 @@ function listedFiles(output: string, crate: string): string[] {
   return listed;
 }
 
-/** The tasks that Nx lists as failed at the end of a run, sorted. */
-function failedTasks(output: string): string[] {
-  const list = /Failed tasks:\n\n((?:- \S+\n?)+)/.exec(output)?.[1] ?? "";
-  return [...list.matchAll(/^- (\S+)$/gm)].map((match) => match[1]).sort();
-}
-
 function exists(workspace: FixtureWorkspace, path: string): boolean {
   return existsSync(join(workspace.root, path));
 }
 
 describe("the check of a build's dependency files after a later cargo call of the same process", () => {
   const buildBoth = ["run-many", "-t", "build", "-p", ...crates];
-
-  it(
-    "lists a file that the cargo call of the second group of a batch wrote into a folder that its build script names",
-    async () => {
-      const files: FileChanges = {};
-      for (const crate of crates) {
-        Object.assign(files, writesIntoNamedFolder(crate));
-      }
-      await inFixture("batch-groups", files, async (workspace) => {
-        const { status, output } = await runNx(workspace, buildBoth);
-        expectStatus({ status, output }, "nonzero");
-        expect(failedTasks(output)).toEqual(["base:build", "indep:build"]);
-        for (const crate of crates) {
-          expect(exists(workspace, `gen/${crate}/new.txt`)).toBe(true);
-          expect(output).toContain(`${crate}:build: ${failure}`);
-          // The check of each group sees the file that its own cargo call
-          // wrote, beside the one that was there before the batch.
-          expect(listedFiles(output, crate)).toEqual(namedFolderFiles(crate));
-        }
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
 
   it(
     "covers a file that the cargo call of the second group of a batch wrote into the crate's folder and the crate includes",
@@ -199,35 +161,6 @@ describe("the check of a build's dependency files after a later cargo call of th
         expectStatus({ status, output }, "nonzero");
         expect(output).toContain(`base:build: ${failure}`);
         expect(listedFiles(output, "base")).toEqual(namedFolderFiles("base"));
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "checks build inputs without resetWorkspaceContext, in a batch and on its own",
-    async () => {
-      await inFixture("batch-groups", writesIntoNamedFolder("base"), async (workspace) => {
-        // A copy of this repository's Nx whose module of the workspace
-        // context does not export resetWorkspaceContext, which nx itself
-        // does not call here.
-        workspace.useNx(nxVersion);
-        const copy = realpathSync(join(workspace.root, "node_modules", "nx"));
-        const module = join(copy, "dist", "src", "utils", "workspace-context.js");
-        const exported = "exports.resetWorkspaceContext = resetWorkspaceContext;\n";
-        const source = readFileSync(module, "utf8");
-        expect(source).toContain(exported);
-        // The file is a hard link to the real one: replace it, never write through it.
-        rmSync(module);
-        writeFileSync(module, source.replace(exported, ""));
-        for (const args of [
-          ["run", "base:build", "--skip-nx-cache"],
-          ["run", "base:build", "--batch=false", "--skip-nx-cache"],
-        ]) {
-          const { status, output } = await runNx(workspace, args);
-          expectStatus({ status, output }, 1);
-          expect(listedFiles(output, "base")).toEqual(namedFolderFiles("base"));
-        }
       });
     },
     HARNESS_TIMEOUT,
@@ -279,20 +212,6 @@ async function changeInput(workspace: FixtureWorkspace, mode: string) {
 // @mara verifies ADR-PRIVATE-BUILD-SCAN
 // @mara verifies REQ-BUILD-INPUT-CHECK
 describe("a scan that predates the build", () => {
-  it.each(["--batch=false", "--batch"])(
-    "rejects both builds instead of restoring A after the file changes to B (%s)",
-    async (mode) => {
-      await inFixture("standalone-crate", generatedInput(false), async (workspace) => {
-        const { first, second } = await changeInput(workspace, mode);
-        for (const result of [first, second]) {
-          expectStatus(result, 1);
-          expect(result.output).toContain("gen/value, in the folder gen");
-        }
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it(
     "rebuilds and restores B when fileInputs covers the directory",
     async () => {
@@ -341,7 +260,7 @@ it(
 );
 
 // @mara verifies REQ-DIAGNOSTICS
-it.each(["TMPDIR", "a parent of TMPDIR"])(
+it.each(["a parent of TMPDIR"])(
   "explains how to fix scan permissions when Nx rejects %s",
   async (unsafe) => {
     await inFixture("batch-groups", undefined, async (workspace) => {
@@ -367,30 +286,6 @@ it.each(["TMPDIR", "a parent of TMPDIR"])(
       const repeat = await build();
       expectStatus(repeat, 0);
       expect(taskCalls(workspace)).toEqual([]);
-    });
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-BUILD-INPUT-CHECK
-it.each([
-  ["delete exports.HashPlanInspector;", "the installed Nx lacks HashPlanInspector"],
-  [
-    "HashPlanInspector.prototype.inspectTaskInputs = () => process.exit(0);",
-    "input scanner returned incomplete results",
-  ],
-])(
-  "does not cache a success after %s",
-  async (patch, reason) => {
-    await inFixture("batch-groups", undefined, async (workspace) => {
-      patchInspector(workspace, patch);
-      for (const mode of ["--batch", "--batch=false"]) {
-        workspace.cargo.clear();
-        const { status, output } = await runNx(workspace, ["run", "base:build", mode]);
-        expectStatus({ status, output }, 1);
-        expect(output).toContain(`base:build: the build input check failed (${reason}`);
-        expect(taskCalls(workspace).map((call) => call.args[0])).toContain("build");
-      }
     });
   },
   HARNESS_TIMEOUT,

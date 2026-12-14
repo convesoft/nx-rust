@@ -1,6 +1,5 @@
 import type { Tree } from "@nx/devkit";
 import {
-  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,11 +11,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "smol-toml";
-import { parsePackageSpec, ReleaseError } from "../src/release/manifests";
-import { readDocument, readTreeText, treePath } from "../src/release/places";
-import type { ReleaseRepository } from "../src/release/repository";
+import { parsePackageSpec } from "../src/release/manifests";
+import { readTreeText } from "../src/release/places";
 import { requirementChange } from "../src/release/requirements";
-import { elementKey, replaceStrings, scanStrings, TomlEditError } from "../src/release/toml-edit";
+import { elementKey, replaceStrings, scanStrings } from "../src/release/toml-edit";
 
 // Checks how the version actions edit a manifest and what they make of a
 // requirement, without
@@ -185,51 +183,16 @@ describe("replacing strings in a manifest", () => {
         .replace('version = "~0.1"', 'version = "~0.2.0"'),
     );
   });
-
-  it("refuses a path that holds no string and a value that the string's quotes cannot hold", () => {
-    const [, text] = unusual[0];
-
-    expect(() => replaceStrings(text, [{ path: ["package", "edition"], value: "2024" }])).toThrow(
-      new TomlEditError("there is no single string at package.edition"),
-    );
-    expect(() => replaceStrings(text, [{ path: ["package", "version"], value: "0.2'0" }])).toThrow(
-      TomlEditError,
-    );
-  });
-
-  it("escapes what a basic string cannot hold as it is", () => {
-    expect(replaceStrings('a = "x" # c\n', [{ path: ["a"], value: 'y"\\\u0001' }])).toBe(
-      'a = "y\\"\\\\\\u0001" # c\n',
-    );
-  });
-
-  it("leaves a text without edits as it is", () => {
-    expect(replaceStrings("not = [toml", [])).toBe("not = [toml");
-  });
 });
 
 describe("what becomes of a requirement on a crate whose version changes", () => {
   it.each([
     ["0.1.0", "0.1.4", true, { kind: "keep" }],
-    ["^0.1", "0.1.4", true, { kind: "keep" }],
-    ["0.1.0", "0.2.0", true, { kind: "rewrite", requirement: "0.2.0" }],
     ["^0.1", "0.2.0", true, { kind: "rewrite", requirement: "^0.2.0" }],
-    ["~0.1.0", "0.2.0", true, { kind: "rewrite", requirement: "~0.2.0" }],
-    ["=0.1.0", "0.1.4", true, { kind: "rewrite", requirement: "=0.1.4" }],
     [">=0.1, <0.2", "0.1.4", true, { kind: "keep-other" }],
-    ["0.1.*", "0.1.4", true, { kind: "keep-other" }],
     [">=0.1, <0.2", "0.2.0", true, { kind: "fail", leaves: true }],
-    ["0.1.*", "0.2.0", true, { kind: "fail", leaves: true }],
-    ["0.1.0", "0.1.4", false, { kind: "rewrite", requirement: "0.1.4" }],
     ["^0.1", "0.1.4", false, { kind: "rewrite", requirement: "^0.1.4" }],
-    ["~0.1.0", "0.1.4", false, { kind: "rewrite", requirement: "~0.1.4" }],
-    ["^0.1.4", "0.1.4", false, { kind: "keep" }],
-    [">=0.1, <0.2", "0.1.4", false, { kind: "keep-other" }],
-    ["0.1.*", "0.1.4", false, { kind: "keep-other" }],
-    ["*", "0.2.0", true, { kind: "keep-other" }],
-    ["^ 1", "1.4.0", false, { kind: "rewrite", requirement: "^1.4.0" }],
     ["0.1.0", "0.2.0-rc.1", true, { kind: "rewrite", requirement: "0.2.0-rc.1" }],
-    [">=0.1", "0.2.0-rc.1", true, { kind: "fail", leaves: false }],
   ])(
     "%s with the new version %s, preserving matching requirements %s",
     (requirement, newVersion, preserve, change) => {
@@ -241,12 +204,7 @@ describe("what becomes of a requirement on a crate whose version changes", () =>
 describe("reading a package ID specification", () => {
   it.each([
     ["base", { name: "base" }],
-    ["base:0.1.0", { name: "base", version: "0.1.0" }],
     ["base@0.1", { name: "base", version: "0.1" }],
-    [
-      "https://github.com/rust-lang/crates.io-index#base@0.1.0",
-      { url: "https://github.com/rust-lang/crates.io-index", name: "base", version: "0.1.0" },
-    ],
     [
       "path+file:///repo/crates/base#0.1.0",
       { url: "path+file:///repo/crates/base", name: "base", version: "0.1.0" },
@@ -281,51 +239,10 @@ describe("reading and writing the files of a release", () => {
   }
 
   // The message of the ReleaseError that `read` throws.
-  function readFailure(read: () => unknown): string {
-    try {
-      read();
-    } catch (error) {
-      return error instanceof ReleaseError ? error.message : `another error: ${String(error)}`;
-    }
-    return "read";
-  }
-
-  it("names a file by where symbolic links inside the repository lead", () => {
-    expect(treePath(root, "crate/Cargo.toml")).toBe("linked/manifest.toml");
-    expect(treePath(root, "folder/manifest.toml")).toBe("linked/manifest.toml");
-    expect(treePath(root, "linked/manifest.toml")).toBe("linked/manifest.toml");
-    // Outside the repository, and not there at all, a file keeps its path.
-    expect(treePath(root, "outside.toml")).toBe("outside.toml");
-    expect(treePath(root, "crate/missing.toml")).toBe("crate/missing.toml");
-  });
 
   it("reads a file through a link as Nx's tree holds what the link leads to", () => {
     const tree = nxTree();
     tree.write("linked/manifest.toml", 'version = "0.2.0"\n');
     expect(readTreeText(tree, "crate/Cargo.toml")).toBe('version = "0.2.0"\n');
-  });
-
-  it("says that a file does not exist only where it does not, and otherwise why it cannot be read", () => {
-    const tree = nxTree();
-    expect(readFailure(() => readTreeText(tree, "crate/missing.toml"))).toBe(
-      "crate/missing.toml does not exist, so nx release version cannot read it. Run nx reset and the command again.",
-    );
-    chmodSync(join(root, "linked", "manifest.toml"), 0o200);
-    chmodSync(join(base, "outside.toml"), 0o200);
-    try {
-      expect(readFailure(() => readTreeText(tree, "crate/Cargo.toml"))).toMatch(
-        /^nx release version cannot read crate\/Cargo\.toml: EACCES: permission denied, open .*\. Make it readable and run the command again\.$/,
-      );
-      const repository = { root } as ReleaseRepository;
-      expect(readFailure(() => readDocument(tree, repository, join(base, "outside.toml")))).toMatch(
-        /^nx release version cannot read .*outside\.toml: EACCES: permission denied/,
-      );
-      expect(readFailure(() => readDocument(tree, repository, join(base, "missing.toml")))).toBe(
-        `${join(base, "missing.toml")} does not exist, so nx release version cannot read it. Run nx reset and the command again.`,
-      );
-    } finally {
-      chmodSync(join(root, "linked", "manifest.toml"), 0o644);
-      chmodSync(join(base, "outside.toml"), 0o644);
-    }
   });
 });

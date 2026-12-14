@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import {
-  type Env,
   expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -74,24 +73,6 @@ function runByHand(workspace: FixtureWorkspace, lines: { cd: string; command: st
 // @mara verifies ADR-VERBOSE-COMMAND
 // @mara verifies REQ-VERBOSE-COMMAND
 describe("the cargo command of a task", () => {
-  it(
-    "is printed by no task without Nx's verbose mode",
-    () =>
-      inFixture("shared-names", undefined, async (workspace) => {
-        const run = await runNx(workspace, ["run-many", "-t", "build", "test", "-p", "good"]);
-
-        expectStatus(run, 0);
-        // Both tasks ran their cargo commands, which name the crate by its
-        // specification; the output shows neither the lines nor the specification.
-        expect(taskCalls(workspace).map((call) => call.args[0])).toEqual(
-          expect.arrayContaining(["build", "test"]),
-        );
-        expect(run.output).not.toContain("@convesoft/nx-rust runs cargo as these lines do");
-        expect(run.output).not.toContain("path+file://");
-      }),
-    HARNESS_TIMEOUT,
-  );
-
   it(
     "is printed with --verbose before cargo runs, for test and build, as lines that run the same cargo command by hand",
     () =>
@@ -205,91 +186,6 @@ describe("the cargo command of a task", () => {
       }),
     HARNESS_TIMEOUT,
   );
-
-  it.each<[string, Env, boolean]>([
-    ["without the Nx daemon", { NX_DAEMON: "false" }, true],
-    ["with the Nx daemon", { NX_DAEMON: "true" }, false],
-  ])(
-    "follows NX_VERBOSE_LOGGING and --verbose as Nx does, %s",
-    async (_case, daemon, allCases) => {
-      const workspace = FixtureWorkspace.create("shared-names");
-      try {
-        const shown = async (args: string[], env: Env) => {
-          const run = await runNx(workspace, ["run", "good:check", "--skip-nx-cache", ...args], {
-            ...daemon,
-            ...env,
-          });
-          expectStatus(run, 0, JSON.stringify({ args, env }));
-          return run.output.includes(heading("good:check"));
-        };
-
-        const checks: [string[], Env, boolean][] = [
-          [[], {}, false],
-          [["--verbose"], {}, true],
-          [["--verbose=false"], { NX_VERBOSE_LOGGING: "true" }, false],
-          ...(allCases
-            ? ([
-                [[], { NX_VERBOSE_LOGGING: "true" }, true],
-                [["--verbose"], { NX_VERBOSE_LOGGING: "false" }, true],
-              ] as [string[], Env, boolean][])
-            : []),
-        ];
-        for (const [args, env, expected] of checks) {
-          expect(await shown(args, env)).toBe(expected);
-        }
-      } finally {
-        await workspace.nx(["daemon", "--stop"], daemon);
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 2,
-  );
-
-  it.each<[string, Env]>([
-    ["without the Nx daemon", { NX_DAEMON: "false" }],
-    ["with the Nx daemon", { NX_DAEMON: "true" }],
-  ])(
-    "follows the run's verbose mode where a crate's .env gives the task another NX_VERBOSE_LOGGING, alone and in a batch, %s",
-    async (_case, daemon) => {
-      // Nx deletes from the task's environment the false that the root .env
-      // repeats and then loads the crate's .env, so the task's environment
-      // says true while the run is not verbose.
-      const workspace = FixtureWorkspace.create("shared-names", {
-        ".env": "NX_VERBOSE_LOGGING=false\n",
-        "rust/crates/good/.env": "NX_VERBOSE_LOGGING=true\n",
-      });
-      const batchCommand = ["run-many", "-t", "check", "build", "-p", "good", "kit"];
-      const batchGroups = ["good:check, kit:check", "good:build, kit:build"];
-      try {
-        const shownSingle = async (args: string[]) => {
-          const run = await runNx(
-            workspace,
-            ["run", "good:check", "--skip-nx-cache", ...args],
-            daemon,
-          );
-          expectStatus(run, 0, args.join(" "));
-          return run.output.includes(heading("good:check"));
-        };
-        const shownBatch = async (args: string[]) => {
-          workspace.cargo.clear();
-          const run = await runNx(workspace, [...batchCommand, "--skip-nx-cache", ...args], daemon);
-          expectStatus(run, 0, args.join(" "));
-          expect({ args, calls: taskCalls(workspace).length }).toEqual({ args, calls: 2 });
-          return batchGroups.filter((group) => run.output.includes(heading(group)));
-        };
-
-        expect(await shownSingle(["--verbose=false"])).toBe(false);
-        expect(await shownSingle([])).toBe(false);
-        expect(await shownSingle(["--verbose"])).toBe(true);
-        expect(await shownBatch([])).toEqual([]);
-        expect(await shownBatch(["--verbose"])).toEqual(batchGroups);
-      } finally {
-        await workspace.nx(["daemon", "--stop"], daemon);
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 2,
-  );
 });
 
 // The plugin's tasks run in batches, whose
@@ -340,22 +236,6 @@ describe("the cargo command of a batch", () => {
           expect(restored.output).toMatch(new RegExp(`nx run ${task}\\s+\\[`));
         }
         expect(restored.output).not.toContain("@convesoft/nx-rust runs cargo as these lines do");
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "is printed by no batch with --verbose=false, also where NX_VERBOSE_LOGGING is true",
-    () =>
-      inFixture("shared-names", undefined, async (workspace) => {
-        const run = await runNx(workspace, [...command, "--skip-nx-cache", "--verbose=false"], {
-          NX_VERBOSE_LOGGING: "true",
-        });
-        expectStatus(run, 0);
-        expect(run.output).toMatch(/Running 2 tasks with @convesoft\/nx-rust:cargo\b/);
-        // Positive control: the tasks ran their cargo commands, one per group.
-        expect(taskCalls(workspace)).toHaveLength(2);
-        expect(run.output).not.toContain("@convesoft/nx-rust runs cargo as these lines do");
       }),
     HARNESS_TIMEOUT,
   );

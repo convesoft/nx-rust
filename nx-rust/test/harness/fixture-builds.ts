@@ -6,12 +6,10 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -381,90 +379,4 @@ function releaseLock(lock: string, token: string): void {
 
 function sleep(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-/** What one cargo build compiled and what it found compiled already. */
-export interface BuildFreshness {
-  /** The targets of the workspace's own crates that cargo compiled, as `<package>:<target>`, sorted. */
-  ownCompiled: string[];
-  /** Those that it found compiled already. */
-  ownFresh: string[];
-  /** The targets of every other crate, such as those of a registry, that it compiled. */
-  othersCompiled: string[];
-  /** Those that it found compiled already. */
-  othersFresh: string[];
-}
-
-/**
- * Runs `cargo <args> --message-format=json` in `cwd` and sorts the targets
- * it reports by whether they belong to a crate below `root` and whether
- * cargo compiled them.
- */
-export function buildFreshness(cwd: string, root: string, args: string[]): BuildFreshness {
-  const run = spawnSync("cargo", [...args, "--message-format=json"], {
-    cwd,
-    env: testEnvironment(),
-    encoding: "utf8",
-  });
-  if (run.status !== 0) {
-    throw new Error(`cargo ${args.join(" ")} failed in ${cwd}:\n${run.stderr}`);
-  }
-  const result: BuildFreshness = {
-    ownCompiled: [],
-    ownFresh: [],
-    othersCompiled: [],
-    othersFresh: [],
-  };
-  for (const line of run.stdout.split("\n")) {
-    if (!line.startsWith("{")) {
-      continue;
-    }
-    const message = JSON.parse(line);
-    if (message.reason !== "compiler-artifact") {
-      continue;
-    }
-    const own = (message.manifest_path as string).startsWith(`${root}/`);
-    const name = `${packageName(message.package_id)}:${message.target.name}`;
-    const list = own
-      ? message.fresh
-        ? result.ownFresh
-        : result.ownCompiled
-      : message.fresh
-        ? result.othersFresh
-        : result.othersCompiled;
-    list.push(name);
-  }
-  for (const list of Object.values(result)) {
-    list.sort();
-  }
-  return result;
-}
-
-/**
- * The package's name in a package ID of Cargo's JSON messages, such as
- * `path+file:///w/crates/addon-a#0.1.0`, where it is the folder's name, or
- * `registry+https://github.com/rust-lang/crates.io-index#napi@3.16.2`.
- */
-function packageName(id: string): string {
-  const [url, fragment = ""] = id.split("#");
-  return fragment.includes("@") ? fragment.split("@")[0] : url.replace(/^.*\//, "");
-}
-
-/**
- * Sets the times of every file below `folder` but its `target` folders to
- * 1 January 2001, older than anything cargo built, so that a crate whose
- * build state cargo still had would count as compiled already.
- */
-export function backdateSources(folder: string): void {
-  const time = new Date("2001-01-01T00:00:00Z");
-  for (const entry of readdirSync(folder, { withFileTypes: true })) {
-    const path = join(folder, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name !== "target") {
-        backdateSources(path);
-      }
-    } else if (entry.isFile()) {
-      utimesSync(path, time, time);
-    }
-  }
 }

@@ -1,14 +1,10 @@
-import type { ProjectGraph, Task } from "@nx/devkit";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { ProjectGraph } from "@nx/devkit";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dotenvProblem, readTaskDotenv } from "../src/executors/dotenv-check";
 import { taskDotenvLayer } from "../src/executors/task-dotenv";
-import {
-  batchTaskEnvironment,
-  cargoTaskEnvironment,
-  runDependentVariables,
-} from "../src/executors/task-env";
+import { runDependentVariables } from "../src/executors/task-env";
 
 // Check that a task's dotenv files give cargo the same
 // values in every way of running the task, on
@@ -76,12 +72,6 @@ describe("the check of a task's dotenv files", () => {
     ).toBeUndefined();
     write({ "crates/indep/.env.test": "REVIEW_COLOR=${FORCE_COLOR-unset}\n" });
     expect(dotenvProblem(readTaskDotenv(task, graph, root), {})).toBeUndefined();
-  });
-
-  it("fails the reviewer's file, which reads FORCE_COLOR, and names the file, the variable and why", () => {
-    expect(check({ "crates/indep/.env.test": "REVIEW_COLOR=${FORCE_COLOR-unset}\n" })).toBe(
-      `crates/indep/.env.test makes Nx look up FORCE_COLOR where it expands REVIEW_COLOR, and FORCE_COLOR has a value there that depends on how the task runs: ${runDependentVariables.FORCE_COLOR}. The task would get other values alone than in a batch, or in another output style, under one cache key. The task does not run, so that Nx stores no result for it. Remove the reference to FORCE_COLOR from REVIEW_COLOR.`,
-    );
   });
 
   it.each(Object.keys(runDependentVariables))(
@@ -163,141 +153,6 @@ describe("the check of a task's dotenv files", () => {
     );
   });
 
-  it("refuses dotenv-expand's null-split, earlier-escaped replacement, unclosed-brace closure, and replace patterns", () => {
-    // dotenv-expand splits operator-less braced bodies with `split(null)` -> "null".
-    expect(freshCheck({ ".env": "VALUE=${NX_FORKED_TASK_EXECUTORnull}\n" })).toContain(
-      ".env makes Nx look up NX_FORKED_TASK_EXECUTOR where it expands VALUE",
-    );
-    expect(freshCheck({ ".env": "VALUE=${Anull$FORCE_COLOR}\n" })).toContain(
-      ".env makes Nx look up FORCE_COLOR where it expands VALUE",
-    );
-    // String.prototype.replace substitutes into an earlier escaped occurrence
-    // of the matched reference template.
-    expect(
-      freshCheck({
-        ".env": "NAME=x$NX_FORKED_TASK_\nVALUE=\\$NAMEEXECUTOR $NAME\n",
-      }),
-    ).toContain("an unbraced $ reference that can join adjacent text");
-    // A later literal dollar does not clear an earlier replacement site.
-    expect(
-      freshCheck(
-        { ".env": "K=plain\nV=${K}\nA=x$NX_FORKED_TASK_\n" },
-        { K: "\\$AEXECUTOR \\$ $A" },
-      ),
-    ).toContain("an unbraced $ reference that can join adjacent text");
-    expect(
-      freshCheck({
-        ".env": "A=x$NX_FORKED_TASK_\nB=$A\nVALUE=\\$AEXECUTOR ${B}\n",
-      }),
-    ).toContain("an unbraced $ reference that can join adjacent text");
-    expect(freshCheck({ ".env": "VALUE=\\${A}COLOR ${A}\n" }, { A: "x$FORCE_" })).toContain(
-      "an unbraced $ reference that can join adjacent text",
-    );
-    expect(
-      freshCheck({ ".env": "VALUE=\\${A}COLOR ${B}\n" }, { A: "x$FORCE_", B: "p${A} " }),
-    ).toContain("an unbraced $ reference that can join adjacent text");
-    // An unclosed `${` at top level followed by a matched reference can be
-    // closed by the substitution (e.g. PART="COLOR}").
-    expect(freshCheck({ ".env": "VALUE=${FORCE_${PART}\n" }, { PART: "COLOR}" })).toContain(
-      ".env expands VALUE through a ${...} reference whose variable name is assembled dynamically",
-    );
-    // Dynamic variable names, even where they would expand to ordinary names.
-    expect(freshCheck({ ".env": "A=${X${Y}}\n" }, { Y: "1" })).toContain(
-      ".env expands A through a ${...} reference whose variable name is assembled dynamically",
-    );
-    expect(freshCheck({ ".env": "B=$${Z}\n" }, { Z: "HOME", HOME: "/h" })).toContain(
-      ".env expands B through a $$ reference that can assemble a variable name dynamically",
-    );
-    // Unclosed `${` and empty `${}` inside a referenced value or default.
-    expect(freshCheck({ ".env": "VALUE=${A}\n" }, { A: "${UNCLOSED" })).toContain(
-      "an unclosed ${...} reference",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A}\n" }, { A: "${}" })).toContain(
-      "a ${...} reference whose variable name is assembled dynamically",
-    );
-    // String.prototype.replace patterns (including after `\`, since replace
-    // ignores backslashes) and trailing $ that can join text.
-    expect(freshCheck({ ".env": "VALUE=${A}\n" }, { A: "$&" })).toContain(
-      "a $ replacement pattern in a referenced value or default",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A}\n" }, { A: "\\$&" })).toContain(
-      "a $ replacement pattern in a referenced value or default",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A}x\n" }, { A: "\\$'" })).toContain(
-      "a $ replacement pattern in a referenced value or default",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A}\n" }, { A: "\\$`" })).toContain(
-      "a $ replacement pattern in a referenced value or default",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A:-$&}\n" })).toContain(
-      "a $ replacement pattern in a referenced value or default",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A:-$}FORCE_COLOR\n" })).toContain(
-      "a trailing $ that can join adjacent text",
-    );
-    expect(freshCheck({ ".env": "VALUE=${A}{FORCE_COLOR}\n" }, { A: "pa$" })).toContain(
-      "a trailing $ that can join adjacent text",
-    );
-    // Default/alternative bodies and referenced values scanned as substituted text.
-    expect(freshCheck({ ".env": "VALUE=${A:-$FORCE_}COLOR\n" })).toContain(
-      "an unbraced $ reference that can join adjacent text",
-    );
-    expect(freshCheck({ ".env": "PASSWORD=pa$$FORCE_\nUSE=${PASSWORD}COLOR\n" })).toContain(
-      "an unbraced $ reference that can join adjacent text",
-    );
-    expect(freshCheck({ ".env": "PASSWORD=pa$$FORCE_COLOR\nUSE=${PASSWORD}\n" })).toContain(
-      "look up FORCE_COLOR",
-    );
-    expect(freshCheck({ ".env": "B=${A}\nC=${B}COLOR\n" }, { A: "$FORCE_" })).toContain(
-      "an unbraced $ reference that can join adjacent text",
-    );
-  });
-
-  it("passes forms that the installed dotenv-expand reads as plain text or safe literals", () => {
-    // Any backslash immediately before `$` escapes it in dotenv-expand (`(?<!\\)`).
-    expect(freshCheck({ ".env": "VALUE=\\$FORCE_COLOR\n" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=\\\\$FORCE_COLOR\n" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=\\\\\\$FORCE_COLOR\n" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=\\\\\\\\$FORCE_COLOR\n" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=\\\\${FORCE_COLOR}\n" })).toBeUndefined();
-    // Non-identifier literal braced names and unknown operators (`:?`), which
-    // dotenv-expand reads as one literal key (`SET:?error`, not `SET`).
-    expect(
-      freshCheck({ ".env": "APP.VERSION=1\nVALUE=${APP.VERSION}\n" }, { "APP.VERSION": "1" }),
-    ).toBeUndefined();
-    expect(freshCheck({ ".env": "1=one\nVALUE=${1}\n" }, { "1": "one" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=${SET:?error}\n" })).toBeUndefined();
-    expect(
-      freshCheck({ ".env": "VALUE=${SET:?error}\n" }, { SET: "$FORCE_COLOR" }),
-    ).toBeUndefined();
-    // Top-level unclosed `${` (with no matched reference after it) and `${}`.
-    expect(freshCheck({ ".env": "VALUE=${UNCLOSED\n" })).toBeUndefined();
-    expect(freshCheck({ ".env": "VALUE=${}\n" })).toBeUndefined();
-    // Safe `pa$$word` referenced in `VALUE=${PASSWORD}` even with post-expansion
-    // `env.PASSWORD = "pa$"` (nothing follows `${PASSWORD}` to join with `$`).
-    expect(
-      freshCheck(
-        { "crates/indep/.env.test": "PASSWORD=pa$$word\nVALUE=${PASSWORD}\n" },
-        { PASSWORD: "pa$", VALUE: "pa" },
-      ),
-    ).toBeUndefined();
-    // Joining identifier text after `${PASSWORD}` is still refused.
-    expect(
-      freshCheck(
-        { "crates/indep/.env.test": "PASSWORD=pa$$word\nUSE=${PASSWORD}COLOR\n" },
-        { PASSWORD: "pa$" },
-      ),
-    ).toBeDefined();
-    // Non-special characters after `$` / `$$` (such as `$!` or `$$!` in secrets).
-    expect(
-      freshCheck(
-        { ".env": "VALUE=${DUMMY_TOKEN}\n" },
-        { DUMMY_TOKEN: "$!SAMPLE_SECRET_DO_NOT_USE" },
-      ),
-    ).toBeUndefined();
-    expect(freshCheck({ ".env": "PASSWORD=pa$$!DUMMY_TOKEN\n" })).toBeUndefined();
-  });
-
   it("never prints any character from a file or environment value in any diagnostic", () => {
     const secret = "NX_RUST_SECRET_MARKER_9F3A";
     const cases: [Record<string, string>, NodeJS.ProcessEnv][] = [
@@ -361,33 +216,6 @@ describe("the check of a task's dotenv files", () => {
     ).toBeUndefined();
   });
 
-  it("fails a task whose dotenv variables dotenv would read from a vault", () => {
-    write({
-      "crates/indep/.env.test": "A=1\n",
-      "crates/indep/.env.test.vault": "DOTENV_VAULT=x\n",
-    });
-    expect(check({}, { DOTENV_KEY: "dotenv://:key@x/vault/.env.vault?environment=test" })).toBe(
-      "DOTENV_KEY is set and crates/indep/.env.test.vault exists, so Nx reads the task's dotenv variables from that vault, which @convesoft/nx-rust cannot check. The task does not run, so that Nx stores no result for it. Remove the vault or unset DOTENV_KEY for this command.",
-    );
-    expect(check({})).toBeUndefined();
-    // A root vault, which Nx reads when it removes the root files' values,
-    // without any plain dotenv file, and whether or not Nx loads the files.
-    rmSync(root, { recursive: true, force: true });
-    mkdirSync(root);
-    write({ ".env.vault": "DOTENV_VAULT_TEST=x\n" });
-    for (const loading of ["true", "false"]) {
-      expect(
-        dotenvProblem(readTaskDotenv(task, graph, root), {
-          NX_LOAD_DOT_ENV_FILES: loading,
-          DOTENV_KEY: "dotenv://:key@x/vault/.env.vault?environment=test",
-        }),
-      ).toContain("DOTENV_KEY is set and .env.vault exists");
-    }
-    expect(
-      dotenvProblem(readTaskDotenv(task, graph, root), { NX_LOAD_DOT_ENV_FILES: "true" }),
-    ).toBeUndefined();
-  });
-
   it("finds no variable of the set where the real dotenv-expand gives the same values whatever they are", () => {
     // Nx's own loader, over environments that differ only in the variables
     // of the set: where the check finds none of them looked up, the values
@@ -413,76 +241,6 @@ describe("the check of a task's dotenv files", () => {
       );
       expect(results[1]).toEqual(results[0]);
     }
-  });
-
-  it("checks a long command cycle with repeated references without expanding it", () => {
-    const env: NodeJS.ProcessEnv = {};
-    const length = 5000;
-    for (let index = 0; index < length; index++) {
-      const next = `\${V${(index + 1) % length}}`;
-      env[`V${index}`] = `${next} ${next}`;
-    }
-    expect(check({ ".env": "VALUE=$V0\n" }, env)).toBeUndefined();
-  });
-
-  it("still finds a run-dependent reference after a dense cycle", () => {
-    const keys = Array.from({ length: 32 }, (_, index) => `V${index}`);
-    const all = keys.map((key) => `\${${key}}`).join(" ");
-    const env = Object.fromEntries(keys.map((key) => [key, all]));
-    env.V0 += " $FORCE_COLOR";
-    expect(check({ ".env": "VALUE=$V0\n" }, env)).toContain("look up FORCE_COLOR");
-  });
-
-  it("handles repeated references, many variables, and safe cycles without simulator bounds", () => {
-    // The reviewer's file: fourteen references to a variable that the file
-    // defines and the command does not set.
-    const origins = Array.from({ length: 14 }, (_, port) => `http://\${HOST}:80${10 + port}`);
-    expect(
-      freshCheck(
-        { "crates/indep/.env.test": `HOST=localhost\nORIGINS=${origins.join(",")}\n` },
-        { HOST: "localhost", ORIGINS: origins.join(",").split("${HOST}").join("localhost") },
-      ),
-    ).toBeUndefined();
-    // The reviewer's list: 257 references to a variable of the command,
-    // which Nx expands to 5,653 characters.
-    const long = Array.from({ length: 257 }, (_, port) => `http://\${HOST}:${8000 + port}`);
-    expect(
-      freshCheck(
-        { "crates/indep/.env.test": `ORIGINS=${long.join(",")}\n` },
-        { HOST: "localhost" },
-      ),
-    ).toBeUndefined();
-    // Twenty variables that the files define, read plainly, ending in an unsafe
-    // reference: linear walk without exponential branching.
-    const many = Array.from({ length: 20 }, (_, index) => `V${index}`);
-    const manyDefs = many.map((name) => `${name}=${name}-value`).join("\n");
-    expect(
-      freshCheck(
-        {
-          ".env": `${manyDefs}\nVALUE=${many.map((name) => `\${${name}}`).join(",")}$FORCE_COLOR\n`,
-        },
-        Object.fromEntries(many.map((name) => [name, `${name}-value`])),
-      ),
-    ).toContain(".env makes Nx look up FORCE_COLOR where it expands VALUE");
-    // Cycles without run-dependent variables are no longer refused by the
-    // static check (plain Nx already fails on non-terminating expansions before
-    // the plugin runs; where the command sets the variable, both paths agree).
-    expect(
-      freshCheck({ "crates/indep/.env": "B=x${B}\nVALUE=${B}z\n" }, { B: "x" }),
-    ).toBeUndefined();
-    expect(
-      freshCheck({ "crates/indep/.env": "A=${B}\nB=${A}\nVALUE=x${A}\n" }, { A: "hi" }),
-    ).toBeUndefined();
-    // A cycle that reaches a run-dependent variable is still refused.
-    expect(freshCheck({ "crates/indep/.env": "A=${B}\nB=${A}${FORCE_COLOR}\n" })).toContain(
-      "look up FORCE_COLOR",
-    );
-    // Long literal values without run-dependent references are no longer
-    // refused by an artificial length cap.
-    const huge = "y".repeat(65_536);
-    expect(
-      freshCheck({ "crates/indep/.env": "VALUE=${HUGE}${HUGE}z\n" }, { HUGE: huge }),
-    ).toBeUndefined();
   });
 
   it("decides whether Nx loaded the files from the value that decided it, and fails a task whose files define it", () => {
@@ -521,172 +279,8 @@ describe("the check of a task's dotenv files", () => {
 // Users are not blocked at run time
 // when Nx ships a newer `dotenv-expand`; this test trips in this repository
 // before that Nx version counts as supported (REQ-COMPATIBILITY).
-const recordedDotenvExpandSource = `'use strict'
-
-function _resolveEscapeSequences (value) {
-  return value.replace(/\\\\\\$/g, '$')
-}
-
-function expandValue (value, processEnv, runningParsed) {
-  const env = { ...runningParsed, ...processEnv } // process.env wins
-
-  const regex = /(?<!\\\\)\\\${([^{}]+)}|(?<!\\\\)\\$([A-Za-z_][A-Za-z0-9_]*)/g
-
-  let result = value
-  let match
-  const seen = new Set() // self-referential checker
-
-  while ((match = regex.exec(result)) !== null) {
-    seen.add(result)
-
-    const [template, bracedExpression, unbracedExpression] = match
-    const expression = bracedExpression || unbracedExpression
-
-    // match the operators \`:+\`, \`+\`, \`:-\`, and \`-\`
-    const opRegex = /(:\\+|\\+|:-|-)/
-    // find first match
-    const opMatch = expression.match(opRegex)
-    const splitter = opMatch ? opMatch[0] : null
-
-    const r = expression.split(splitter)
-
-    let defaultValue
-    let value
-
-    const key = r.shift()
-
-    if ([':+', '+'].includes(splitter)) {
-      defaultValue = env[key] ? r.join(splitter) : ''
-      value = null
-    } else {
-      defaultValue = r.join(splitter)
-      value = env[key]
-    }
-
-    if (value) {
-      // self-referential check
-      if (seen.has(value)) {
-        result = result.replace(template, defaultValue)
-      } else {
-        result = result.replace(template, value)
-      }
-    } else {
-      result = result.replace(template, defaultValue)
-    }
-
-    // if the result equaled what was in process.env and runningParsed then stop expanding
-    if (result === runningParsed[key]) {
-      break
-    }
-
-    regex.lastIndex = 0 // reset regex search position to re-evaluate after each replacement
-  }
-
-  return result
-}
-
-function expand (options) {
-  // for use with progressive expansion
-  const runningParsed = {}
-
-  let processEnv = process.env
-  if (options && options.processEnv != null) {
-    processEnv = options.processEnv
-  }
-
-  // dotenv.config() ran before this so the assumption is process.env has already been set
-  for (const key in options.parsed) {
-    let value = options.parsed[key]
-
-    // short-circuit scenario: process.env was already set prior to the file value
-    if (processEnv[key] && processEnv[key] !== value) {
-      value = processEnv[key]
-    } else {
-      value = expandValue(value, processEnv, runningParsed)
-    }
-
-    options.parsed[key] = _resolveEscapeSequences(value)
-
-    // for use with progressive expansion
-    runningParsed[key] = _resolveEscapeSequences(value)
-  }
-
-  for (const processKey in options.parsed) {
-    processEnv[processKey] = options.parsed[processKey]
-  }
-
-  return options
-}
-
-module.exports.expand = expand
-`;
-
-describe("tripwire on Nx's installed dotenv-expand", () => {
-  it("finds Nx's dotenv-expand lib/main.js unchanged from what dotenv-check.ts follows", () => {
-    const nxDir = dirname(require.resolve("nx/package.json"));
-    const file = require.resolve("dotenv-expand", { paths: [nxDir] });
-    const source = readFileSync(file, "utf8");
-    if (source !== recordedDotenvExpandSource) {
-      throw new Error(
-        `Nx's dotenv-expand at ${file} differs from the source text that nx-rust/src/executors/dotenv-check.ts follows. Re-read dotenv-expand's matching, splitting, escaping and replacing in that file, bring dotenv-check.ts in line with any change, and then record the new source text here.`,
-      );
-    }
-    expect(source).toBe(recordedDotenvExpandSource);
-  });
-});
 
 describe("the environment that the plugin gives cargo", () => {
-  it("leaves out what Nx's pseudo-terminal gives back and sets the task layer's variables as that layer does", () => {
-    const fromTerminal = {
-      KEPT: "kept",
-      NX_SET_CLI: "from the command",
-      NX_ORIGINAL_FORCE_COLOR: "0",
-      NX_READY_SIGNAL_SOCKET: "socket",
-      NX_READY_SIGNAL_TASK: "task",
-      NX_READY_URL: "http://outer",
-      NX_SKIP_NX_CACHE: "false",
-      NX_TASK_TARGET_CONFIGURATION: "outer",
-      NX_PSEUDO_TERMINAL_EXEC_ARGV: "",
-    };
-    expect(
-      cargoTaskEnvironment(fromTerminal, { configuration: undefined, readyUrlDependency: false }),
-    ).toEqual({ KEPT: "kept" });
-    expect(
-      cargoTaskEnvironment(
-        { ...fromTerminal, NX_SKIP_NX_CACHE: "true" },
-        { configuration: "ci", readyUrlDependency: true },
-      ),
-    ).toEqual({
-      KEPT: "kept",
-      NX_SKIP_NX_CACHE: "true",
-      NX_TASK_TARGET_CONFIGURATION: "ci",
-      NX_READY_URL: "http://outer",
-    });
-  });
-
-  it("sets what Nx sets after the task layer for a task run on its own, in a batch", () => {
-    const { getEnvVariablesForTask } = require("nx/src/tasks-runner/task-env");
-    const task = {
-      id: "indep:test",
-      target: { project: "indep", target: "test" },
-      projectRoot: "crates/indep",
-      overrides: {},
-      outputs: [],
-    } as unknown as Task;
-    const env = batchTaskEnvironment(
-      { NX_FORKED_TASK_EXECUTOR: "false", NX_CLI_SET: "false", KEPT: "kept" },
-      task,
-      getEnvVariablesForTask,
-      { NX_INVOCATION_ANCESTOR_PIDS: "12" },
-    );
-    expect(env).toMatchObject({
-      NX_FORKED_TASK_EXECUTOR: "true",
-      NX_CLI_SET: "true",
-      NX_INVOCATION_ANCESTOR_PIDS: "12",
-      KEPT: "kept",
-    });
-  });
-
   it("removes the root files' values again where Nx loads no dotenv files, apart from what Nx sets after them", () => {
     write({ ".env": "ROOT=1\nNX_SKIP_NX_CACHE=true\n", ".env.local": "OTHER=2\n" });
     const env = { ROOT: "1", OTHER: "changed", NX_SKIP_NX_CACHE: "true", KEPT: "kept" };

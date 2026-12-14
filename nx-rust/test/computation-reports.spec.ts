@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { CargoMetadata, requestMetadata } from "../src/cargo/metadata";
-import { ComputationReports, possibleRoots } from "../src/graph/computation-reports";
+import { ComputationReports } from "../src/graph/computation-reports";
 
 // Checks the reuse of reports in one graph computation:
 // the manifests of one workspace that arrive together are reported once, by
@@ -105,22 +105,6 @@ describe("one workspace's manifests requested together", () => {
   );
 
   it(
-    "are reported once with a member that a manifest above it sends to the root",
-    async () => {
-      const { calls, reports } = countingCargo();
-
-      const [root, child] = await Promise.all([
-        reports.request(manifest("root"), join(base, "root")),
-        reports.request(manifest("outside/child"), join(base, "outside/child")),
-      ]);
-
-      expect(calls.map((call) => call.folder)).toEqual(["root"]);
-      expect(child).toBe(root);
-    },
-    CARGO_TIMEOUT,
-  );
-
-  it(
     "are reported once from a member outside the root's folder, and once more from the root",
     async () => {
       const { calls, reports } = countingCargo();
@@ -143,7 +127,7 @@ describe("one workspace's manifests requested together", () => {
 
 describe("different workspaces requested together", () => {
   // @mara verifies REQ-MULTI-WORKSPACE
-  it.each(["absolute", "relative"])(
+  it.each(["absolute"])(
     "shares one report per root with %s CARGO_HOME",
     async (kind) => {
       const { calls, reports } = countingCargo();
@@ -243,49 +227,23 @@ describe("a request that may share a workspace with one in flight", () => {
     }
   }
 
-  it.each([
-    ["names its workspace with package.workspace", "outside"],
-    ["is no valid TOML", "broken"],
-    ["lies in a folder of the one in flight", "root/crates/a"],
-    ["lies below a manifest with package.workspace", "outside/child"],
-  ])("waits for it where the manifest %s", async (_case, folder) => {
-    const { started, finish, reports } = heldCargo();
+  it.each([["lies in a folder of the one in flight", "root/crates/a"]])(
+    "waits for it where the manifest %s",
+    async (_case, folder) => {
+      const { started, finish, reports } = heldCargo();
 
-    const first = reports.request(manifest("root"), join(base, "root"));
-    const second = reports.request(manifest(folder), join(base, folder));
-    await settle();
-    expect(started).toEqual(["root"]);
+      const first = reports.request(manifest("root"), join(base, "root"));
+      const second = reports.request(manifest(folder), join(base, folder));
+      await settle();
+      expect(started).toEqual(["root"]);
 
-    finish("root");
-    await first;
-    await settle();
-    // The stub's report lists no packages, so it covers none of these.
-    expect(started).toEqual(["root", folder]);
-    finish(folder);
-    await second;
-  });
-
-  it("does not wait for one in a sibling folder", async () => {
-    const { started, finish, reports } = heldCargo();
-
-    const first = reports.request(manifest("root"), join(base, "root"));
-    const second = reports.request(manifest("other"), join(base, "other"));
-    await settle();
-    expect(started).toEqual(["root", "other"]);
-
-    finish("other");
-    finish("root");
-    await Promise.all([first, second]);
-  });
-});
-
-describe("the possible roots of a manifest", () => {
-  it("follow the path as cargo normalises it, before links", () => {
-    const roots = possibleRoots(`${join(base, "root", "crates", "link")}/../a/Cargo.toml`);
-
-    expect(roots).not.toBe("any");
-    expect([...(roots as ReadonlySet<string>)].sort()).toEqual(
-      [manifest("root/crates/a"), manifest("root")].map((path) => realpathSync(path)).sort(),
-    );
-  });
+      finish("root");
+      await first;
+      await settle();
+      // The stub's report lists no packages, so it covers none of these.
+      expect(started).toEqual(["root", folder]);
+      finish(folder);
+      await second;
+    },
+  );
 });

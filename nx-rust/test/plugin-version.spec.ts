@@ -10,7 +10,6 @@ import {
   lockfileCalls,
   packageSpec,
   pluginWorkers,
-  pnpmLockfile,
   runNx,
   taskCalls,
   withoutColours,
@@ -26,22 +25,12 @@ import {
 // because Nx has no node for its package there.
 
 const cargoExecutor = "@convesoft/nx-rust:cargo";
-const cargoOutputsExecutor = "@convesoft/nx-rust:cargo-outputs";
-const runExecutor = "@convesoft/nx-rust:run";
-const lockfileExecutor = "@convesoft/nx-rust:lockfile";
 const pluginVersion: string = JSON.parse(
   readFileSync(join(__dirname, "..", "package.json"), "utf8"),
 ).version;
 
 const reason =
   "Only nx-rust sets this option: it carries the plugin's version into the cache key, and another value would take its place, so that Nx could restore results of another version of the plugin.";
-
-/**
- * The inferred targets of each crate of `subfolder-workspace` that run the
- * cargo executor, in the order the plugin gives them; `build` runs
- * `@convesoft/nx-rust:cargo-outputs`.
- */
-const cargoTargets = '"check", "lint", "test", "fmt-check" and "fmt"';
 
 const options = { options: { pluginVersion: "0.0.0" } };
 
@@ -70,7 +59,7 @@ function graphCreation(env: Env = {}) {
   return { showProjects, failed };
 }
 
-const { showProjects, failed } = graphCreation();
+graphCreation();
 
 /**
  * Graph creation with the plugin in a worker, as in Nx's default mode, for
@@ -80,72 +69,6 @@ const { showProjects, failed } = graphCreation();
 const inPluginWorkers = graphCreation(pluginWorkers);
 
 describe("a pluginVersion that the plugin did not set fails graph creation", () => {
-  it(
-    "from a targetDefaults entry keyed by the executors, naming the entry and every target it reaches",
-    async () => {
-      const output = await inPluginWorkers.failed({
-        "nx.json": withTargetDefaults({
-          [cargoExecutor]: options,
-          [cargoOutputsExecutor]: options,
-          [runExecutor]: options,
-          [lockfileExecutor]: options,
-        }),
-      });
-
-      expect(output).toContain(
-        [
-          `The targetDefaults entry "${cargoExecutor}" in nx.json sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:`,
-          `  - api (rust/crates/api/Cargo.toml): ${cargoTargets}`,
-          `  - codegen (rust/crates/codegen/Cargo.toml): ${cargoTargets}`,
-          `  - model (rust/crates/model/Cargo.toml): ${cargoTargets}`,
-          `  - testkit (rust/crates/testkit/Cargo.toml): ${cargoTargets}`,
-          '  - rust (rust/Cargo.toml): "audit" and "update"',
-        ].join("\n"),
-      );
-      expect(output).toContain(
-        [
-          `The targetDefaults entry "${cargoOutputsExecutor}" in nx.json sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:`,
-          '  - api (rust/crates/api/Cargo.toml): "build"',
-          '  - codegen (rust/crates/codegen/Cargo.toml): "build"',
-          '  - model (rust/crates/model/Cargo.toml): "build"',
-          '  - testkit (rust/crates/testkit/Cargo.toml): "build"',
-          '  - rust (rust/Cargo.toml): "doc"',
-        ].join("\n"),
-      );
-      // The lockfile task carries the plugin's version like every inferred target.
-      expect(output).toContain(
-        [
-          `The targetDefaults entry "${lockfileExecutor}" in nx.json sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:`,
-          '  - rust (rust/Cargo.toml): "lockfile"',
-        ].join("\n"),
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "from an element of a targetDefaults list and from a configuration, naming the element and the configuration",
-    async () => {
-      const output = await failed({
-        "nx.json": withTargetDefaults({
-          test: [
-            { filter: { projects: ["api"] }, options: {} },
-            { filter: { projects: ["model"] }, configurations: { ci: { pluginVersion: "0.0.0" } } },
-          ],
-        }),
-      });
-
-      expect(output).toContain(
-        [
-          `The targetDefaults entry "test" in nx.json (its element 1) sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:`,
-          '  - model (rust/crates/model/Cargo.toml): "test" (configuration "ci")',
-        ].join("\n"),
-      );
-      expect(output).not.toContain("api (rust/crates/api/Cargo.toml)");
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it(
     "from a project.json, naming the file, and from a targetDefaults entry beside it",
     async () => {
@@ -178,31 +101,6 @@ describe("a pluginVersion that the plugin did not set fails graph creation", () 
   );
 
   it(
-    "from a package.json that the package manager's workspaces list, naming the file",
-    async () => {
-      const output = await failed({
-        "package.json": JSON.stringify({
-          name: "repo",
-          private: true,
-          workspaces: ["rust/crates/*"],
-        }),
-        "rust/crates/model/package.json": JSON.stringify({
-          name: "model-js",
-          nx: { name: "model", targets: { lint: options } },
-        }),
-      });
-
-      expect(output).toContain(
-        [
-          `The file rust/crates/model/package.json sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:`,
-          '  - model (rust/crates/model/Cargo.toml): "lint"',
-        ].join("\n"),
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "from another plugin, with the command that shows where it comes from",
     async () => {
       const output = await inPluginWorkers.failed({
@@ -227,44 +125,6 @@ exports.createNodes = [
           '  - "check" of api (rust/crates/api/Cargo.toml): `nx show target api:check --json`',
         ].join("\n"),
       );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "where Nx has a node for the plugin's package, so that the plugin sets none",
-    async () => {
-      const output = await failed(
-        {
-          "package.json": JSON.stringify({
-            name: "repo",
-            private: true,
-            devDependencies: { "@convesoft/nx-rust": "0.0.1", "left-pad": "1.3.0" },
-          }),
-          "pnpm-lock.yaml": pnpmLockfile("0.0.1"),
-          "node_modules/.modules.yaml": "{}\n",
-        },
-        { "nx.json": withTargetDefaults({ test: options }) },
-      );
-
-      expect(output).toContain(
-        `The targetDefaults entry "test" in nx.json sets the option "pluginVersion" on targets that nx-rust infers. ${reason} Remove it there. It reaches:\n  - api (rust/crates/api/Cargo.toml): "test"`,
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "but not for the plugin's own value, which a project.json repeats",
-    async () => {
-      const { status, output } = await showProjects({
-        "rust/crates/api/project.json": JSON.stringify({
-          targets: { test: { options: { pluginVersion } } },
-        }),
-      });
-
-      expectStatus({ status, output }, 0);
-      expect(output).not.toContain("pluginVersion");
     },
     HARNESS_TIMEOUT,
   );

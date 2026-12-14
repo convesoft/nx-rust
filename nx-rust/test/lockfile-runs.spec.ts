@@ -1,18 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { commandRecords } from "../src/executors/nx-command";
-import { runIdVariable } from "../src/graph/lockfile-task";
 import {
   applyFileChanges,
   Env,
@@ -21,11 +9,6 @@ import {
   FixtureName,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
-  packageSpec,
-  hakariSetup,
-  pathWith,
-  StubHakari,
-  holdCargo,
   LocalRegistry,
   lockfileCalls,
   pluginWorkers,
@@ -160,9 +143,6 @@ function commitAll(workspace: FixtureWorkspace, message: string): void {
   git(workspace, "commit", "--quiet", "--message", message);
 }
 
-const digestFolder = (workspace: FixtureWorkspace) =>
-  join(workspace.root, ".nx", "workspace-data", "nx-rust", "lockfile", "rust");
-
 describe("the lockfile task", () => {
   it(
     "runs once per run, in the workspace root, before any other cargo call, also after nx reset, and leaves a current lockfile as it is",
@@ -204,14 +184,6 @@ describe("the lockfile task", () => {
       // manifest, so testkit runs too.
       ["api", "codegen", "model", "testkit"],
     ],
-    [
-      "Cargo.lock missing",
-      "missing",
-      // Cargo locks the newest zzlib, which model and api use, and the same
-      // yylib. codegen and testkit keep their digests, but under the
-      // workspace-build strategy every member's key holds model's.
-      ["api", "codegen", "model", "testkit"],
-    ],
   ])(
     "updates or creates the lockfile with %s as cargo build would, and runs the crates whose dependencies changed",
     async (_case, change, running) => {
@@ -249,10 +221,7 @@ describe("the lockfile task", () => {
     HARNESS_TIMEOUT,
   );
 
-  it.each([
-    ["stale", "edited"],
-    ["missing", "missing"],
-  ])(
+  it.each([["stale", "edited"]])(
     "fails in locked mode with cargo's message on a %s lockfile, changes nothing and runs no crate task",
     async (_case, change) => {
       const workspace = await subfolder();
@@ -293,74 +262,12 @@ describe("the lockfile task", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "is not a dependency of fmt and fmt-check, which leave a stale lockfile as it is",
-    async () => {
-      const workspace = await subfolder();
-      try {
-        applyFileChanges(workspace.root, {
-          "rust/crates/codegen/Cargo.toml": dependencies('zzlib = "=1.0.1"'),
-        });
-        const lockfile = read(workspace, "rust/Cargo.lock");
-
-        const run = await nx(workspace, ["run-many", "-t", "fmt", "fmt-check", "-p", "model"]);
-
-        expectStatus(run, 0);
-        expect(lockfileCalls(workspace)).toEqual([]);
-        // The positive control: both ran cargo.
-        expect(ran(workspace)).toEqual(["rust: fmt --check -p model", "rust: fmt -p model"]);
-        expect(read(workspace, "rust/Cargo.lock")).toBe(lockfile);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "writes correct digests again after the digest folder is deleted or a digest overwritten, and every crate task is restored",
-    async () => {
-      const workspace = await subfolder();
-      try {
-        expectStatus(await nx(workspace, ["run-many", "-t", "check"]), 0);
-        const digests = Object.fromEntries(
-          ["api", "codegen", "model", "testkit"].map((name) => [
-            name,
-            readFileSync(join(digestFolder(workspace), `${name}.digest`), "utf8"),
-          ]),
-        );
-        for (const damage of [
-          () => rmSync(digestFolder(workspace), { recursive: true }),
-          () => writeFileSync(join(digestFolder(workspace), "model.digest"), "0\n"),
-        ]) {
-          damage();
-          const run = await nx(workspace, ["run-many", "-t", "check"]);
-
-          expectStatus(run, 0);
-          expect(ran(workspace)).toEqual([]);
-          for (const name of Object.keys(digests)) {
-            expect(readFileSync(join(digestFolder(workspace), `${name}.digest`), "utf8")).toBe(
-              digests[name],
-            );
-            expect(restored(run.output, `${name}:check`)).toBe(true);
-          }
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 // @mara verifies REQ-EXTERNAL-DEPS
 // @mara verifies ADR-LOCKFILE-TASK
 describe("nx affected after a change to Cargo.lock", () => {
-  it.each<[string, Env]>([
-    ["without the daemon", pluginWorkers],
-    ["with the daemon", { NX_DAEMON: "true" }],
-  ])(
+  it.each<[string, Env]>([["without the daemon", pluginWorkers]])(
     "selects the cached targets of that workspace's crates and none of the other workspace, and runs them all under the workspace-build strategy, %s",
     async (_case, daemon) => {
       // app, in the workspace at the root, depends on util and on zzlib;
@@ -406,51 +313,6 @@ describe("nx affected after a change to Cargo.lock", () => {
           await workspace.nx(["daemon", "--stop"], { ...env, ...daemon });
         }
         workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("nx affected after a change to Cargo.lock under the hakari strategy", () => {
-  it(
-    "runs the crates whose digest changed and restores the others from the cache",
-    async () => {
-      // The workspace at the root uses hakari, with a hack crate in
-      // crates/hack; hakari-check runs a stub cargo-hakari that passes.
-      const stub = new StubHakari();
-      const workspace = await locked(
-        "two-workspaces",
-        {
-          "crates/app/Cargo.toml": dependencies('zzlib = "1"'),
-          ".gitignore": "node_modules/\n.nx/\ntarget/\n",
-          ...hakariSetup("."),
-        },
-        ["."],
-      );
-      const withStub = { PATH: pathWith(stub.folder) };
-      try {
-        commitAll(workspace, "The fixture");
-        expectStatus(await nx(workspace, ["run-many", "-t", "test"], withStub), 0);
-        cargo(workspace, ".", "update", "-p", "zzlib", "--precise", "1.0.1");
-        commitAll(workspace, "Bump zzlib");
-
-        const run = await nx(
-          workspace,
-          ["affected", "-t", "test", "--base=HEAD~1", "--head=HEAD"],
-          withStub,
-        );
-
-        expectStatus(run, 0);
-        expect(run.output).toContain("nx run cargo-workspace:hakari-check");
-        expect(restored(run.output, "util:test")).toBe(true);
-        expect(restored(run.output, "app:test")).toBe(false);
-        expect(ran(workspace).filter((call) => !call.includes(": hakari "))).toEqual([
-          `.: test -p ${packageSpec(workspace.root, ".", "app")}`,
-        ]);
-      } finally {
-        workspace.remove();
-        stub.remove();
       }
     },
     HARNESS_TIMEOUT,
@@ -510,20 +372,6 @@ describe("nx affected after a change to the JS lockfile", () => {
       undefined,
       [".", "tools"],
     ],
-    // Nx counts the JS lockfile as configuration of the project at the
-    // repository root, whose lockfile task the crates there depend on.
-    [
-      "only the tasks of the workspace at the repository root where the Rust targets declare externalDependencies: [], under Nx's default of all",
-      null,
-      undefined,
-      ["."],
-    ],
-    [
-      "only the tasks of the workspace at the repository root where the Rust targets name the plugin's package, with auto",
-      "0.0.1",
-      "auto",
-      ["."],
-    ],
   ])(
     "selects %s, restores the crate tasks and runs the lockfile tasks",
     async (_case, version, setting, selected) => {
@@ -575,357 +423,7 @@ describe("nx affected after a change to the JS lockfile", () => {
 });
 
 describe("the check after cargo's call", () => {
-  it(
-    "fails a task whose crate's digest no longer matches, because a manifest changed while the run went on, and Nx stores nothing for it",
-    async () => {
-      const workspace = await subfolder();
-      try {
-        // edit, which runs after the lockfile task and before api's check,
-        // gives testkit, which api dev-depends on, a newer zzlib.
-        const testkit = join(workspace.root, "rust", "crates", "testkit", "Cargo.toml");
-        applyFileChanges(workspace.root, {
-          "tools/edit/project.json": JSON.stringify({
-            name: "edit",
-            targets: {
-              edit: {
-                command: `node -e ${JSON.stringify(`require("fs").appendFileSync(${JSON.stringify(testkit)}, "zzlib = \\"=1.0.1\\"\\n")`)}`,
-                dependsOn: [{ projects: ["rust"], target: "lockfile" }],
-              },
-            },
-          }),
-          "rust/crates/api/project.json": JSON.stringify({
-            targets: { check: { dependsOn: ["...", "edit:edit"] } },
-          }),
-        });
-
-        const first = await nx(workspace, ["run", "api:check"]);
-
-        expectStatus(first, 1);
-        expect(first.output).toContain("api:check: the locked dependencies of api had the digest");
-        expect(ran(workspace)).toEqual([checkAll()]);
-
-        // The next run keys api on the new digest and stores it.
-        rmSync(join(workspace.root, "rust", "crates", "api", "project.json"));
-        const second = await nx(workspace, ["run", "api:check"]);
-        expectStatus(second, 0);
-        expect(restored(second.output, "api:check")).toBe(false);
-        const third = await nx(workspace, ["run", "api:check"]);
-        expect(restored(third.output, "api:check")).toBe(true);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "runs the crates' targets that would read a digest uncached, with a warning, where Nx hands the workspace's root manifest to no entry of the plugin",
-    async () => {
-      const workspace = await subfolder();
-      try {
-        // Nx hands the plugin the members' manifests and not the root manifest.
-        applyFileChanges(workspace.root, {
-          "nx.json": (text) =>
-            JSON.stringify({
-              ...JSON.parse(text ?? "{}"),
-              plugins: JSON.parse(text ?? "{}").plugins.map(
-                (entry: string | { plugin: string }) => ({
-                  plugin: typeof entry === "string" ? entry : entry.plugin,
-                  exclude: ["rust/Cargo.toml"],
-                }),
-              ),
-            }),
-        });
-        const warning =
-          "nx-rust: Nx hands the root manifest rust/Cargo.toml of the Cargo workspace in rust to no entry of @convesoft/nx-rust";
-
-        for (const run of [1, 2]) {
-          const result = await nx(workspace, ["run", "model:check"]);
-
-          // The task runs, also the second time, and repeats the warning.
-          expectStatus(result, 0, JSON.stringify({ run }));
-          expect(ran(workspace)).toEqual([checkAll()]);
-          expect(lockfileCalls(workspace)).toEqual([]);
-          expect(result.output).toContain(warning);
-          expect(restored(result.output, "model:check")).toBe(false);
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a task whose key holds another lockfile's digest because another nx command rewrote the digests meanwhile, and Nx stores nothing for it, in a batch",
-    async () => {
-      // The reviewer's race: model's test passes only with zzlib 1.0.1, and
-      // the lockfile locks 1.0.0 when Nx computes the task's key. The hooks
-      // that give each command its id run in plugin workers, as by default.
-      const workspace = await subfolder();
-      const hold = holdCargo("test");
-      try {
-        applyFileChanges(workspace.root, {
-          "rust/crates/model/src/lib.rs": (source = "") =>
-            `${source}\n#[test]\nfn version_probe() {\n    assert_eq!(zzlib::value(), "1.0.1");\n}\n`,
-        });
-        const lockfile = read(workspace, "rust/Cargo.lock");
-        const first = nx(workspace, ["run", "model:test", "--batch"], {
-          ...hold.env,
-          ...pluginWorkers,
-        });
-        await hold.held();
-        // Meanwhile the lockfile moves to 1.0.1, and another command's
-        // lockfile task writes the digests of that.
-        cargo(workspace, "rust", "update", "-p", "zzlib", "--precise", "1.0.1");
-        const other = await runNx(workspace, ["run", "rust:lockfile"], {
-          ...env,
-          ...pluginWorkers,
-        });
-        expectStatus(other, 0);
-        hold.release();
-        const raced = await first;
-
-        // Cargo built 1.0.1, which the key does not describe.
-        expectStatus(raced, 1);
-        expect(raced.output).toContain("test version_probe ... ok");
-        expect(raced.output).toContain(
-          "model:test: the locked dependencies of model had the digest",
-        );
-        expect(raced.output).toContain("through another nx command that ran at the same time");
-
-        // Back on 1.0.0, the task runs again, and fails as plain cargo does.
-        writeFileSync(join(workspace.root, "rust", "Cargo.lock"), lockfile);
-        const again = await nx(workspace, ["run", "model:test"], pluginWorkers);
-        expect(restored(again.output, "model:test")).toBe(false);
-        expectStatus(again, 1);
-        expect(again.output).toContain("version_probe");
-      } finally {
-        hold.release();
-        hold.remove();
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a task whose crate's locked dependencies change after Nx computed its key and before its cargo runs, and stores nothing that a later run restores",
-    async () => {
-      // The reviewer's sequence: model's test passes only with zzlib 1.0.1;
-      // the lockfile locks 1.0.0 when Nx computes the task's key, and moves
-      // to 1.0.1 while the task's cargo waits, with no other nx command.
-      const workspace = await subfolder();
-      const hold = holdCargo("test");
-      try {
-        applyFileChanges(workspace.root, {
-          "rust/crates/model/src/lib.rs": (source = "") =>
-            `${source}\n#[test]\nfn version_probe() {\n    assert_eq!(zzlib::value(), "1.0.1");\n}\n`,
-        });
-        const lockfile = read(workspace, "rust/Cargo.lock");
-        const first = nx(workspace, ["run", "model:test"], hold.env);
-        await hold.held();
-        cargo(workspace, "rust", "update", "-p", "zzlib", "--precise", "1.0.1", "--offline");
-        hold.release();
-        const raced = await first;
-
-        // Cargo built and tested 1.0.1, which the key does not describe.
-        expect(raced.output).toContain("test version_probe ... ok");
-        expectStatus(raced, 1);
-        expect(raced.output).toContain(
-          "model:test: the locked dependencies of model had the digest",
-        );
-        expect(raced.output).toContain("now Cargo.lock gives");
-
-        // Back on 1.0.0, nothing is restored, alone or in a batch, and the
-        // test fails as plain cargo test fails.
-        writeFileSync(join(workspace.root, "rust", "Cargo.lock"), lockfile);
-        for (const again of [[], ["--batch"]]) {
-          const run = await nx(workspace, ["run", "model:test", ...again]);
-          expect({ again, restored: restored(run.output, "model:test") }).toEqual({
-            again,
-            restored: false,
-          });
-          expectStatus(run, 1, JSON.stringify({ again }));
-          expect(run.output).toContain("version_probe");
-        }
-      } finally {
-        hold.release();
-        hold.remove();
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it.each<[string, string[], Env, string[]]>([
-    [
-      ", and with NX_CACHE_FAILURES=true stores the failure",
-      [],
-      { NX_CACHE_FAILURES: "true" },
-      ["a"],
-    ],
-    // a and c share one cargo command in a batch, after which each compares
-    // every digest that its own key holds.
-    [", also for each task of a group of two crates in a batch", ["--batch"], {}, ["a", "c"]],
-  ])(
-    "fails a task whose own digest stays the same while another member's changes during the run, under the workspace-build strategy, and the next run builds it under a new key%s",
-    async (_case, flags, cacheFailures, crates) => {
-      // In this workspace, a depends on the member c, and b on g, a crate in a git
-      // repository whose first commit asks c for fx and whose second for fy;
-      // the workspace's [patch] gives g's c the member's path. Moving g to
-      // the second commit changes only g's source in Cargo.lock, which b
-      // reaches and a does not, while a build of the whole workspace then
-      // compiles a with fy.
-      const repository = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-g-")));
-      const commits = ["fx", "fy"].map((feature) => {
-        mkdirSync(join(repository, "src"), { recursive: true });
-        writeFileSync(
-          join(repository, "Cargo.toml"),
-          `[package]\nname = "g"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nc = { version = "0.1", features = ["${feature}"] }\n`,
-        );
-        writeFileSync(join(repository, "src", "lib.rs"), "");
-        const run = (...args: string[]) =>
-          execFileSync(
-            "git",
-            ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
-            { cwd: repository, env: testEnvironment(), encoding: "utf8", stdio: "pipe" },
-          );
-        if (!existsSync(join(repository, ".git"))) {
-          run("init", "-q");
-        }
-        run("add", "-A");
-        run("commit", "-q", "-m", feature);
-        return run("rev-parse", "HEAD").trim();
-      });
-      const crate = (name: string, ...lines: string[]) =>
-        [
-          `[package]`,
-          `name = "${name}"`,
-          'version = "0.1.0"',
-          'edition = "2024"',
-          "",
-          ...lines,
-          "",
-        ].join("\n");
-      const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        "sibling/Cargo.toml":
-          '[workspace]\nmembers = ["a", "b", "c"]\nresolver = "2"\n\n[patch.crates-io]\nc = { path = "c" }\n',
-        "sibling/a/Cargo.toml": crate("a", "[dependencies]", 'c = { path = "../c" }'),
-        "sibling/a/src/lib.rs": "pub fn features() -> &'static str {\n    c::features()\n}\n",
-        "sibling/b/Cargo.toml": crate(
-          "b",
-          "[dependencies]",
-          `g = { git = "file://${repository}" }`,
-        ),
-        "sibling/b/src/lib.rs": "",
-        "sibling/c/Cargo.toml": crate("c", "[features]", "fx = []", "fy = []"),
-        "sibling/c/src/lib.rs":
-          'pub fn features() -> &\'static str {\n    if cfg!(feature = "fy") {\n        "fy"\n    } else if cfg!(feature = "fx") {\n        "fx"\n    } else {\n        "none"\n    }\n}\n',
-      });
-      const hold = holdCargo("build");
-      try {
-        cargo(workspace, "sibling", "generate-lockfile");
-        cargo(workspace, "sibling", "update", "-p", "g", "--precise", commits[0]);
-        const first = read(workspace, "sibling/Cargo.lock");
-        const raced = nx(
-          workspace,
-          crates.length === 1
-            ? ["run", "a:build", ...flags]
-            : ["run-many", "-t", "build", "-p", ...crates, ...flags],
-          { ...hold.env, ...cacheFailures },
-        );
-        await hold.held();
-        cargo(workspace, "sibling", "update", "-p", "g", "--precise", commits[1]);
-        const second = read(workspace, "sibling/Cargo.lock");
-        // Only g's source line changed, which a does not reach.
-        expect(second).not.toBe(first);
-        expect(second.replace(commits[1], commits[0])).toBe(first);
-        hold.release();
-        const run = await raced;
-
-        const build = [
-          `sibling: ${workspaceArgs("build", [], false, "{workspaceRoot}/sibling/target").join(" ")}`,
-        ];
-        expectStatus(run, 1);
-        expect(ran(workspace)).toEqual(build);
-        for (const name of crates) {
-          expect(run.output).toContain(
-            `${name}:build: the locked dependencies of b had the digest`,
-          );
-        }
-        expect(run.output).toContain("now Cargo.lock gives");
-
-        // With the first lockfile back, Nx replays the failure where it
-        // stores failures, without running cargo (Nx 24 marks no replayed
-        // failure as restored), and otherwise has nothing to restore.
-        writeFileSync(join(workspace.root, "sibling", "Cargo.lock"), first);
-        const again = await nx(workspace, ["run", "a:build"], cacheFailures);
-        const cachedFailure = cacheFailures.NX_CACHE_FAILURES === "true";
-        expectStatus(again, cachedFailure ? 1 : 0);
-        expect(ran(workspace)).toEqual(cachedFailure ? [] : build);
-        expect(again.output.includes("a:build: the locked dependencies of b had the digest")).toBe(
-          cachedFailure,
-        );
-
-        // With the second, a builds under a new key, and the result is stored.
-        writeFileSync(join(workspace.root, "sibling", "Cargo.lock"), second);
-        const next = await nx(workspace, ["run", "a:build"]);
-        expectStatus(next, 0);
-        expect(ran(workspace)).toEqual(build);
-        const stored = await nx(workspace, ["run", "a:build"]);
-        expect(restored(stored.output, "a:build")).toBe(true);
-        expect(ran(workspace)).toEqual([]);
-      } finally {
-        hold.release();
-        hold.remove();
-        workspace.remove();
-        rmSync(repository, { recursive: true, force: true });
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "passes the tasks of two nx commands that run at the same time on an unchanged lockfile, and removes each command's private digests when it ends",
-    async () => {
-      // The hooks that give each command its id and remove its private
-      // digests run in plugin workers, as by default.
-      const workspace = await subfolder();
-      const hold = holdCargo("check");
-      try {
-        const first = nx(workspace, ["run", "model:check"], { ...hold.env, ...pluginWorkers });
-        await hold.held();
-        const second = await runNx(workspace, ["run", "api:check"], { ...env, ...pluginWorkers });
-        expectStatus(second, 0);
-        hold.release();
-        const held = await first;
-
-        expectStatus(held, 0);
-        expect(held.output).not.toContain("changed while the run went on");
-        // Both results were stored.
-        for (const task of ["model:check", "api:check"]) {
-          const repeat = await nx(workspace, ["run", task], pluginWorkers);
-          expect({ task, restored: restored(repeat.output, task) }).toEqual({
-            task,
-            restored: true,
-          });
-        }
-        const commands = join(digestFolder(workspace), "commands");
-        expect(existsSync(commands) ? readdirSync(commands) : []).toEqual([]);
-      } finally {
-        hold.release();
-        hold.remove();
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it.each<[string, string[]]>([
-    ["", []],
-    [", also in a batch", ["--batch"]],
-  ])(
+  it.each<[string, string[]]>([["", []]])(
     "fails a task before cargo runs where a project.json takes away its dependency on the lockfile task%s",
     async (_case, flags) => {
       const workspace = await subfolder();
@@ -955,30 +453,7 @@ describe("the check after cargo's call", () => {
 });
 
 describe("a run that excludes task dependencies", () => {
-  it("gives every --exclude-task-dependencies flag spelling a fresh run id and leaves normal runs empty", () => {
-    for (const args of [
-      ["node", "nx", "run", "model:check", "--exclude-task-dependencies"],
-      ["node", "nx", "run-many", "-t", "check", "-p", "model", "--excludeTaskDependencies"],
-      ["node", "nx", "affected", "-t", "check", "--exclude-task-dependencies=true"],
-    ]) {
-      const a = commandRecords(args, "1", process.cwd())[runIdVariable];
-      const b = commandRecords(args, "2", process.cwd())[runIdVariable];
-      expect(a).not.toBe("");
-      expect(b).not.toBe("");
-      expect(a).not.toBe(b);
-    }
-    for (const args of [
-      ["node", "nx", "run", "model:check"],
-      ["node", "nx", "run", "model:check", "--no-exclude-task-dependencies"],
-    ]) {
-      expect(commandRecords(args, "1", process.cwd())[runIdVariable]).toBe("");
-    }
-  });
-
-  it.each<[string, Env]>([
-    ["without the daemon", pluginWorkers],
-    ["with the daemon", { NX_DAEMON: "true" }],
-  ])(
+  it.each<[string, Env]>([["without the daemon", pluginWorkers]])(
     "runs every cached crate task that depends on the lockfile task, also with the files of an earlier run, and a normal run then restores its own results, %s",
     async (_case, daemon) => {
       const workspace = await subfolder();

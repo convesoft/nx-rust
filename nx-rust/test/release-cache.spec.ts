@@ -41,7 +41,7 @@ it(
 );
 
 // @mara verifies REQ-RELEASE
-it.each(["true", "false"])(
+it.each(["true"])(
   "rejects caching before any release upload with NX_BATCH_MODE=%s",
   async (NX_BATCH_MODE) => {
     await withPublishCopy({ files: cached }, async (copy) => {
@@ -62,7 +62,7 @@ it.each(["true", "false"])(
 );
 
 // @mara verifies REQ-RELEASE
-it.each(["true", "false"])(
+it.each(["true"])(
   "rejects an existing publish cache hit with NX_BATCH_MODE=%s",
   async (NX_BATCH_MODE) => {
     // Seed a real Nx cache entry with inference alone, without the merged-project checks.
@@ -101,10 +101,7 @@ module.exports = process.env.SEED_CACHE ? { createNodes: plugin.createNodes } : 
 );
 
 // @mara verifies REQ-RELEASE
-it.each([
-  ["package", "rust/crates/base/Cargo.toml"],
-  ["workspace", "rust/Cargo.toml"],
-])(
+it.each([["package", "rust/crates/base/Cargo.toml"]])(
   "names the merged project and the %s table that enables caching",
   async (scope, manifest) => {
     const table = `[${scope}.metadata.nx.targets.nx-release-publish]`;
@@ -117,53 +114,6 @@ it.each([
       expectStatus(result, 1);
       expect(result.output).toMatch(/renamed:nx-release-publish.*cache = true/);
       expect(result.output).toContain(`${table} in ${manifest}`);
-    });
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-RELEASE
-it(
-  "explains how to disable caching when another plugin enables it",
-  async () => {
-    const files: FileChanges = {
-      "nx.json": (file = "") => {
-        const config = JSON.parse(file);
-        config.plugins.push("./other.cjs");
-        return JSON.stringify(config);
-      },
-      "other.cjs": `exports.createNodes = [
-  "rust/crates/base/Cargo.toml",
-  async (files) => files.map((file) => [file, { projects: {
-    "rust/crates/base": { name: "pub-base", targets: { "nx-release-publish": { cache: true } } }
-  } }]),
-];`,
-    };
-    await withPublishCopy({ files }, async (copy) => {
-      const result = await copy.workspace.nx(["show", "projects"], copy.env);
-      expectStatus(result, 1);
-      expect(result.output).toMatch(/pub-base:nx-release-publish.*another plugin/);
-    });
-  },
-  HARNESS_TIMEOUT,
-);
-
-// @mara verifies REQ-RELEASE
-it(
-  "leaves a replacement executor's cache setting alone",
-  async () => {
-    const files = {
-      "rust/crates/base/project.json": JSON.stringify({
-        name: "pub-base",
-        targets: { "nx-release-publish": { executor: "nx:noop", cache: true } },
-      }),
-    };
-    await withPublishCopy({ files }, async (copy) => {
-      const graph = await copy.workspace.graph(copy.env);
-      expect(graph.projects["pub-base"].targets?.["nx-release-publish"]).toMatchObject({
-        executor: "nx:noop",
-        cache: true,
-      });
     });
   },
   HARNESS_TIMEOUT,

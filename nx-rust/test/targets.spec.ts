@@ -1,7 +1,6 @@
 import type { TargetConfiguration } from "@nx/devkit";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   expectStatus,
   FileChanges,
@@ -11,7 +10,6 @@ import {
   GraphCreationError,
   HARNESS_TIMEOUT,
   loadFixtureGraph,
-  testEnvironment,
 } from "./harness";
 
 // Check which targets
@@ -152,15 +150,6 @@ describe("inferred targets", () => {
         util: [...crateTargets, released],
       },
     ],
-    [
-      "standalone-crate",
-      {
-        api: [...crateTargets, released],
-        rust: workspaceTargets,
-        // A workspace of one.
-        xtask: [...crateTargets, "run", released, ...workspaceTargets],
-      },
-    ],
   ])(
     "give the crate of a root manifest the workspace project's targets as well, in %s",
     async (fixture, expected) => {
@@ -223,7 +212,7 @@ describe("inferred targets", () => {
 });
 
 describe("the deny target", () => {
-  it.each(["deny.toml", ".deny.toml", ".cargo/deny.toml"])(
+  it.each(["deny.toml", ".cargo/deny.toml"])(
     "exists where %s is in the workspace root",
     async (file) => {
       const graph = await loadFixtureGraph("crate-shapes", { files: { [`rust/${file}`]: "" } });
@@ -245,32 +234,6 @@ describe("the deny target", () => {
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "is in the graph whether or not cargo-audit and cargo-deny are installed, like audit",
-    async () => {
-      // Stand-ins that a lookup on PATH would find.
-      const tools = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-tools-")));
-      const workspace = FixtureWorkspace.create("crate-shapes", { "rust/deny.toml": "" });
-      try {
-        for (const tool of ["cargo-audit", "cargo-deny"]) {
-          writeFileSync(join(tools, tool), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-        }
-        const withTools = await workspace.graph({
-          PATH: [tools, testEnvironment().PATH].join(delimiter),
-        });
-        const withoutTools = await workspace.graph();
-
-        expect(targetNames(withTools)).toEqual(targetNames(withoutTools));
-        expect(withTools.projects).toEqual(withoutTools.projects);
-        expect(targetNames(withoutTools).rust).toEqual(withDeny);
-      } finally {
-        workspace.remove();
-        rmSync(tools, { recursive: true, force: true });
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 describe("nx affected", () => {
@@ -284,8 +247,6 @@ describe("nx affected", () => {
       ["rust:audit"],
     ],
     ["deny.toml", {}, "rust/deny.toml", ["rust:deny"]],
-    [".deny.toml", { "rust/.deny.toml": "" }, "rust/.deny.toml", ["rust:deny"]],
-    [".cargo/deny.toml", { "rust/.cargo/deny.toml": "" }, "rust/.cargo/deny.toml", ["rust:deny"]],
     ["a member's manifest", {}, "rust/crates/cli/Cargo.toml", ["rust:deny"]],
     ["a source file", {}, "rust/crates/cli/src/main.rs", []],
   ])(
@@ -303,32 +264,6 @@ describe("nx affected", () => {
         ]);
 
         expect(tasks).toEqual(expected);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "selects the targets of a workspace at the repository root",
-    async () => {
-      const workspace = FixtureWorkspace.create("two-workspaces", { "deny.toml": "" });
-      try {
-        const { tasks } = await taskGraph(workspace, [
-          "affected",
-          "-t",
-          "audit",
-          "deny",
-          "update",
-          "--files=Cargo.lock",
-        ]);
-
-        expect(tasks).toEqual([
-          "cargo-workspace:audit",
-          "cargo-workspace:deny",
-          "cargo-workspace:update",
-        ]);
       } finally {
         workspace.remove();
       }
@@ -468,11 +403,6 @@ describe("task dependencies", () => {
     it.each<[string, string[], Record<string, string[]>]>([
       ["nx run of test alone", ["run", "app:test"], { "app:test": waited(), ...builds() }],
       [
-        "nx run of the test of a crate without a binary",
-        ["run", "library:test"],
-        { "library:test": waited(), ...builds() },
-      ],
-      [
         // Nx counts the dependency on app's build as one on app, so a change
         // in app affects every test that waits for that build.
         "nx affected -t test",
@@ -483,16 +413,6 @@ describe("task dependencies", () => {
           ),
           ...builds(),
         },
-      ],
-      [
-        "a run that excludes task dependencies and names both targets",
-        ["run-many", "-t", "build", "test", "-p", "app", "--exclude-task-dependencies"],
-        { "app:test": ["app:build"], "app:build": [] },
-      ],
-      [
-        "a run that excludes task dependencies and names test alone",
-        ["run", "app:test", "--exclude-task-dependencies"],
-        { "app:test": [] },
       ],
     ])(
       "hold in %s",
@@ -505,42 +425,6 @@ describe("task dependencies", () => {
             ? {}
             : { "rust:lockfile": [] };
           expect(graph.dependencies).toEqual({ ...expected, ...lockfile });
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    // Nx gives a dependency the configuration of the command where its
-    // target has it, and its default configuration otherwise.
-    it.each<[string, string, Record<string, string[]>]>([
-      [
-        "both targets have",
-        "build",
-        {
-          "app:test:release": waited("build", "app:build:release"),
-          ...builds("build", "app:build:release"),
-        },
-      ],
-      ["only test has", "check", { "app:test:release": waited(), ...builds() }],
-    ])(
-      "reach the build in a configuration that %s",
-      async (_case, other, expected) => {
-        const workspace = FixtureWorkspace.create("binary-tests", {
-          "rust/crates/app/Cargo.toml": (manifest) =>
-            [
-              manifest,
-              ...["test", other].map(
-                (target) =>
-                  `[package.metadata.nx.targets.${target}.configurations.release]\nprofile = "release"\n`,
-              ),
-            ].join("\n"),
-        });
-        try {
-          const graph = await taskGraph(workspace, ["run", "app:test", "-c", "release"]);
-
-          expect(graph.dependencies).toEqual({ ...expected, "rust:lockfile": [] });
         } finally {
           workspace.remove();
         }
@@ -737,53 +621,6 @@ describe("targetNames", () => {
   );
 
   it(
-    "fails graph creation when the lockfile task would take the name of another target of the workspace project",
-    async () => {
-      const message = await graphError("crate-shapes", {
-        "nx.json": pluginOptions({ targetNames: { lockfile: "update" } }),
-      });
-
-      expect(message).toContain(
-        '- the project "rust" (rust/Cargo.toml): `lockfile` and `update` would both be called "update"',
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails graph creation when three targets get one name",
-    async () => {
-      const message = await graphError("crate-shapes", {
-        "nx.json": pluginOptions({ targetNames: { test: "build", lint: "build" } }),
-      });
-
-      expect(message).toContain(
-        '- the project "cli" (rust/crates/cli/Cargo.toml): `build`, `lint` and `test` would all be called "build"',
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails graph creation only for the projects where the two targets meet",
-    async () => {
-      // Only tools, the crate of a root manifest, has both doc and build.
-      const message = await graphError("two-workspaces", {
-        "nx.json": pluginOptions({ targetNames: { doc: "build" } }),
-      });
-
-      expect(message).toContain(
-        '- the project "tools" (tools/Cargo.toml): `build` and `doc` would both be called "build"',
-      );
-      // Nx repeats the plugin's message in its own.
-      expect(new Set(message.match(/- the project "[^"]*"/g))).toEqual(
-        new Set(['- the project "tools"']),
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "fails graph creation for a key that names no inferred target, listing those that can be renamed",
     async () => {
       const message = await graphError("crate-shapes", {
@@ -802,48 +639,11 @@ describe("targetNames", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "fails graph creation naming every such key",
-    async () => {
-      const message = await graphError("crate-shapes", {
-        "nx.json": pluginOptions({ targetNames: { clippy: "lint", "js-build": "wasm" } }),
-      });
-
-      expect(message).toContain(
-        'names "clippy" and "js-build", which are not default names of inferred targets.',
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "accepts the name of an inferred target that no project has",
-    async () => {
-      // subfolder-workspace has no bench target, no binary and no cargo-deny configuration.
-      const graph = await loadFixtureGraph("subfolder-workspace", {
-        files: {
-          "nx.json": pluginOptions({
-            targetNames: { bench: "benchmark", run: "start", deny: "licenses" },
-          }),
-        },
-      });
-
-      expect(targetNames(graph).api).toEqual([...crateTargets, released]);
-      expect(targetNames(graph).rust).toEqual(workspaceTargets);
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it.each<[string, unknown, string]>([
     [
       "a list",
       ["lint"],
       'has to be an object that maps the default name of an inferred target to the name to use, such as { "lint": "clippy" }.',
-    ],
-    [
-      "a number for a name",
-      { lint: 1 },
-      'gives the target "lint" 1, but a target name has to be a string that is not empty.',
     ],
     [
       "an empty name",

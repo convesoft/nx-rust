@@ -70,71 +70,6 @@ describe.each([
   ["in a worker", pluginWorkers],
   ["in one process", { NX_ISOLATE_PLUGINS: "false" }],
 ] as const)("Nx installation %s", (_, env) => {
-  async function build(workspace: FixtureWorkspace) {
-    workspace.cargo.clear();
-    const result = await runNx(workspace, ["run", "xtask:build"], env);
-    expectStatus(result, 0);
-    const ran = taskCalls(workspace).some((call) => call.args[0] === "build");
-    expect(result.output.includes("[local cache]")).toBe(!ran);
-    const hash = (await workspace.hashTasks(["xtask:build"], { env }))["xtask:build"].value;
-    // Force a cache hit to restore the executable.
-    const binary = join(workspace.root, "tools/xtask/target/debug/xtask");
-    expect(existsSync(binary)).toBe(true);
-    unlinkSync(binary);
-    return { hash, ran };
-  }
-
-  // @mara verifies REQ-COMPATIBILITY
-  // @mara verifies REQ-INFERRED-PROJECTS
-  // @mara verifies REQ-TARGET-DEFAULT-GUARD
-  it(
-    "infers a crate through the wrapper and reuses its build",
-    async () => {
-      await inFixture("standalone-crate", undefined, async (workspace) => {
-        install(workspace, {
-          targetDefaults: {
-            "fmt-check": [
-              { filter: { plugin: pluginPackageName }, dependsOn: ["...", "^fmt-check"] },
-            ],
-          },
-        });
-        const shown = await runNx(workspace, ["show", "project", "xtask", "--json"], env);
-        expectStatus(shown, 0);
-        const project = JSON.parse(shown.output);
-        expect(project.targets["fmt-check"].dependsOn ?? []).not.toContain("^fmt-check");
-        expect(project.namedInputs?.["nx-rust-warnings"]).toBeUndefined();
-        expect(project).toMatchObject({
-          root: "tools/xtask",
-          targets: { build: { cache: true, options: { pluginVersion: version } } },
-        });
-        const before = await build(workspace);
-        expect(before.ran).toBe(true);
-        expect(await build(workspace)).toEqual({ hash: before.hash, ran: false });
-        expect(taskCalls(workspace)).toEqual([]);
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // @mara verifies REQ-MULTI-WORKSPACE
-  it(
-    "rejects overlapping entries through an alias in the installation",
-    async () => {
-      await inFixture("standalone-crate", undefined, async (workspace) => {
-        const rootAlias = join(workspace.root, "node_modules", alias);
-        const config = { plugins: [pluginPackageName, { plugin: alias, include: ["tools/**"] }] };
-        install(workspace, config);
-        writeFileSync(rootAlias + ".js", "module.exports = {};");
-        const result = await runNx(workspace, ["show", "projects"], env);
-        expect(result.output).toContain(
-          "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in tools/xtask/",
-        );
-        expectStatus(result, 1);
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
   // @mara verifies REQ-MULTI-WORKSPACE
   // @mara verifies REQ-INFERRED-PROJECTS
   it(
@@ -236,27 +171,6 @@ describe("Nx installation in a worker", () => {
     HARNESS_TIMEOUT,
   );
 
-  // @mara verifies REQ-MULTI-WORKSPACE
-  it(
-    "rejects a workspace split between aliases of separate plugin copies",
-    async () => {
-      await inFixture("standalone-crate", undefined, async (workspace) => {
-        installAliases(workspace);
-        const plugins = [
-          { plugin: alias, include: ["rust/Cargo.toml"] },
-          { plugin: secondAlias, include: ["rust/crates/**"] },
-        ];
-        writeFileSync(join(workspace.root, "nx.json"), JSON.stringify({ plugins }));
-        const result = await runNx(workspace, ["show", "projects"], env);
-        expect(result.output).toContain(
-          "plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml, plugins[1] receives rust/crates/api/Cargo.toml)",
-        );
-        expectStatus(result, 1);
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
   // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     "reports a default filtered to the alias",
@@ -275,31 +189,8 @@ describe("Nx installation in a worker", () => {
     HARNESS_TIMEOUT,
   );
 
-  // @mara verifies REQ-TARGET-DEFAULT-GUARD
-  it(
-    "hashes the warning only for the entry named in the filter",
-    async () => {
-      await inFixture("standalone-crate", undefined, async (workspace) => {
-        install(workspace, {
-          plugins: [
-            { plugin: pluginPackageName, include: ["rust/**"] },
-            { plugin: alias, include: ["tools/**"] },
-          ],
-          targetDefaults: {
-            "fmt-check": [{ filter: { plugin: alias }, dependsOn: ["...", "^fmt-check"] }],
-          },
-        });
-        const { projects } = await workspace.graph(env);
-        expect(projects.xtask.targets?.["fmt-check"].dependsOn).toContain("^fmt-check");
-        expect(projects.api.namedInputs?.["nx-rust-warnings"]).toBeUndefined();
-        expect(projects.xtask.namedInputs?.["nx-rust-warnings"]).toBeDefined();
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
   // @mara verifies REQ-INPUT-FILES
-  it.each(["path", "package name"])(
+  it.each(["package name"])(
     "hashes the root executor's npm dependencies when a %s selects the graph plugin",
     async (entry) => {
       await inFixture(

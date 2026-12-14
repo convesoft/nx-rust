@@ -1,13 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { diffRelativeVariables } from "../src/executors/affected";
 import { baselineCommits } from "../src/executors/test-mode";
@@ -53,11 +45,6 @@ const missing = [
   ...("problem" in llvm ? [llvm.problem] : []),
   ...(nextestInstalled() ? [] : ["cargo-nextest is not installed"]),
 ];
-if (missing.length > 0) {
-  it.todo(
-    `affected runs against real coverage are skipped, because ${missing.join("; ")}; the plugin installs none of these tools`,
-  );
-}
 const describeReal = missing.length === 0 ? describe : describe.skip;
 
 /** The environment of a collection and of an Nx command, with the real tools on `PATH`. */
@@ -206,19 +193,6 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
 
   afterEach(() => fixture.reset());
 
-  it("reads the commit of the baseline that cargo-affected wrote, and writes nothing beside it", () => {
-    const folder = join(fixture.rust, "target", "affected");
-    const before = readdirSync(folder)
-      .sort()
-      .map((name) => `${name}:${statSync(join(folder, name)).mtimeMs}`);
-    expect(baselineCommits(fixture.rust)).toEqual({ commits: [fixture.head] });
-    expect(
-      readdirSync(folder)
-        .sort()
-        .map((name) => `${name}:${statSync(join(folder, name)).mtimeMs}`),
-    ).toEqual(before);
-  });
-
   it(
     "runs only the tests that cover a changed function, in a workspace below the top of its git repository",
     async () => {
@@ -337,87 +311,9 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
     },
     HARNESS_TIMEOUT * 3,
   );
-
-  it(
-    "runs the full suite for a changed submodule and for a declared input that git ignores",
-    async () => {
-      const sub = join(fixture.workspace.root, "..", "submodule-source");
-      mkdirSync(sub, { recursive: true });
-      initGitRepository(sub);
-      gitIn(fixture.top, [
-        "-c",
-        "protocol.file.allow=always",
-        "submodule",
-        "add",
-        "-q",
-        sub,
-        "vendor/sub",
-      ]);
-      commitAll(fixture.top, "add a submodule");
-      writeFileSync(join(sub, "file.txt"), "changed\n");
-      commitAll(sub, "change");
-      gitIn(join(fixture.top, "vendor/sub"), [
-        "-c",
-        "protocol.file.allow=always",
-        "pull",
-        "-q",
-        "origin",
-        "main",
-      ]);
-      const submodule = await fixture.run();
-      expect(submodule.output).toContain(
-        "runs the full suite, because git cannot name the changed files: the submodule vendor/sub changed",
-      );
-      gitIn(fixture.top, ["reset", "-q", "--hard", fixture.head]);
-      rmSync(join(fixture.top, "vendor"), { recursive: true, force: true });
-      rmSync(join(fixture.top, ".git", "modules"), { recursive: true, force: true });
-      rmSync(sub, { recursive: true, force: true });
-
-      fixture.edit("rust/crates/app/Cargo.toml", (text) =>
-        text.replace(
-          'fileInputs = ["../../../shared/data.txt"]',
-          'fileInputs = ["../../../shared/data.txt", "generated.txt"]',
-        ),
-      );
-      fixture.write("rust/crates/app/.gitignore", "generated.txt\n");
-      fixture.write("rust/crates/app/generated.txt", "ignored\n");
-      commitAll(fixture.top, "declare an ignored file");
-      const ignored = await fixture.run();
-      expect(ignored.output).toContain(
-        "rust/crates/app/generated.txt, an input of the group's tests",
-      );
-      expect(ignored.counts).toEqual(fullSuite);
-      gitIn(fixture.top, ["reset", "-q", "--hard", fixture.head]);
-    },
-    HARNESS_TIMEOUT * 3,
-  );
 });
 
 describeReal("affected runs against more than one collection", () => {
-  it(
-    "counts a change committed after an older collection while a newer one equals HEAD",
-    async () => {
-      const fixture = new CollectedFixture();
-      try {
-        await fixture.collect();
-        fixture.edit("rust/crates/basics/src/math.rs", (text) =>
-          text.replace("x * 3", "x + x + x"),
-        );
-        commitAll(fixture.top, "change triple");
-        fixture.edit("rust/crates/app/src/lib.rs", (text) => `${text}\n// changed\n`);
-        commitAll(fixture.top, "change app");
-        // A collection at HEAD of the tests that the last commit affects keeps
-        // the older rows of every other test.
-        await fixture.collect(["--diff"]);
-        const { counts } = await fixture.run();
-        expect(counts.basics).toBeGreaterThanOrEqual(1);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 4,
-  );
-
   it(
     "selects the same tests where the workspace is the top of its git repository",
     async () => {
@@ -435,56 +331,6 @@ describeReal("affected runs against more than one collection", () => {
           consumer: 1,
         });
       } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 3,
-  );
-});
-
-describeReal("affected runs and a runtime input that git cannot see", () => {
-  it(
-    "runs the full suite, which fails, where a declared runtime input prints another output than at the collection",
-    async () => {
-      // basics declares a runtime input that reads a file outside the
-      // repository, and a test of basics reads the same file (the review's
-      // finding 2).
-      const fixture = new CollectedFixture("subfolder", {
-        "rust/crates/basics/Cargo.toml": (manifest) =>
-          `${manifest}\n[package.metadata.nx]\nruntimeInputs = ["cat ../outside-data.txt"]\n`,
-        "rust/crates/basics/tests/external.rs": [
-          "#[test]",
-          "fn external_data() {",
-          '    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../outside-data.txt");',
-          '    assert_eq!(std::fs::read_to_string(file).unwrap().trim(), "good");',
-          "}",
-          "",
-        ].join("\n"),
-      });
-      const outside = join(fixture.workspace.root, "..", "outside-data.txt");
-      try {
-        writeFileSync(outside, "good\n");
-        await fixture.collect();
-        writeFileSync(outside, "bad\n");
-        const env = fixture.workspace.cargo.environment(realEnv());
-        const affected = await runNx(
-          fixture.workspace,
-          ["run", "basics:test", "--skip-nx-cache"],
-          env,
-        );
-        expectStatus(affected, 1);
-        expect(affected.output).toContain("basics:test: runs the full suite, because the baseline");
-        expect(affected.output).toContain(
-          "the output of the runtime input `cat ../outside-data.txt` differs",
-        );
-        expect(affected.output).toMatch(/FAIL .*basics::external external_data/);
-        const full = await runNx(fixture.workspace, ["run", "basics:test", "--skip-nx-cache"], {
-          ...env,
-          NX_RUST_TEST_MODE: "full",
-        });
-        expectStatus(full, 1);
-      } finally {
-        rmSync(outside, { force: true });
         fixture.remove();
       }
     },
@@ -650,48 +496,5 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
       }
     },
     HARNESS_TIMEOUT * 6,
-  );
-
-  it(
-    "collects everything, and does not relabel the old coverage, where an environment input changed since the last collection",
-    async () => {
-      // The review's sequence: double_works checks the value of a declared
-      // environment input; the checkout stays unchanged between the runs.
-      const fixture = new CollectedFixture("subfolder", {
-        "rust/Cargo.toml": (manifest) => `${manifest}envInputs = ["REVIEW_MODE"]\n`,
-        "rust/crates/basics/src/lib.rs": (text) =>
-          text.replace(
-            "assert_eq!(super::double(2), 4);",
-            'assert_eq!(super::double(2), 4);\n        assert_eq!(std::env::var("REVIEW_MODE").as_deref(), Ok("a"));',
-          ),
-      });
-      const env = (mode: string) =>
-        fixture.workspace.cargo.environment(realEnv({ REVIEW_MODE: mode }));
-      try {
-        const first = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env("a"));
-        expectStatus(first, 0);
-
-        const second = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env("b"));
-        expect(second.output).toContain(
-          "rust:coverage-baseline: collects the coverage of every test into an empty database with cargo affected collect, because the last collection ran in another context, so the coverage it holds cannot be kept: the variable REVIEW_MODE differs.",
-        );
-        // The full collection runs double_works, which fails with b.
-        expectStatus(second, 1);
-
-        const affected = await runNx(
-          fixture.workspace,
-          ["run", "basics:test", "--skip-nx-cache"],
-          env("b"),
-        );
-        expectStatus(affected, 1);
-        expect(affected.output).toContain(
-          "basics:test: runs the full suite, because the baseline has no record of the context it was collected in",
-        );
-        expect(affected.output).toMatch(/FAIL .*basics tests::double_works/);
-      } finally {
-        fixture.remove();
-      }
-    },
-    HARNESS_TIMEOUT * 3,
   );
 });

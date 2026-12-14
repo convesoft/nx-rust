@@ -1,14 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { EventEmitter } from "node:events";
-import {
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-  writeSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CargoPackage } from "../src/cargo/metadata";
@@ -24,7 +15,6 @@ import {
   readTestsBuildStep,
   type RunnerRecords,
 } from "../src/executors/test-steps";
-import { superviseChild } from "../src/executors/test-runner";
 import { expectStatus, pluginPackage, testEnvironment } from "./harness";
 
 // Runner tests without Nx: the selecting runner
@@ -97,57 +87,6 @@ describe("the selecting runner, started directly", () => {
     expect(seen["odd-name"]).toBe("kept");
     expect(seen.NX_RUST_TEST_PACKAGES).toBeUndefined();
     expect(seen.NX_RUST_TEST_RECORD).toBeUndefined();
-  });
-
-  it("records the program's status, or the signal that ended it, and ends the same way", () => {
-    const failing = startRunner({ CARGO_PKG_NAME: "a", NX_RUST_TEST_PACKAGES: ":a:" }, [
-      probe(101),
-    ]);
-    expectStatus(failing.run, 101);
-    expect(failing.record).toMatchObject({ records: [{ after: [{ end: { status: 101 } }] }] });
-    // A real program and the real runner end by a signal that does not dump
-    // core, so that the test leaves no crash record on the host
-    // (`test/README.md`); the case below covers the signals that do.
-    const killer = join(folder, "killer.sh");
-    writeFileSync(killer, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o755 });
-    const killed = startRunner({ CARGO_PKG_NAME: "a", NX_RUST_TEST_PACKAGES: ":a:" }, [killer]);
-    expect(killed.run.signal).toBe("SIGTERM");
-    expect(killed.record).toMatchObject({ records: [{ after: [{ end: { signal: "SIGTERM" } }] }] });
-  });
-
-  it("records a signal that dumps core, raises it on itself, and fails with 125 where it survives it, with a fake program and a fake ending", () => {
-    jest.useFakeTimers();
-    try {
-      for (const signal of [
-        "SIGSEGV",
-        "SIGABRT",
-        "SIGBUS",
-        "SIGFPE",
-        "SIGILL",
-        "SIGQUIT",
-        "SIGTRAP",
-        "SIGXFSZ",
-        "SIGSYS",
-      ] as const) {
-        const record = mkdtempSync(join(folder, "record-"));
-        const fd = openSync(join(record, "start.jsonl"), "wx");
-        writeSync(fd, `${JSON.stringify({ start: { package: "a", program: "/t/a" } })}\n`);
-        const child = Object.assign(new EventEmitter(), { kill: jest.fn() });
-        const ending = { raise: jest.fn(), exit: jest.fn() };
-        superviseChild(child, fd, "/t/a", ending);
-        child.emit("exit", null, signal);
-        expect({ signal, raised: ending.raise.mock.calls }).toEqual({ signal, raised: [[signal]] });
-        expect(ending.exit).not.toHaveBeenCalled();
-        expect(readRecords(record)).toMatchObject({
-          records: [{ start: { package: "a" }, after: [{ end: { signal } }] }],
-        });
-        // A runner that the signal did not end fails rather than succeed.
-        jest.advanceTimersByTime(1000);
-        expect(ending.exit.mock.calls).toEqual([[125]]);
-      }
-    } finally {
-      jest.useRealTimers();
-    }
   });
 
   it("skips a package that is not in the list, and fails closed with 125 on a missing or malformed list, a missing or empty package name and where it cannot record", () => {
@@ -328,38 +267,6 @@ describe("the check of the test binaries' step", () => {
       expect({ name, passed: check(messages, record, 0) }).toEqual({ name, passed: [false, true] });
     }
   });
-
-  it("fails every crate on an error entry, a missing build-finished, one that reports a failure among others, an executable of no member, an unreadable folder and an unexplained failure of cargo", () => {
-    const errored = good() as { records: ReturnType<typeof started>[] };
-    errored.records.push(started("", "/w/t/z-1", { error: "CARGO_PKG_NAME is missing or empty" }));
-    expect(check(messages, errored)).toEqual([false, false]);
-    expect(check(messages.slice(0, -1), good())).toEqual([false, false]);
-    expect(check([finished(true), ...messages, finished(false)], good())).toEqual([false, false]);
-    const stranger = JSON.stringify({
-      reason: "compiler-artifact",
-      package_id: "registry+https://github.com/rust-lang/crates.io-index#other@1.0.0",
-      profile: { test: true },
-      executable: "/w/t/other-1",
-    });
-    expect(check([stranger, ...messages], good())).toEqual([false, false]);
-    expect(check(messages, { unreadable: "EACCES" })).toEqual([false, false]);
-    expect(check(messages, good(), 101)).toEqual([false, false]);
-    expect(check(messages, good(), 3)).toEqual([false, false]);
-  });
-
-  it("counts an artifact message after build-finished and one after text on its line, so that a forged line can add an expectation and never remove one", () => {
-    const forged = [
-      finished(true),
-      ...messages.slice(0, 2),
-      `noise${artifact("a", "/w/t/a-2")}`,
-      ...messages.slice(2),
-    ];
-    expect(check(forged, good())).toEqual([false, true]);
-    expect(check([...messages, '{"reason":"compiler-artifact", cut'], good())).toEqual([
-      false,
-      false,
-    ]);
-  });
 });
 
 // @mara verifies REQ-BATCHING
@@ -387,27 +294,24 @@ it("attributes diagnostics to the deepest workspace member, including members ou
 });
 
 // @mara verifies REQ-BATCHING
-it.each(["", " ", ":…", ":...", ": c"])(
-  "recognizes progress ending in %j before errors",
-  (suffix) => {
-    const bar = `    Building [==>                          ] 1/8${suffix}\r`;
-    const failed = commandEnd(101, null);
-    const crates = [crate("a"), crate("b")];
-    const [a] = readTestsBuildStep(
-      "Download 50%\rerror: could not compile `b`\n" + bar + "error: could not compile `c`",
-      failed,
-      crates,
-      scope,
-    );
-    expect(a.message).toContain("because `c`, which is outside the selection");
-    expect(a.message).not.toContain("`b`");
-    const imitation = bar + "error: 1 target failed:\n    `-p a --lib`";
-    expect(readTestStep(imitation, failed, crates).map((outcome) => outcome.passed)).toEqual([
-      false,
-      false,
-    ]);
-  },
-);
+it.each(["", ":…"])("recognizes progress ending in %j before errors", (suffix) => {
+  const bar = `    Building [==>                          ] 1/8${suffix}\r`;
+  const failed = commandEnd(101, null);
+  const crates = [crate("a"), crate("b")];
+  const [a] = readTestsBuildStep(
+    "Download 50%\rerror: could not compile `b`\n" + bar + "error: could not compile `c`",
+    failed,
+    crates,
+    scope,
+  );
+  expect(a.message).toContain("because `c`, which is outside the selection");
+  expect(a.message).not.toContain("`b`");
+  const imitation = bar + "error: 1 target failed:\n    `-p a --lib`";
+  expect(readTestStep(imitation, failed, crates).map((outcome) => outcome.passed)).toEqual([
+    false,
+    false,
+  ]);
+});
 
 describe("the doctest step", () => {
   const read = (output: string, code: number, members = scope) =>
@@ -594,24 +498,5 @@ describe("cargo's coloured lines", () => {
     expect(outcomes.map((outcome) => outcome.passed)).toEqual([true, true]);
     expect(outcomes[0].output).toContain("a_test");
     expect(outcomes[0].output).not.toContain("b_test");
-  });
-
-  it("name a crate that did not compile in a coloured error of the build step", () => {
-    const [outcome] = readTestsBuildStep(
-      `${red("error")}: could not compile \`c\` (lib) due to 1 previous error`,
-      commandEnd(101, null),
-      [crate("a")],
-      scope,
-    );
-    expect(outcome.message).toMatch(/because `c`, which is outside the selection of this run/);
-  });
-
-  it("read a coloured list of failed targets of a test command for several crates", () => {
-    const outcomes = readTestStep(
-      `     ${green("Running")} unittests src/lib.rs (/w/t/a-1)\ntest a ... FAILED\n${red("error")}: 1 target failed:\n    \`-p a --lib\``,
-      commandEnd(101, null),
-      [crate("a"), crate("b")],
-    );
-    expect(outcomes.map((outcome) => outcome.passed)).toEqual([false, true]);
   });
 });

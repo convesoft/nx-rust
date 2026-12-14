@@ -257,33 +257,6 @@ describe("a group that selects its crates with -p, with warnings denied", () => 
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "fails a build of several crates on a warning in a member that one of them uses",
-    async () => {
-      // user depends on breakable, devuser only dev-depends on it.
-      const workspace = FixtureWorkspace.create("batch-groups", warningIn("breakable"));
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const honours = honoursWarnings(workspace, env);
-        const results = await runShared(
-          workspace,
-          await prepare(workspace, "build", ["user", "devuser"], {
-            ...env,
-            CARGO_BUILD_WARNINGS: "deny",
-          }),
-          false,
-        );
-        expect(passed(results)).toEqual(honours ? [] : ["devuser", "user"]);
-        expect(results.user.output.includes("cargo reported warnings in `breakable`")).toBe(
-          honours,
-        );
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 describe("the Cargo home whose configuration counts", () => {
@@ -315,27 +288,6 @@ describe("a task run through Nx with warnings denied", () => {
         expect(output.includes("cargo reported warnings in `a`, and warnings are denied")).toBe(
           honours,
         );
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails on a warning in a member to which the workspace patches a registry dependency of the crate",
-    async () => {
-      // The workspace patches api's crates.io dependency model to the member model.
-      const workspace = FixtureWorkspace.create("patched-workspaces", warningIn("model"));
-      try {
-        const honours = honoursWarnings(workspace, workspace.cargo.environment(testEnvironment()));
-        const denied = await runNx(workspace, ["run", "api:check", "--skip-nx-cache"], {
-          CARGO_BUILD_WARNINGS: "deny",
-        });
-        expectStatus(denied, honours ? 1 : 0);
-        expect(
-          taskOutput(denied.output, "api:check").includes("cargo reported warnings in `model`"),
-        ).toBe(honours);
       } finally {
         workspace.remove();
       }

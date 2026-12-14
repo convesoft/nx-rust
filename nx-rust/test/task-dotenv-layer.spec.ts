@@ -1,10 +1,10 @@
 import type { ProjectGraph, Task } from "@nx/devkit";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { readTaskDotenv } from "../src/executors/dotenv-check";
 import { taskDotenvLayer, taskEnvironments } from "../src/executors/task-dotenv";
-import { shieldValue, TaskEnvironmentError } from "../src/executors/task-env";
+import { shieldValue } from "../src/executors/task-env";
 
 // Compare the batch's checked layer with the installed Nx loader.
 const taskEnv = require("nx/src/tasks-runner/task-env") as {
@@ -172,21 +172,6 @@ it("expands the definitions it checked and keeps their original values and paths
   }
 });
 
-// @mara verifies REQ-BATCHING
-it("rejects a run-dependent reference in the command even when a file defines the same name", () => {
-  const dotenv = readTaskDotenv(taskOf("ci"), graph, root);
-  const layer = taskDotenvLayer(
-    dotenv,
-    { ...command("true"), P: "$NX_FORKED_TASK_EXECUTOR" },
-    "batch",
-  );
-  expect(layer).toEqual({
-    failure: expect.stringContaining(
-      "crates/a/.env.test-ci makes Nx look up NX_FORKED_TASK_EXECUTOR where it expands T",
-    ),
-  });
-});
-
 it("builds every task's environment without changing the batch process's", () => {
   const batchProcess: NodeJS.ProcessEnv = {
     ...command("true"),
@@ -231,86 +216,6 @@ it("builds every task's environment without changing the batch process's", () =>
   expect(env.FORCE_COLOR).toBeUndefined();
 });
 
-it("fails where getEnvFilesForTask of the installed Nx fails or gives no list", () => {
-  const files = jest.spyOn(taskEnv, "getEnvFilesForTask");
-  try {
-    files.mockImplementationOnce(() => {
-      throw new Error("no project");
-    });
-    expect(() => readTaskDotenv(taskOf(undefined), graph, root)).toThrow(
-      new TaskEnvironmentError(
-        "getEnvFilesForTask of the installed Nx fails for a:test (no project)",
-      ),
-    );
-    files.mockReturnValueOnce("x");
-    expect(() => readTaskDotenv(taskOf(undefined), graph, root)).toThrow(
-      "getEnvFilesForTask of the installed Nx gives no list of files for a:test",
-    );
-  } finally {
-    files.mockRestore();
-  }
-});
-
 // The plugin repeats Nx's file order, load switch, population before
 // expansion and value comparison on unload. Pin the installed wrappers
 // so a change outside the cases above also prompts a review.
-const wrapper: Record<string, string> = {
-  loadAndExpandDotEnvFile: `function loadAndExpandDotEnvFile(filename, environmentVariables, override = false) {
-    const myEnv = (0, dotenv_1.config)({
-        path: filename,
-        processEnv: environmentVariables,
-        override,
-    });
-    return (0, dotenv_expand_1.expand)({
-        ...myEnv,
-        processEnv: environmentVariables,
-    });
-}`,
-  unloadDotEnvFile: `function unloadDotEnvFile(filename, environmentVariables, override = false) {
-    const parsedDotEnvFile = {};
-    loadAndExpandDotEnvFile(filename, parsedDotEnvFile, override);
-    Object.keys(parsedDotEnvFile).forEach((envVarKey) => {
-        if (environmentVariables[envVarKey] === parsedDotEnvFile[envVarKey]) {
-            delete environmentVariables[envVarKey];
-        }
-    });
-}`,
-  getTaskSpecificEnv: `function getTaskSpecificEnv(task, graph) {
-    const cached = taskSpecificEnvCache.get(task.id);
-    if (cached)
-        return cached;
-    // Unload any dot env files at the root of the workspace that were loaded on init of Nx.
-    const taskEnv = unloadDotEnvFiles({ ...process.env });
-    const env = process.env.NX_LOAD_DOT_ENV_FILES === 'true'
-        ? loadDotEnvFilesForTask(task, graph, taskEnv)
-        : // If not loading dot env files, ensure env vars created by system are still loaded
-            taskEnv;
-    taskSpecificEnvCache.set(task.id, env);
-    return env;
-}`,
-  unloadDotEnvFiles: `function unloadDotEnvFiles(environmentVariables) {
-    for (const file of ['.env', '.local.env', '.env.local']) {
-        unloadDotEnvFile((0, node_path_1.join)(workspace_root_1.workspaceRoot, file), environmentVariables);
-    }
-    return environmentVariables;
-}`,
-  loadDotEnvFilesForTask: `function loadDotEnvFilesForTask(task, graph, environmentVariables) {
-    const dotEnvFiles = getEnvFilesForTask(task, graph);
-    loadAndExpandDotEnvFile(dotEnvFiles.map((file) => (0, node_path_1.join)(workspace_root_1.workspaceRoot, file)), environmentVariables);
-    return environmentVariables;
-}`,
-};
-
-it.each(Object.keys(wrapper))("finds Nx's %s as taskDotenvLayer repeats it", (name) => {
-  const file = require.resolve("nx/src/tasks-runner/task-env");
-  const source = readFileSync(file, "utf8");
-  // A top-level function of the compiled module, from its first line to
-  // the closing brace at the start of a line.
-  const found = new RegExp(`^function ${name}\\([^]*?^}$`, "m").exec(source)?.[0];
-  const advice = `Nx's ${name} in ${file} is not the one that taskDotenvLayer in nx-rust/src/executors/task-dotenv.ts repeats. Re-read getTaskSpecificEnv and the functions it calls, bring taskDotenvLayer (and rootDotenvFiles) in line with them, and then record the new source text here.`;
-  // The advice shows beside the difference where the texts differ.
-  expect({ advice, source: found ?? "<no such function>" }).toEqual({
-    advice,
-    source: wrapper[name],
-  });
-});

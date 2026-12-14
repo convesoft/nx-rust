@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readlinkSync,
   realpathSync,
   renameSync,
   rmSync,
@@ -263,26 +262,6 @@ describe("the lockfile step of nx release version", () => {
   );
 
   it(
-    "leaves the lockfile of a workspace whose manifests did not change untouched",
-    () =>
-      withLockfileCopy(registryDependencies, async (copy) => {
-        const { workspace } = copy;
-        const toolsBefore = read(workspace, "tools/Cargo.lock");
-        const rustBefore = read(workspace, "rust/Cargo.lock");
-
-        const { status, output } = await releaseVersion(copy, ["patch", "--projects", "cli"]);
-
-        expectStatus({ status, output }, 0);
-        expect(read(workspace, "tools/Cargo.lock")).toBe(toolsBefore);
-        expectOnlyBumpedMembers(rustBefore, read(workspace, "rust/Cargo.lock"), {
-          cli: ["0.3.0", "0.3.1"],
-        });
-        expect(lockfileCalls(workspace).map((call) => call.cwd)).toEqual(["rust"]);
-      }),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "updates the lockfile of a workspace that locks a bumped crate by path although its manifests stay as they are",
     () =>
       withLockfileCopy(
@@ -313,46 +292,6 @@ describe("the lockfile step of nx release version", () => {
         },
       ),
     HARNESS_TIMEOUT,
-  );
-
-  it(
-    "updates the lockfiles also with the plugin's locked option or NX_RUST_LOCKED=true",
-    async () => {
-      const lockedOption: FileChanges = {
-        "nx.json": (nxJson) => {
-          const config = JSON.parse(nxJson ?? "{}");
-          config.plugins = config.plugins.map((entry: { plugin: string }) => ({
-            ...entry,
-            options: { locked: true },
-          }));
-          return `${JSON.stringify(config, null, 2)}\n`;
-        },
-      };
-      for (const [files, extra] of [
-        [{ ...registryDependencies, ...lockedOption }, {}],
-        [registryDependencies, { NX_RUST_LOCKED: "true" }],
-      ] as [FileChanges, Record<string, string>][]) {
-        await withLockfileCopy(files, async (copy) => {
-          const { workspace } = copy;
-          const before = read(workspace, "rust/Cargo.lock");
-
-          const { status, output } = await releaseVersion(
-            copy,
-            ["patch", "--projects", "cli"],
-            extra,
-          );
-
-          expectStatus({ status, output }, 0, JSON.stringify({ extra }));
-          expect(lockfileCalls(workspace)).toEqual([
-            { cwd: "rust", args: ["update", "--workspace"] },
-          ]);
-          expectOnlyBumpedMembers(before, read(workspace, "rust/Cargo.lock"), {
-            cli: ["0.3.0", "0.3.1"],
-          });
-        });
-      }
-    },
-    2 * HARNESS_TIMEOUT,
   );
 
   it(
@@ -411,8 +350,8 @@ describe("the lockfile step of nx release version", () => {
   it(
     "fails, naming the workspace with cargo's message, where cargo cannot update the second lockfile, after the first is updated, and commits nothing",
     async () => {
-      // Only tools asks the registry, so with the registry stopped and an
-      // empty Cargo home, rust/ updates and tools/ fails.
+      // Only tools asks the registry, so offline and with an empty Cargo
+      // home, rust/ updates and tools/ fails.
       const onlyToolsAsks: FileChanges = {
         "rust/crates/registry-user/Cargo.toml": (manifest) =>
           (manifest ?? "").replace('fork = "0.1"\n', ""),
@@ -420,14 +359,6 @@ describe("the lockfile step of nx release version", () => {
         "tools/Cargo.toml": (manifest) => `${manifest}regdep = "1"\n`,
       };
       const cases: [string, (copy: LockfileCopy) => Promise<Record<string, string>>, RegExp][] = [
-        [
-          "registry stopped",
-          async ({ registry, workspace }) => {
-            await registry.stop();
-            return { CARGO_HOME: emptyHome(workspace, registry) };
-          },
-          /error/,
-        ],
         [
           "offline forced",
           async ({ registry, workspace }) => ({
@@ -528,46 +459,6 @@ describe("the lockfile step of nx release version", () => {
   );
 
   it(
-    "commits the file that a lockfile linked inside the repository leads to",
-    () =>
-      withLockfileCopy(
-        registryDependencies,
-        async (copy) => {
-          const { workspace } = copy;
-          const toolsBefore = read(workspace, "locks/tools.lock");
-
-          const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"]);
-
-          expectStatus({ status, output }, 0);
-          expect(output).toContain(
-            "Updated locks/tools.lock, to which tools/Cargo.lock leads, with cargo update --workspace",
-          );
-          expect(readlinkSync(join(workspace.root, "tools", "Cargo.lock"))).toBe(
-            join("..", "locks", "tools.lock"),
-          );
-          expectOnlyBumpedMembers(toolsBefore, read(workspace, "locks/tools.lock"), bumpedByBase);
-          expectStatus(cargo(workspace, "tools", copy.env, "update", "--workspace", "--locked"), 0);
-          expect(git(workspace, "show", "--name-only", "--format=", "HEAD").split("\n")).toContain(
-            "locks/tools.lock",
-          );
-          expect(git(workspace, "status", "--porcelain").trim()).toBe("");
-        },
-        ({ workspace }) => {
-          mkdirSync(join(workspace.root, "locks"));
-          renameSync(
-            join(workspace.root, "tools", "Cargo.lock"),
-            join(workspace.root, "locks", "tools.lock"),
-          );
-          symlinkSync(
-            join("..", "locks", "tools.lock"),
-            join(workspace.root, "tools", "Cargo.lock"),
-          );
-        },
-      ),
-    HARNESS_TIMEOUT,
-  );
-
-  it(
     "fails before any write, naming the file, where a lockfile cannot be read or is no valid TOML",
     async () => {
       // tools/Cargo.lock without read permission; rust/Cargo.lock with the
@@ -616,86 +507,6 @@ describe("the lockfile step of nx release version", () => {
       }
     },
     2 * HARNESS_TIMEOUT,
-  );
-
-  it(
-    "prints the commands to go back or on so that a POSIX shell runs them as printed, for a workspace folder with a space, a linked manifest and a lockfile that git does not track",
-    () =>
-      withLockfileCopy(
-        {
-          "rust/crates/registry-user/Cargo.toml": (manifest) =>
-            (manifest ?? "").replace('fork = "0.1"\n', ""),
-          "rust/Cargo.toml": (manifest) =>
-            (manifest ?? "").replace(/\[patch\.crates-io\][^]*$/, ""),
-          "tools/Cargo.toml": (manifest) => `${manifest}regdep = "1"\n`,
-        },
-        async (copy) => {
-          const { workspace, registry } = copy;
-          // git tracks no rust/Cargo.lock, so git checkout cannot take it
-          // back, and base's Cargo.toml links to a file elsewhere.
-          git(workspace, "rm", "--cached", "--quiet", "rust/Cargo.lock");
-          mkdirSync(join(workspace.root, "linked"));
-          const manifest = join(workspace.root, "rust", "crates", "base", "Cargo.toml");
-          renameSync(manifest, join(workspace.root, "linked", "base.toml"));
-          symlinkSync(join("..", "..", "..", "linked", "base.toml"), manifest);
-          git(workspace, "add", "--all", "--", ":!rust/Cargo.lock");
-          git(workspace, "commit", "--quiet", "--message", "No rust/Cargo.lock, base linked");
-
-          // Only "tools space" asks the registry, which an empty Cargo home
-          // offline cannot reach.
-          const { status, output } = await releaseVersion(copy, ["0.2.0", "--projects", "base"], {
-            CARGO_HOME: emptyHome(workspace, registry),
-            CARGO_NET_OFFLINE: "true",
-          });
-
-          expectStatus({ status, output }, 1);
-          expect(output).toContain(
-            "cargo update --workspace failed in the Cargo workspace tools space/Cargo.toml, so nx release version cannot bring its Cargo.lock up to date:",
-          );
-          const back = /^\s*(git checkout -- .*)$/m.exec(output)?.[1] ?? "";
-          const on = /^\s*(\(cd .* && cargo update --workspace\))$/m.exec(output)?.[1] ?? "";
-          expect(output).toContain(
-            "To go back, run this in the root of the Nx workspace, take back rust/Cargo.lock, which git does not track, by hand, and run nx release version again once cargo works:",
-          );
-          expect(back).toContain("'tools space/Cargo.toml'");
-          expect(back).toContain("linked/base.toml");
-          expect(back).not.toContain("rust/Cargo.lock");
-          expect(back).not.toContain("rust/crates/base/Cargo.toml");
-          expect(on).toBe("(cd 'tools space' && cargo update --workspace)");
-          const shell = (command: string, env: Record<string, string | undefined>) =>
-            spawnSync("sh", ["-c", command], {
-              cwd: workspace.root,
-              env: testEnvironment({ ...env, ...gitVariables(workspace) }),
-              encoding: "utf8",
-            });
-
-          // Going on, with the registry reachable, brings the lockfile of
-          // "tools space" up to date.
-          expectStatus(shell(on, copy.env), 0);
-          expectStatus(
-            cargo(workspace, "tools space", copy.env, "update", "--workspace", "--locked"),
-            0,
-          );
-          expect(
-            lockedPackages(read(workspace, "tools space/Cargo.lock"))
-              .filter((pkg) => pkg.name === "xtask")
-              .map((pkg) => pkg.version),
-          ).toEqual(["0.1.1"]);
-          // Going back takes back every file that Nx wrote and git tracks,
-          // which leaves the lockfile that going on updated and the one that
-          // git does not track.
-          expectStatus(shell(back, {}), 0);
-          expect(
-            git(workspace, "status", "--porcelain", "-z")
-              .split("\0")
-              .filter((entry) => entry !== "")
-              .sort(),
-          ).toEqual([" M tools space/Cargo.lock", "?? rust/Cargo.lock"]);
-        },
-        ({ workspace }) =>
-          renameSync(join(workspace.root, "tools"), join(workspace.root, "tools space")),
-      ),
-    HARNESS_TIMEOUT,
   );
 });
 

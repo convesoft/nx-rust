@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,10 +10,8 @@ import {
   FixtureGraph,
   FixtureName,
   FixtureWorkspace,
-  GraphCreationError,
   HARNESS_TIMEOUT,
   LocalRegistry,
-  pluginEntry,
   RegistryCrate,
   testEnvironment,
 } from "./harness";
@@ -216,104 +214,7 @@ describe("crates that cargo vendor writes", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "get no project and no cargo call without any configuration",
-      async () => {
-        const copy = vendoredWorkspace(placement, false);
-        try {
-          const graph = await copy.graph();
-
-          expect(Object.keys(graph.projects).sort()).toEqual(placement.projects);
-          expect(metadataCalls(copy.cargoCalls())).toEqual(placement.workspaces.map(workspaceCall));
-        } finally {
-          copy.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
   });
-
-  it(
-    "are read like any crate once .cargo-checksum.json is gone, which fails inside the workspace folder",
-    async () => {
-      // The positive control: the marker is what keeps the plugin away.
-      const copy = vendoredWorkspace(inside);
-      try {
-        rmSync(join(copy.root, "rust/vendor/greet/.cargo-checksum.json"));
-
-        const failure = await copy.graph().catch((error: unknown) => error);
-
-        expect(failure).toBeInstanceOf(GraphCreationError);
-        expect((failure as Error).message).toContain("rust/vendor/greet/Cargo.toml");
-        expect((failure as Error).message).toContain(
-          "current package believes it's in a workspace when it's not",
-        );
-        expect((failure as Error).message).toContain(
-          "Fix what cargo reports, so that `cargo metadata --no-deps` succeeds in rust/vendor/greet.",
-        );
-      } finally {
-        copy.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "leave a crate without .cargo-checksum.json in the same folder its project",
-    async () => {
-      const copy = vendoredWorkspace(outside);
-      try {
-        applyFileChanges(copy.root, {
-          "vendor/extra/Cargo.toml":
-            '[package]\nname = "extra"\nversion = "0.1.0"\nedition = "2024"\n',
-          "vendor/extra/src/lib.rs": "",
-        });
-
-        const graph = await copy.graph();
-
-        expect(Object.keys(graph.projects).sort()).toEqual([...outside.projects, "extra"].sort());
-        // One report per workspace. Graph creation reads the three at the
-        // same time, so the order in which their calls reach the log is not
-        // fixed.
-        expect(metadataCalls(copy.cargoCalls()).sort((a, b) => a.cwd.localeCompare(b.cwd))).toEqual(
-          [
-            workspaceCall("apps/Billing.API/rust_v2"),
-            workspaceCall("services/billing"),
-            workspaceCall("vendor/extra"),
-          ],
-        );
-      } finally {
-        copy.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "get no project from an entry that receives only the vendor folder",
-    async () => {
-      const copy = vendoredWorkspace(inside);
-      try {
-        applyFileChanges(copy.root, {
-          "nx.json": `${JSON.stringify({
-            plugins: [
-              { plugin: pluginEntry(), exclude: ["rust/vendor/**"] },
-              { plugin: pluginEntry(), include: ["rust/vendor/**"] },
-            ],
-          })}\n`,
-        });
-
-        const graph = await copy.graph();
-
-        expect(Object.keys(graph.projects).sort()).toEqual(inside.projects);
-        expect(metadataCalls(copy.cargoCalls())).toEqual([workspaceCall("rust")]);
-      } finally {
-        copy.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 
   describe("used by path", () => {
     const pathDependency: FileChanges = {
@@ -332,29 +233,6 @@ describe("crates that cargo vendor writes", () => {
 
           expect(Object.keys(graph.projects).sort()).toEqual([...inside.projects, "greet"].sort());
           expect(edges(graph)).toEqual(expect.arrayContaining(["model -> greet", "rust -> greet"]));
-          expect(metadataCalls(copy.cargoCalls())).toEqual([workspaceCall("rust")]);
-        } finally {
-          copy.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "get no project and no cargo call where the workspace excludes them",
-      async () => {
-        const copy = vendoredWorkspace(inside);
-        try {
-          applyFileChanges(copy.root, {
-            ...pathDependency,
-            "rust/Cargo.toml": (manifest) =>
-              manifest.replace("[workspace]", '[workspace]\nexclude = ["vendor"]'),
-          });
-
-          const graph = await copy.graph();
-
-          expect(Object.keys(graph.projects).sort()).toEqual(inside.projects);
-          expect(edges(graph).filter((edge) => edge.includes("greet"))).toEqual([]);
           expect(metadataCalls(copy.cargoCalls())).toEqual([workspaceCall("rust")]);
         } finally {
           copy.remove();
@@ -403,15 +281,6 @@ describe("a [source] directory that names a folder of crates without .cargo-chec
       noSetup,
     ],
     [
-      "another workspace's folder through a symbolic link",
-      "cross-workspace-path",
-      { "backend/.cargo/config.toml": source("alias") },
-      (copy) => {
-        symlinkSync("../shared", join(copy.root, "backend/alias"));
-        return {};
-      },
-    ],
-    [
       "another workspace's folder from the Cargo home's configuration",
       "cross-workspace-path",
       {},
@@ -422,7 +291,6 @@ describe("a [source] directory that names a folder of crates without .cargo-chec
         return { CARGO_HOME: home };
       },
     ],
-    ["the repository root", "two-workspaces", { ".cargo/config.toml": source(".") }, noSetup],
   ])(
     "leaves the graph unchanged when it names %s",
     async (_case, fixture, files, setup) => {

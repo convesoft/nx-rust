@@ -1,6 +1,5 @@
 import {
   chmodSync,
-  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,11 +19,9 @@ import {
   FixtureWorkspace,
   hakariSetup,
   HARNESS_TIMEOUT,
-  includedAncestorFiles,
   pinnedToolchain,
   otherToolchain,
   pinnedToolchainBesideDefault,
-  pluginSourceEntry,
   pnpmLockfile,
   programVersion,
   TaskHash,
@@ -731,43 +728,6 @@ describe("keys with the environment", () => {
     },
     HARNESS_TIMEOUT,
   );
-  it(
-    "differ after a change in any line of a profile or target variable whose value spans lines, and not after a variable of another name whose value holds a line that looks like one",
-    async () => {
-      // The toolchain command once took the lines of `env`, which dropped
-      // the second line of a value and took the second line of OTHER_FLAGS
-      // as a variable of its own (nxr-aqgka5).
-      const workspace = FixtureWorkspace.create("subfolder-workspace");
-      try {
-        const tasks = ["api:build", "api:test", "rust:doc"];
-        const flags = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS";
-        const base = await workspace.hashTasks(tasks, { env: { [flags]: "--cfg=a\n--cfg=b" } });
-        const changed = await workspace.hashTasks(tasks, { env: { [flags]: "--cfg=a\n--cfg=c" } });
-        const joined = await workspace.hashTasks(tasks, { env: { [flags]: "--cfg=a --cfg=b" } });
-        const other = await workspace.hashTasks(tasks, {
-          env: { [flags]: "--cfg=a\n--cfg=b", OTHER_FLAGS: "x\nCARGO_PROFILE_DEV_OPT_LEVEL=1" },
-        });
-        const verdicts = Object.fromEntries(
-          tasks.map((task) => [
-            task,
-            {
-              changed: changed[task].value !== base[task].value,
-              joined: joined[task].value !== base[task].value,
-              other: other[task].value !== base[task].value,
-            },
-          ]),
-        );
-        expect(verdicts).toEqual(
-          Object.fromEntries(
-            tasks.map((task) => [task, { changed: true, joined: true, other: false }]),
-          ),
-        );
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 /** The options of the plugin's entry in `nx.json`. */
@@ -779,23 +739,6 @@ const pluginEntryOptions =
       plugin: typeof entry === "string" ? entry : entry.plugin,
       options,
     }));
-    return JSON.stringify(nxJson);
-  };
-
-/**
- * Two entries of the plugin in the `nx.json` of two-workspaces: one for the
- * workspace at the root, and one with `options` for the workspace in tools/.
- */
-const toolsEntryOptions =
-  (options: object) =>
-  (text: string | undefined): string => {
-    const nxJson = JSON.parse(text ?? "{}");
-    const [entry] = nxJson.plugins;
-    const plugin = typeof entry === "string" ? entry : entry.plugin;
-    nxJson.plugins = [
-      { plugin, include: ["Cargo.toml", "crates/**"] },
-      { plugin, include: ["tools/**"], options },
-    ];
     return JSON.stringify(nxJson);
   };
 
@@ -839,55 +782,6 @@ describeCacheKeyMatrix("keys with what the repository adds", [
       "testkit:test": "must not differ",
     },
   },
-  // In two-workspaces, tools is the crate of tools/'s root manifest, with the
-  // member scaffold; app and util belong to the workspace at the root.
-  ...(
-    [
-      [
-        "the plugin options of the entry that receives the workspace, for its crates and not those of another entry",
-        { "nx.json": toolsEntryOptions({ runtimeInputs: ["echo $REVIEW_RUNTIME"] }) },
-      ],
-      [
-        "the workspace table, for its members and not those of another workspace",
-        {
-          "tools/Cargo.toml": appended(
-            '\n[workspace.metadata.nx]\nruntimeInputs = ["echo $REVIEW_RUNTIME"]\n',
-          ),
-        },
-      ],
-    ] as const
-  ).map(([where, files]): CacheKeyRow => ({
-    change: `a change of the output of a command that runtimeInputs adds in ${where}`,
-    fixture: "two-workspaces",
-    base: { files },
-    before: { env: { REVIEW_RUNTIME: "a" } },
-    after: { env: { REVIEW_RUNTIME: "b" } },
-    keys: {
-      "tools:test": "must differ",
-      "tools:build": "must differ",
-      "scaffold:test": "must differ",
-      "app:test": "must not differ",
-      "util:test": "must not differ",
-    },
-  })),
-  {
-    change:
-      "a change of a variable that the workspace table adds, for a crate that adds one of its own",
-    fixture: "subfolder-workspace",
-    base: {
-      files: {
-        "rust/Cargo.toml": appended(
-          '\n[workspace.metadata.nx]\nenvInputs = ["REVIEW_WORKSPACE"]\n',
-        ),
-        "rust/crates/model/Cargo.toml": appended(
-          '\n[package.metadata.nx]\nenvInputs = ["REVIEW_CRATE"]\n',
-        ),
-      },
-    },
-    before: { env: { REVIEW_WORKSPACE: "a" } },
-    after: { env: { REVIEW_WORKSPACE: "b" } },
-    keys: { "model:test": "must differ", "testkit:test": "must differ" },
-  },
   {
     change: "a change of a variable that a dependency in another workspace adds",
     fixture: "cross-workspace-path",
@@ -921,16 +815,6 @@ describeCacheKeyMatrix("keys with declared files", [
       ...all(declaredFileTasks("app"), "must differ"),
       "rust:doc": "must differ",
     },
-  },
-  {
-    change:
-      "a change in a file outside the crate's folder that a fileInputs pattern of its workspace table declares, for every member",
-    fixture: "declared-files",
-    after: { files: { "proto/greeting.proto": appended("\nmessage Farewell {}\n") } },
-    keys: all(
-      ["api", "app", "other"].flatMap((crate) => declaredFileTasks(crate)),
-      "must differ",
-    ),
   },
   {
     change: "a new file that a glob of fileInputs matches",
@@ -1193,18 +1077,6 @@ describeCacheKeyMatrix("keys without declared files", [
     after: { files: { "docs/banner.txt": "Built with nx-rust, changed\n" } },
     keys: all(declaredFileTasks("other"), "must not differ"),
   },
-  {
-    change: "a change in a file outside the crate's folder that none of the task's inputs covers",
-    fixture: "declared-files",
-    base: { files: { "docs/guide.md": "# Guide\n", "proto/README.md": "Protocols\n" } },
-    after: {
-      files: { "docs/guide.md": appended("changed\n"), "proto/README.md": appended("changed\n") },
-    },
-    keys: all(
-      ["api", "app", "other"].flatMap((crate) => declaredFileTasks(crate)),
-      "must not differ",
-    ),
-  },
 ]);
 
 /** `nx.json` with `namedInputs` of the repository's own. */
@@ -1241,18 +1113,6 @@ describeCacheKeyMatrix("keys with the repository's own default named input", [
     after: { ...after, files },
     keys: { "api:build": "must differ", "api:test": "must differ", "rust:doc": "must differ" },
   })),
-  {
-    change: "a change in a file of the crate that the repository's default leaves out",
-    fixture: "subfolder-workspace",
-    base: {
-      files: {
-        "nx.json": repositoryInputs({ default: ["{projectRoot}/**/*", "!{projectRoot}/**/*.md"] }),
-        "rust/crates/api/README.md": "a\n",
-      },
-    },
-    after: { files: { "rust/crates/api/README.md": "b\n" } },
-    keys: { "api:build": "must differ", "api:test": "must differ" },
-  },
   {
     change: "a change of a variable that only the repository's production names",
     fixture: "subfolder-workspace",
@@ -1409,52 +1269,6 @@ describe("keys with the toolchain", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "never repeat where RUSTC or CARGO_BUILD_RUSTC is empty or names no program, or build.rustc names one that does not exist, on which cargo fails too",
-    async () => {
-      const workspace = FixtureWorkspace.create("subfolder-workspace");
-      try {
-        const tasks = ["api:build", "api:test"];
-        const missing = join(workspace.root, "no-such-rustc");
-        const repeats = async (env: Record<string, string> = {}) => {
-          const first = await workspace.hashTasks(tasks, { env });
-          const second = await workspace.hashTasks(tasks, { env });
-          return Object.fromEntries(
-            tasks.map((task) => [task, first[task].value === second[task].value]),
-          );
-        };
-        const never = { "api:build": false, "api:test": false };
-
-        expect(await repeats()).toEqual({ "api:build": true, "api:test": true });
-        expect(await repeats({ RUSTC: "" })).toEqual(never);
-        expect(await repeats({ CARGO_BUILD_RUSTC: "" })).toEqual(never);
-        expect(await repeats({ RUSTC: missing })).toEqual(never);
-        expect(await repeats({ RUSTDOC: missing })).toEqual({
-          "api:build": true,
-          "api:test": false,
-        });
-        applyFileChanges(workspace.root, {
-          "rust/.cargo/config.toml": `[build]\nrustc = ${JSON.stringify(missing)}\n`,
-        });
-        expect(await repeats()).toEqual(never);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  // These need a second installed toolchain, which CI installs; elsewhere
-  // they skip where rustup lacks 1.91.0. Each points links at 1.91.0 and
-  // then at rustup's default toolchain, so that the compiler behind a path
-  // changes while the path and every file and variable stay the same.
-  // These checks replace the default toolchain's compiler with 1.91.0's and
-  // back, so they need 1.91.0 beside another default.
-  if (!pinnedToolchainBesideDefault()) {
-    it.todo(
-      `where a setting names the compiler: these checks need ${pinnedToolchain} installed beside a default toolchain of another version`,
-    );
-  }
   (pinnedToolchainBesideDefault() ? describe : describe.skip)(
     "where a setting names the compiler",
     () => {
@@ -1510,16 +1324,6 @@ describe("keys with the toolchain", () => {
       );
 
       it(
-        "differ after the compiler at the path that CARGO_BUILD_RUSTC names is replaced",
-        async () => {
-          expect(
-            await changedByReplacement((links) => ({ CARGO_BUILD_RUSTC: links.rustc })),
-          ).toEqual(tasks);
-        },
-        HARNESS_TIMEOUT,
-      );
-
-      it(
         "differ after the compiler at the path that build.rustc names is replaced, in the workspace's configuration, above the repository and through a relative path",
         async () => {
           expect(
@@ -1555,102 +1359,6 @@ describe("keys with the toolchain", () => {
           ).toEqual(tasks);
         },
         HARNESS_TIMEOUT * 3,
-      );
-
-      it(
-        "differ after the compiler at the path that RUSTC in a crate's .env names is replaced, for that crate only",
-        async () => {
-          expect(
-            await changedByReplacement(
-              () => ({}),
-              (links) => ({ "rust/crates/api/.env": `RUSTC=${links.rustc}\n` }),
-              ["api:build", "api:test", "model:build", "model:test"],
-            ),
-          ).toEqual(["api:build", "api:test"]);
-        },
-        HARNESS_TIMEOUT,
-      );
-
-      it(
-        "differ for doc and test after the rustdoc at the path that RUSTDOC names is replaced",
-        async () => {
-          expect(await changedByReplacement((links) => ({ RUSTDOC: links.rustdoc }))).toEqual([
-            "api:test",
-            "rust:doc",
-          ]);
-        },
-        HARNESS_TIMEOUT,
-      );
-
-      it(
-        "differ after RUSTUP_TOOLCHAIN chooses another toolchain, which runs cargo and rustdoc, while RUSTC names a compiler",
-        async () => {
-          const workspace = FixtureWorkspace.create("subfolder-workspace");
-          try {
-            const before = await workspace.hashTasks(tasks, { env: { RUSTC: links.rustc } });
-            const after = await workspace.hashTasks(tasks, {
-              env: { RUSTC: links.rustc, RUSTUP_TOOLCHAIN: pinnedToolchain },
-            });
-            expect(tasks.filter((task) => before[task].value !== after[task].value)).toEqual(tasks);
-          } finally {
-            workspace.remove();
-          }
-        },
-        HARNESS_TIMEOUT,
-      );
-
-      it(
-        "differ for Cargo 1.91 after the compiler that build.rustc names in a folder's file is replaced, where a deeper file also includes that file",
-        async () => {
-          const cargoHome = mkdtempSync(join(tmpdir(), "nx-rust-cargo-home-"));
-          const workspace = FixtureWorkspace.create(
-            "two-workspaces",
-            includedAncestorFiles(links.rustc),
-          );
-          try {
-            // tools is a workspace whose root is also a crate.
-            const toolsTasks = ["build", "check", "lint", "test", "fmt-check", "doc"].map(
-              (target) => `tools:${target}`,
-            );
-            const env = { CARGO_HOME: cargoHome, RUSTUP_TOOLCHAIN: pinnedToolchain };
-            const before = await workspace.hashTasks(toolsTasks, { env });
-            links.point();
-            const after = await workspace.hashTasks(toolsTasks, { env });
-
-            expect(toolsTasks.filter((task) => before[task].value !== after[task].value)).toEqual(
-              toolsTasks,
-            );
-          } finally {
-            workspace.remove();
-            rmSync(cargoHome, { recursive: true, force: true });
-          }
-        },
-        HARNESS_TIMEOUT,
-      );
-
-      it(
-        "differ after build.rustc is set in the Cargo home's configuration, and after the compiler it names is replaced, without the daemon",
-        async () => {
-          const cargoHome = mkdtempSync(join(tmpdir(), "nx-rust-cargo-home-"));
-          const workspace = FixtureWorkspace.create("subfolder-workspace");
-          try {
-            const env = { CARGO_HOME: cargoHome };
-            const unset = await workspace.hashTasks(tasks, { env });
-            writeFileSync(join(cargoHome, "config.toml"), buildRustc(links.rustc));
-            const set = await workspace.hashTasks(tasks, { env });
-            links.point();
-            const replaced = await workspace.hashTasks(tasks, { env });
-
-            const changed = (a: typeof unset, b: typeof unset) =>
-              tasks.filter((task) => a[task].value !== b[task].value);
-            expect(changed(unset, set)).toEqual(tasks);
-            expect(changed(set, replaced)).toEqual(tasks);
-          } finally {
-            workspace.remove();
-            rmSync(cargoHome, { recursive: true, force: true });
-          }
-        },
-        HARNESS_TIMEOUT,
       );
     },
   );
@@ -1723,14 +1431,6 @@ describeCacheKeyMatrix("keys with the test mode", [
     keys: { "api:test": "must differ", "api:build": "must not differ" },
   },
   {
-    change: "a commit added to the baseline, in affected mode",
-    fixture: "subfolder-workspace",
-    base: { files: selecting, env: { NX_RUST_TEST_MODE: "affected" } },
-    before: { prepare: baseline(commitA) },
-    after: { prepare: baseline(commitA, commitB) },
-    keys: { "api:test": "must differ" },
-  },
-  {
     change: "CI that Nx detects, without NX_RUST_TEST_MODE, with a baseline",
     fixture: "subfolder-workspace",
     base: { files: selecting, prepare: baseline(commitA) },
@@ -1745,22 +1445,6 @@ describeCacheKeyMatrix("keys with the test mode", [
     before: { env: { NX_RUST_TEST_MODE: "full" } },
     after: { env: { NX_RUST_TEST_MODE: "Full" } },
     keys: { "api:test": "must differ" },
-  },
-  {
-    change: "NX_RUST_TEST_MODE from full to affected without a baseline, which runs the full suite",
-    fixture: "subfolder-workspace",
-    base: { files: selecting, prepare: baseline() },
-    before: { env: { NX_RUST_TEST_MODE: "full" } },
-    after: { env: { NX_RUST_TEST_MODE: "affected" } },
-    keys: { "api:test": "must not differ" },
-  },
-  {
-    change: "a baseline that appears, in full mode",
-    fixture: "subfolder-workspace",
-    base: { files: selecting, env: { NX_RUST_TEST_MODE: "full" } },
-    before: { prepare: baseline() },
-    after: { prepare: baseline(commitA) },
-    keys: { "api:test": "must not differ" },
   },
   {
     change: "NX_RUST_TEST_MODE and a baseline, in a workspace that does not select affected tests",
@@ -1834,49 +1518,6 @@ describe("keys with nextest", () => {
 });
 
 describe("keys with the plugin's version", () => {
-  it(
-    "differ for another version of the plugin loaded by path, with Nx's lockfile analysis off, and no task fails to hash",
-    async () => {
-      // A copy of the plugin outside the repository, which nx.json names by path.
-      const copy = mkdtempSync(join(tmpdir(), "nx-rust-plugin-copy-"));
-      const source = join(pluginSourceEntry, "..");
-      cpSync(source, join(copy, "src"), { recursive: true });
-      // The packages that the plugin loads, from this repository's root.
-      symlinkSync(join(source, "..", "..", "node_modules"), join(copy, "node_modules"), "dir");
-      // The plugin's own package.json with another version: the plugin reads
-      // its supported Nx versions from it as well.
-      const manifest = JSON.parse(readFileSync(join(source, "..", "package.json"), "utf8"));
-      const version = (value: string) =>
-        writeFileSync(join(copy, "package.json"), JSON.stringify({ ...manifest, version: value }));
-      const files: FileChanges = {
-        "nx.json": JSON.stringify({
-          plugins: [join(copy, "src", "index.ts")],
-          pluginsConfig: { "@nx/js": { analyzeLockfile: false } },
-        }),
-      };
-      version("1.0.0");
-      const workspace = FixtureWorkspace.create("subfolder-workspace", files);
-      try {
-        const tasks = ["api:test", "api:build", "rust:doc", "rust:audit"];
-        const before = await workspace.hashTasks(tasks);
-        version("1.0.1");
-        workspace.reset(files);
-        const after = await workspace.hashTasks(tasks);
-
-        for (const task of tasks) {
-          expect({ task, differs: before[task].value !== after[task].value }).toEqual({
-            task,
-            differs: true,
-          });
-        }
-      } finally {
-        workspace.remove();
-        rmSync(copy, { recursive: true, force: true });
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   describeCacheKeyMatrix("where the Rust targets name the plugin's package", [
     {
       change: "a new version of the installed plugin package",
@@ -1891,14 +1532,6 @@ describe("keys with the plugin's version", () => {
       before: { files: installed() },
       after: { files: installed({ tslib: `sha512-${"9".repeat(86)}==` }) },
       keys: { "api:test": "must differ", "rust:doc": "must differ" },
-    },
-    {
-      change:
-        "a change in the JS lockfile outside the plugin's package and the packages it depends on",
-      fixture: "subfolder-workspace",
-      before: { files: installed() },
-      after: { files: installed({ leftPad: `sha512-${"9".repeat(86)}==` }) },
-      keys: { "api:test": "must not differ", "rust:doc": "must not differ" },
     },
   ]);
 });

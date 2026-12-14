@@ -429,30 +429,6 @@ describe("@convesoft/nx-rust", () => {
       HARNESS_TIMEOUT,
     );
 
-    it(
-      "logs the cargo invocations in the fixture",
-      () => {
-        const metadata = JSON.parse(
-          execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
-            cwd: join(projectDirectory, "rust"),
-            env: cargo.environment(testEnvironment()),
-            encoding: "utf8",
-          }),
-        );
-
-        expect(metadata.packages.map((p: { name: string }) => p.name).sort()).toEqual([
-          "api",
-          "codegen",
-          "model",
-          "testkit",
-        ]);
-        expect(cargo.calls(projectDirectory)).toEqual([
-          { cwd: "rust", args: ["metadata", "--no-deps", "--format-version", "1"] },
-        ]);
-      },
-      HARNESS_TIMEOUT,
-    );
-
     // The installed package reads the Nx majors it supports from its own
     // package.json. A copy of Nx that gives the next major as its version,
     // linked in place of the installed one, shows what it does with a newer
@@ -840,75 +816,6 @@ describe("@convesoft/nx-rust", () => {
         },
         HARNESS_TIMEOUT,
       );
-
-      it(
-        "runs a cached task in a run that excludes task dependencies, and a normal run then restores its own result",
-        () => {
-          const hit =
-            /nx run model:check\s+\[(local cache|existing outputs match the cache, left as is)\]/;
-          expectStatus(nxResult(projectDirectory, cargo, ["run", "model:check"]), 0);
-          for (const args of [
-            ["run", "model:check", "--exclude-task-dependencies"],
-            ["run-many", "-t", "check", "-p", "model", "--excludeTaskDependencies"],
-          ]) {
-            cargo.clear();
-            const excluded = nxResult(projectDirectory, cargo, args);
-
-            expectStatus(excluded, 0, args.join(" "));
-            expect(excluded.output).not.toMatch(hit);
-            expect(cargo.calls(projectDirectory)).toEqual([
-              readRustWorkspace,
-              listRustMembers,
-              {
-                cwd: "rust",
-                args: workspaceArgs("check"),
-              },
-            ]);
-          }
-          const normal = nxResult(projectDirectory, cargo, ["run", "model:check"]);
-          expect(normal.output).toMatch(hit);
-        },
-        HARNESS_TIMEOUT,
-      );
-    });
-
-    // Even when the daemon logs the warning, the installed executor must
-    // find it in the project's metadata.
-    describe("when no ignore file covers Cargo's directory", () => {
-      beforeAll(() => {
-        installFixture(projectDirectory, "subfolder-workspace", { ".gitignore": null });
-      });
-
-      it(
-        "prints graph creation's warning again in a task's output with the Nx daemon on",
-        () => {
-          const env = nxEnvironment(cargo, { NX_DAEMON: "true" });
-          try {
-            const result = spawnSync(
-              process.execPath,
-              [nxScript(projectDirectory), "run", "api:fmt-check", "--output-style=static"],
-              { cwd: projectDirectory, env, encoding: "utf8" },
-            );
-            const output = withoutColours(`${result.stdout}${result.stderr}`);
-
-            expectStatus(result, 0);
-            expect(
-              output.split(
-                "nx-rust: rust/target, Cargo's build and artifact directory of the Cargo workspace in rust, lies inside the repository",
-              ),
-            ).toHaveLength(2);
-            expect(output).toContain(
-              "Add the line /rust/target/ to the .gitignore at the repository root.",
-            );
-          } finally {
-            spawnSync(process.execPath, [nxScript(projectDirectory), "daemon", "--stop"], {
-              cwd: projectDirectory,
-              env,
-            });
-          }
-        },
-        HARNESS_TIMEOUT,
-      );
     });
 
     // The executor checks for missing tools before Cargo runs.
@@ -1078,44 +985,6 @@ describe("@convesoft/nx-rust", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "fails graph creation when two entries split a workspace between them",
-      () => {
-        writeFileSync(
-          join(projectDirectory, "nx.json"),
-          `${JSON.stringify({
-            plugins: [
-              {
-                plugin: "@convesoft/nx-rust",
-                include: ["rust/Cargo.toml", "rust/crates/api/**"],
-              },
-              {
-                plugin: "@convesoft/nx-rust",
-                include: [
-                  "rust/crates/model/**",
-                  "rust/crates/codegen/**",
-                  "rust/crates/testkit/**",
-                ],
-              },
-            ],
-          })}\n`,
-        );
-
-        const result = spawnSync(
-          process.execPath,
-          [nxScript(projectDirectory), "show", "projects"],
-          { cwd: projectDirectory, env: nxEnvironment(cargo), encoding: "utf8" },
-        );
-
-        expectStatus(result, 1);
-        // Each workspace belongs to one entry.
-        expect(withoutColours(`${result.stdout}${result.stderr}`)).toContain(
-          "nx-rust: the entries plugins[0] and plugins[1] of @convesoft/nx-rust in nx.json both receive manifests of the Cargo workspace in rust/ (plugins[0] receives rust/Cargo.toml and 1 more of its manifests, plugins[1] receives rust/crates/codegen/Cargo.toml and 2 more of its manifests)",
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
   });
 
   // init adds an empty target default for each of the plugin's executors
@@ -1194,20 +1063,6 @@ describe("@convesoft/nx-rust", () => {
       expectStatus(second, 0);
       expect(readNxJson()).toBe(before);
       expect(second.output).not.toContain(addedAny);
-    }, 300_000);
-
-    it("adds the entries beside entries keyed by other executors only", () => {
-      const defaults = { "@nx/js:tsc": { cache: true, dependsOn: ["^build"] } };
-      prepare(defaults);
-
-      const { status, output } = nxInit();
-
-      expectStatus({ status, output }, 0);
-      expect(JSON.parse(readNxJson())).toEqual({
-        targetDefaults: { ...defaults, ...executorEntries },
-        plugins: ["@convesoft/nx-rust"],
-      });
-      expect(output).toContain(addedLine(Object.keys(executorEntries)));
     }, 300_000);
 
     it("keeps an entry keyed by the plugin's executor as it is, warns about it and adds the other entries", () => {

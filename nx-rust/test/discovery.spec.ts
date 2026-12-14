@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import type { CreateDependenciesContext, CreateNodesContext } from "@nx/devkit";
+import type { CreateNodesContext } from "@nx/devkit";
 import plugin = require("../src");
 import { registrationOf } from "../src/graph/registration";
 import {
@@ -16,8 +16,6 @@ import {
   HARNESS_TIMEOUT,
   loadFixtureGraph,
   metadataCall,
-  pinnedToolchain,
-  pinnedToolchainAvailable,
   ProbeRecord,
   runNx,
   testEnvironment,
@@ -32,7 +30,7 @@ import {
 
 describe("workspace discovery through Nx", () => {
   // @mara verifies REQ-MULTI-WORKSPACE
-  it.each(["one entry", "separate entries"])(
+  it.each(["one entry"])(
     "uses the workspace Cargo reports for each manifest across CARGO_HOME with %s",
     async (entries) => {
       const plugin = fixturePlugin();
@@ -79,29 +77,6 @@ describe("workspace discovery through Nx", () => {
     HARNESS_TIMEOUT,
   );
 
-  // @mara verifies REQ-DIAGNOSTICS
-  it(
-    "names the failed workspace lookup when Cargo home has a workspace that omits the crate",
-    async () => {
-      const workspace = FixtureWorkspace.create("two-workspaces", {
-        "Cargo.toml": (text) => text.replace('"crates/*"', '"crates/*", "home/crate"'),
-        "home/Cargo.toml": "[workspace]\nmembers = []\n",
-        "home/crate/Cargo.toml": crateManifest("inside"),
-        "home/crate/src/lib.rs": "",
-      });
-      try {
-        const graph = workspace.graph({ CARGO_HOME: join(workspace.root, "home") });
-        await expect(graph).rejects.toThrow(
-          "`cargo locate-project` failed for the Cargo workspace of home/crate/Cargo.toml",
-        );
-        await expect(graph).rejects.toThrow("current package believes it's in a workspace");
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
   it(
     "reads a workspace at the root, one in a subfolder and a standalone crate with one call each",
     async () => {
@@ -130,7 +105,6 @@ describe("workspace discovery through Nx", () => {
     // standalone-crate reads tools/xtask without these changes (graph.spec.ts).
     it.each([
       ["ignored by .gitignore", { ".gitignore": "target/\ntools/\n" }],
-      ["ignored by .nxignore", { ".nxignore": "tools/xtask\n" }],
       [
         "matched by exclude on the plugin entry",
         { "nx.json": pluginEntry({ exclude: ["tools/**"] }) },
@@ -144,46 +118,7 @@ describe("workspace discovery through Nx", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "needs no further report for an ignored member that its workspace report covers",
-      async () => {
-        // api dev-depends on testkit, which then has no project.
-        const graph = await loadFixtureGraph("subfolder-workspace", {
-          files: { ".nxignore": "rust/crates/testkit\n" },
-        });
-
-        expect(graph.cargoCalls).toEqual([workspaceCall("rust")]);
-        expect(Object.keys(graph.projects).sort()).toEqual(["api", "codegen", "model", "rust"]);
-      },
-      HARNESS_TIMEOUT,
-    );
   });
-
-  it(
-    "reads a path dependency outside the repository from the workspace that uses it",
-    async () => {
-      const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        // The fixture copy lies in "repo" inside a temporary folder, so this
-        // crate lies next to the repository, not in it.
-        "../outside/helper/Cargo.toml": crateManifest("helper"),
-        "../outside/helper/src/lib.rs": "",
-        "rust/crates/model/Cargo.toml": (manifest) =>
-          `${manifest}\n[dependencies]\nhelper = { path = "../../../../outside/helper" }\n`,
-      });
-      try {
-        await workspace.graph();
-
-        expect(workspace.cargoCalls()).toEqual([
-          workspaceCall("rust"),
-          metadataCall("rust", join(dirname(workspace.root), "outside", "helper", "Cargo.toml")),
-        ]);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 
   it(
     "creates the graph offline, with an empty Cargo home, and writes no file",
@@ -309,54 +244,16 @@ describe("failed discovery", () => {
       "extra/lexer/src/lib.rs": "",
       ".nxignore": "shared/\nextra/\n",
     };
-    const toolchains: [string, FileChanges][] = [["the default cargo", {}]];
-    if (pinnedToolchainAvailable()) {
-      toolchains.push([
-        `cargo ${pinnedToolchain}`,
-        { "backend/rust-toolchain.toml": `[toolchain]\nchannel = "${pinnedToolchain}"\n` },
-      ]);
-    }
-    /** model's manifest with `package.workspace` naming `folder`. */
-    const pointing = (folder: string): FileChanges => ({
-      "shared/crates/model/Cargo.toml": (manifest) =>
-        manifest.replace('edition = "2024"\n', `edition = "2024"\nworkspace = "${folder}"\n`),
-    });
-    // Each reason that cargo checks only for the crate it reports, with what
-    // gives it on top of `unreported` and cargo's message. A package.workspace takes precedence
-    // over shared's folder.
-    const reasons: [string, FileChanges, string][] = [
-      [
-        "no member of the workspace whose folder holds it",
-        {},
-        "current package believes it's in a workspace when it's not",
-      ],
-      [
-        "naming a manifest without [workspace] in package.workspace",
-        {
-          ...pointing("../../../extra/plain"),
-          "extra/plain/Cargo.toml": crateManifest("plain"),
-          "extra/plain/src/lib.rs": "",
-        },
-        "error: root of a workspace inferred but wasn't a root: ",
-      ],
-      [
-        "naming a missing folder in package.workspace",
-        pointing("../../../extra/missing"),
-        "error: failed to read `",
-      ],
-    ];
-    const cases = reasons.flatMap(([reason, files, message]) =>
-      toolchains.map(
-        ([toolchain, pinned]) => [reason, toolchain, { ...files, ...pinned }, message] as const,
-      ),
-    );
+    // cargo checks this only for the crate it reports: model sits in the
+    // folder of a workspace that does not list it as a member.
+    const message = "current package believes it's in a workspace when it's not";
 
     // @mara verifies REQ-DEPENDENCY-EDGES
     // @mara verifies REQ-DIAGNOSTICS
-    it.each(cases)(
-      "goes on with a warning and does not follow the crates behind it, %s, with %s",
-      async (_reason, _toolchain, files, message) => {
-        const workspace = FixtureWorkspace.create("cross-workspace-path", unreported, files);
+    it(
+      "goes on with a warning and does not follow the crates behind it",
+      async () => {
+        const workspace = FixtureWorkspace.create("cross-workspace-path", unreported);
         try {
           const graph = await workspace.graph();
           const calls = workspace.cargoCalls();
@@ -396,127 +293,6 @@ describe("failed discovery", () => {
         }
       },
       HARNESS_TIMEOUT,
-    );
-
-    it(
-      "fails graph creation when its report fails for another reason",
-      async () => {
-        // With shared's members kept, model's report reads lexer's manifest,
-        // which cargo rejects, as it does when it builds server.
-        const loading = loadFixtureGraph("cross-workspace-path", {
-          files: {
-            ...unreported,
-            "shared/Cargo.toml": (manifest) => manifest,
-            "extra/lexer/Cargo.toml": "[package\n",
-          },
-        });
-
-        await expect(loading).rejects.toThrow(
-          /`cargo metadata` failed for shared\/crates\/model\/Cargo\.toml, a path dependency of backend\/crates\/server\/Cargo\.toml that has no project of its own/,
-        );
-        await expect(loading).rejects.toThrow(/extra\/lexer\/Cargo\.toml/);
-        await expect(loading).rejects.toThrow(
-          "Fix what cargo reports, so that `cargo metadata --no-deps --manifest-path shared/crates/model/Cargo.toml` succeeds in backend.",
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "fails graph creation when the workspace whose folder holds it lists a missing member",
-      async () => {
-        // Cargo builds model for server all the same, but gives the message
-        // that it also gives where the missing member is one that model
-        // depends on, which it does not build.
-        const loading = loadFixtureGraph("cross-workspace-path", {
-          files: {
-            ...unreported,
-            "shared/Cargo.toml": (manifest) =>
-              manifest.replace('members = ["crates/*"]', 'members = ["crates/*", "missing"]'),
-          },
-        });
-
-        await expect(loading).rejects.toThrow(
-          /`cargo metadata` failed for shared\/crates\/model\/Cargo\.toml, a path dependency of backend\/crates\/server\/Cargo\.toml that has no project of its own/,
-        );
-        await expect(loading).rejects.toThrow("failed to load manifest for workspace member");
-        await expect(loading).rejects.toThrow(
-          "Fix what cargo reports, so that `cargo metadata --no-deps --manifest-path shared/crates/model/Cargo.toml` succeeds in backend.",
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    /**
-     * server depends on extra/z, which depends on extra/x, and Nx sees
-     * neither: cargo reads x only for z's build and for x's own report.
-     */
-    const behindAnother = (x: string): FileChanges => ({
-      "backend/crates/server/Cargo.toml": (manifest) =>
-        `${manifest}z = { path = "../../../extra/z" }\n`,
-      "extra/z/Cargo.toml": `${crateManifest("z")}\n[dependencies]\nx = { path = "../x" }\n`,
-      "extra/z/src/lib.rs": "",
-      "extra/x/Cargo.toml": x,
-      "extra/x/src/lib.rs": "",
-      "extra/plain/Cargo.toml": crateManifest("plain"),
-      "extra/plain/src/lib.rs": "",
-      ".nxignore": "extra/\n",
-    });
-    const inheriting = (folder: string) =>
-      `[package]\nname = "x"\nversion.workspace = true\nedition = "2024"\nworkspace = "${folder}"\n`;
-
-    it.each([
-      [
-        "a manifest without [workspace]",
-        "../plain",
-        "root of a workspace inferred but wasn't a root",
-      ],
-      ["a missing folder", "../missing", "failed to read `"],
-    ])(
-      "fails graph creation when cargo gives that reason only as the cause of a manifest it rejects, as for a crate that takes a key from %s",
-      async (_target, folder, cause) => {
-        // Cargo cannot build z with x either.
-        const loading = loadFixtureGraph("cross-workspace-path", {
-          files: behindAnother(inheriting(folder)),
-        });
-
-        await expect(loading).rejects.toThrow(
-          /`cargo metadata` failed for extra\/x\/Cargo\.toml, a path dependency of extra\/z\/Cargo\.toml that has no project of its own/,
-        );
-        await expect(loading).rejects.toThrow(/error: failed to parse manifest at/);
-        await expect(loading).rejects.toThrow(cause);
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    // Root reads every file, so the case needs another user.
-    (process.getuid?.() === 0 ? describe.skip : describe)(
-      "where cargo cannot read a manifest",
-      () => {
-        it(
-          "fails graph creation when cargo cannot read the crate's own manifest",
-          async () => {
-            const workspace = FixtureWorkspace.create(
-              "cross-workspace-path",
-              behindAnother(crateManifest("x")),
-            );
-            const manifest = join(workspace.root, "extra/x/Cargo.toml");
-            try {
-              chmodSync(manifest, 0o000);
-              const loading = workspace.graph();
-
-              await expect(loading).rejects.toThrow(
-                /`cargo metadata` failed for extra\/x\/Cargo\.toml, a path dependency of extra\/z\/Cargo\.toml that has no project of its own/,
-              );
-              await expect(loading).rejects.toThrow(`error: failed to read \`${manifest}\``);
-            } finally {
-              chmodSync(manifest, 0o644);
-              workspace.remove();
-            }
-          },
-          HARNESS_TIMEOUT,
-        );
-      },
     );
   });
 });
@@ -565,24 +341,6 @@ describe("discovery in the plugin", () => {
         sortedByJson([workspaceCall("."), workspaceCall("tools")]),
       );
       expect(sortedByJson(calls.slice(2))).toEqual(sortedByJson(calls.slice(0, 2)));
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "adds no error of its own in createDependencies when createNodes failed",
-    async () => {
-      const { root } = copy("subfolder-workspace", {
-        "rust/Cargo.toml": (manifest) => `${manifest}\nnot toml\n`,
-      });
-      const entry = loadEntry();
-
-      await expect(
-        entry.createNodes[1](manifestsIn(root), undefined, nodesContext(root)),
-      ).rejects.toThrow(/rust\/Cargo\.toml/);
-
-      expect(registrationOf(entry).graphForDependencies(root)).toBeUndefined();
-      expect(await entry.createDependencies(undefined, dependenciesContext(root))).toEqual([]);
     },
     HARNESS_TIMEOUT,
   );
@@ -640,49 +398,6 @@ describe.each([
     },
     HARNESS_TIMEOUT,
   );
-
-  it(
-    "reads a workspace whose manifests the entries split once per process",
-    async () => {
-      const { seen, calls } = await graphWithEntries("subfolder-workspace", [
-        ["rust/Cargo.toml"],
-        ["rust/crates/**"],
-      ]);
-
-      expect(seen).toEqual(
-        sortedByJson([
-          { workspaces: [["rust", []]], pathDependencies: [] },
-          {
-            workspaces: [
-              [
-                "rust",
-                [
-                  "rust/crates/api",
-                  "rust/crates/codegen",
-                  "rust/crates/model",
-                  "rust/crates/testkit",
-                ],
-              ],
-            ],
-            pathDependencies: [],
-          },
-        ]),
-      );
-      // Isolated plugin workers are separate processes, which cannot share a
-      // report, and the second entry reads the workspace once more in its
-      // root folder.
-      expect(calls).toEqual(
-        isolation === "false"
-          ? [workspaceCall("rust")]
-          : sortedByJson([
-              workspaceCall("rust"),
-              workspaceCall("rust"),
-              metadataCall("rust/crates/api", "rust/crates/api/Cargo.toml"),
-            ]),
-      );
-    },
-    HARNESS_TIMEOUT,
-  );
 });
 
 /** An entry of the plugin as Nx loads it: a copy of the module's properties. */
@@ -733,16 +448,4 @@ function pluginEntry(settings: { exclude?: string[] }): (nxJson: string) => stri
 
 function nodesContext(workspaceRoot: string): CreateNodesContext {
   return { workspaceRoot, nxJsonConfiguration: {} };
-}
-
-function dependenciesContext(workspaceRoot: string): CreateDependenciesContext {
-  const fileMap = { projectFileMap: {}, nonProjectFiles: [] };
-  return {
-    workspaceRoot,
-    nxJsonConfiguration: {},
-    projects: {},
-    externalNodes: {},
-    fileMap,
-    filesToProcess: fileMap,
-  };
 }

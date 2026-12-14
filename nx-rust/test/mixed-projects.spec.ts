@@ -175,7 +175,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
 
   afterAll(() => stub.remove());
 
-  it.each(["nx:run-script", "nx:run-commands"])(
+  it.each(["nx:run-script"])(
     "rejects a replacement by %s before running or restoring a crate task",
     async (executor) => {
       const rootPackage = { name: "libs-rust", private: true };

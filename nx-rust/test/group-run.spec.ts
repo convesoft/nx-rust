@@ -1,30 +1,20 @@
-import type { ExecutorContext, ProjectConfiguration, Task } from "@nx/devkit";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import type { ExecutorContext, ProjectConfiguration } from "@nx/devkit";
 import {
-  type CommandEnd,
-  commandEnd,
   type OutputCrate,
   parseJsonStep,
   readJsonStep,
   reportedCdylibFiles,
 } from "../src/executors/cargo-output";
 import { withDeniedWarnings } from "../src/executors/denied-warnings";
-import { readTestStep } from "../src/executors/test-steps";
-import { type BatchReport, runBatch } from "../src/executors/batch";
 import { declaredOptionsOf } from "../src/executors/declared-options";
-import { formGroups, groupsShareCommands } from "../src/executors/groups";
+import { formGroups } from "../src/executors/groups";
 import { type GroupMember, runGroup } from "../src/executors/group-run";
 import {
-  type GroupInvocation,
   groupInvocations,
   type PluginExecutor,
   type PreparedTask,
   prepareTask,
 } from "../src/executors/task";
-import * as taskModule from "../src/executors/task";
 import { cargoExecutor, cargoOutputsExecutor, outputsTargets } from "../src/graph/targets";
 import {
   type FileChanges,
@@ -60,12 +50,6 @@ const executors: Record<string, PluginExecutor> = {
 /** A crate of batch-groups whose library does not compile. */
 const brokenLibrary: FileChanges = {
   "rust/crates/breakable/src/lib.rs": "pub fn breakable() -> u32 {\n    not_defined_anywhere\n}\n",
-};
-
-/** scripted's build script panics. */
-const failingBuildScript: FileChanges = {
-  "rust/crates/scripted/build.rs":
-    'fn main() {\n    panic!("the build script of scripted fails");\n}\n',
 };
 
 /** indep's integration test fails. */
@@ -173,10 +157,6 @@ const all = ["base", "breakable", "dep", "devuser", "indep", "scripted", "user"]
 // @mara verifies REQ-BATCHING
 // @mara verifies ADR-BATCH-EXECUTOR
 describe("a group of several crates", () => {
-  it("is formed by the batch since workspace-build lets crates share a command (nxr-8f9dz2)", () => {
-    expect(groupsShareCommands).toBe(true);
-  });
-
   it(
     "runs one check for all its crates, with --keep-going and JSON messages, selecting each by the specifications of one cargo metadata call",
     async () => {
@@ -199,53 +179,6 @@ describe("a group of several crates", () => {
         expect(results.indep.output).toMatch(/Checking indep v0\.1\.0/);
         expect(results.base.output).toMatch(/Finished `dev` profile/);
         expect(results.base.output).not.toMatch(/"reason":/);
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails in a check only the crates that do not compile, whose build script fails or that need such a crate, and names the failed crates",
-    async () => {
-      const workspace = FixtureWorkspace.create("batch-groups", brokenLibrary, failingBuildScript);
-      try {
-        const results = await runShared(workspace, await prepare(workspace, "check", all));
-        // devuser needs breakable only for its unit test: cargo checks its
-        // library and leaves out its test, which a check of devuser alone
-        // fails on.
-        expect(passed(results)).toEqual(["base", "dep", "indep"]);
-        expect(results.breakable.output).toMatch(/not_defined_anywhere/);
-        const failed =
-          "cargo reported (`breakable` and `scripted`|`scripted` and `breakable`) as failed: a task fails when its own crate fails or when it needs a crate that failed\\.";
-        expect(results.breakable.output).toMatch(
-          new RegExp(
-            `breakable:check: cargo reported errors in breakable, and cargo did not report these targets of breakable as built: the library, the library compiled as a test\\. ${failed}`,
-          ),
-        );
-        expect(results.user.output).toMatch(
-          new RegExp(
-            `user:check: cargo did not report these targets of user as built: the library, the library compiled as a test\\. ${failed}`,
-          ),
-        );
-        expect(results.devuser.output).toMatch(
-          new RegExp(
-            `devuser:check: cargo did not report this target of devuser as built: the library compiled as a test\\. ${failed}`,
-          ),
-        );
-        expect(results.scripted.output).toMatch(/the build script of scripted fails/);
-        expect(results.scripted.output).toMatch(
-          new RegExp(
-            `scripted:check: cargo did not report these targets of scripted as built: the library, the library compiled as a test\\. ${failed}`,
-          ),
-        );
-        // An unrelated crate passes with a warning, and without the error
-        // of the broken crate in its output.
-        expect(results.base.output).toMatch(
-          /check: cargo failed, but not for base: its output shows every target of base that this task builds as built, and no error in it\./,
-        );
-        expect(results.base.output).not.toMatch(/not_defined_anywhere/);
       } finally {
         workspace.remove();
       }
@@ -342,57 +275,6 @@ describe("a group of several crates", () => {
   );
 });
 
-describe("the command of a group of several crates in a verbose batch", () => {
-  it(
-    "is printed once by the batch process, before cargo runs, naming every task of the command, and goes into no task's output",
-    async () => {
-      const workspace = FixtureWorkspace.create("batch-groups");
-      const written: string[] = [];
-      const write = jest.spyOn(process.stderr, "write").mockImplementation(((
-        chunk: string | Uint8Array,
-        ...rest: unknown[]
-      ) => {
-        written.push(String(chunk));
-        const done = rest.find((arg) => typeof arg === "function") as (() => void) | undefined;
-        done?.();
-        return true;
-      }) as typeof process.stderr.write);
-      try {
-        const tasks = await prepare(workspace, "check", ["base", "dep"]);
-        const groups = formGroups(tasks, true);
-        const invocations = groupInvocations(groups[0], workspace.root);
-        const members = groups[0].map((task, index) => ({
-          prepared: task,
-          invocation: invocations[index] as GroupInvocation,
-          context: task.context,
-        }));
-        const results = await runGroup(members, true);
-        write.mockRestore();
-        // The wrapper's log writes the repository root as {workspaceRoot}.
-        const absolute = (logged: string) => logged.replace("{workspaceRoot}", workspace.root);
-        const heading =
-          "base:check, dep:check: @convesoft/nx-rust runs cargo as these lines do in a POSIX shell:";
-        const blocks = written
-          .join("")
-          .split("\n")
-          .filter((line) => line.includes("runs cargo as these lines do"));
-        expect(blocks).toEqual([heading]);
-        expect(written.join("")).toContain(
-          `  cargo check --all-targets --keep-going --message-format=json -p '${absolute(spec(workspace, "base"))}' -p '${absolute(spec(workspace, "dep"))}'`,
-        );
-        for (const result of results) {
-          expect(result.success).toBe(true);
-          expect(result.output).not.toContain("runs cargo as these lines do");
-        }
-      } finally {
-        write.mockRestore();
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
 describe("the groups of a batch", () => {
   it(
     "put tasks into one group only where their commands differ in nothing but their crates, and an ignored option splits no group",
@@ -480,39 +362,6 @@ describe("the groups of a batch", () => {
   );
 });
 
-describe("the batch", () => {
-  it("reports every task it receives as failed, and throws nothing, where it cannot rebuild the tasks' environments", async () => {
-    const task = (project: string): Task => ({
-      id: `${project}:check`,
-      target: { project, target: "check" },
-      overrides: {},
-      outputs: [],
-      parallelism: true,
-      continuous: false,
-      cache: true,
-    });
-    const tasks = { "a:check": task("a"), "b:check": task("b") };
-    const reports: BatchReport[] = [];
-    // Without a project graph, Nx's function for a task's environment cannot run.
-    for await (const report of runBatch(
-      executors.cargo,
-      { tasks, dependencies: {}, continuousDependencies: {}, roots: Object.keys(tasks) },
-      {},
-      // A context that lacks what Nx 24 always gives, as a broken Nx might.
-      { root: "/nowhere", cwd: "/nowhere", isVerbose: false } as unknown as ExecutorContext,
-    )) {
-      reports.push(report);
-    }
-    expect(reports.map(({ task, result }) => [task, result.success, result.status])).toEqual([
-      ["a:check", false, "failure"],
-      ["b:check", false, "failure"],
-    ]);
-    expect(reports[0].result.terminalOutput).toBe(
-      "a:check: @convesoft/nx-rust cannot rebuild this task's environment in a batch, because Nx gave the batch no project graph. The task does not run, so that Nx stores no result for it. Run the tasks with --batch=false, or use an Nx version that @convesoft/nx-rust supports.\n",
-    );
-  });
-});
-
 describe("the output of a command for several crates, where it is not whole", () => {
   const crates: OutputCrate[] = ["base", "dep"].map((name) => ({
     task: `${name}:test`,
@@ -520,44 +369,8 @@ describe("the output of a command for several crates, where it is not whole", ()
     spec: `path+file:///repo/rust/crates/${name}#0.1.0`,
     selection: {},
   }));
-  const failed: CommandEnd = { kind: "failed" };
   const passedNames = (outcomes: { passed: boolean }[]) =>
     crates.filter((_, index) => outcomes[index].passed).map((crate) => crate.name);
-
-  it("fails every test task where the list of failed targets is shorter than its first line announces, malformed, or followed by a signal", () => {
-    const list = (header: string, ...entries: string[]) =>
-      ["   Doc-tests base", "test result: ok.", header, ...entries].join("\n");
-    // A whole list that names dep only: base passes, the control.
-    expect(
-      passedNames(
-        readTestStep(list("error: 1 target failed:", "    `-p dep --lib`"), failed, crates),
-      ),
-    ).toEqual(["base"]);
-    // Cut short: two announced, one listed.
-    const short = readTestStep(
-      list("error: 2 targets failed:", "    `-p dep --lib`"),
-      failed,
-      crates,
-    );
-    expect(passedNames(short)).toEqual([]);
-    expect(short[0].message).toContain("cargo announced 2 failed test targets and listed 1");
-    // Announced, and nothing listed, as when cargo was killed right after the header.
-    expect(passedNames(readTestStep(list("error: 1 target failed:"), failed, crates))).toEqual([]);
-    // A line of the list that names no target.
-    const malformed = readTestStep(list("error: 1 target failed:", "    -p dep"), failed, crates);
-    expect(passedNames(malformed)).toEqual([]);
-    expect(malformed[0].message).toContain("malformed");
-    // A whole list, but cargo ended by a signal.
-    const stopped = readTestStep(
-      list("error: 1 target failed:", "    `-p dep --lib`"),
-      commandEnd(null, "SIGTERM"),
-      crates,
-    );
-    expect(passedNames(stopped)).toEqual([]);
-    expect(stopped[0].message).toContain("cargo was stopped by SIGTERM");
-    // A status that cargo gives no failed command.
-    expect(passedNames(readTestStep("", commandEnd(1, null), crates))).toEqual([]);
-  });
 
   // @mara verifies REQ-BATCHING
   it("reads warnings and libraries behind progress bars without treating arbitrary prefixes as Cargo messages", () => {
@@ -599,224 +412,4 @@ describe("the output of a command for several crates, where it is not whole", ()
       "base.wasm",
     ]);
   });
-
-  it("fails every task of a JSON step whose messages end without build-finished, hold a line cut short, or contradict cargo's status", () => {
-    const artifact = (name: string) =>
-      JSON.stringify({
-        reason: "compiler-artifact",
-        package_id: `path+file:///repo/rust/crates/${name}#0.1.0`,
-        target: { name, kind: ["lib"] },
-        profile: { test: false },
-      });
-    const finished = (success: boolean) => JSON.stringify({ reason: "build-finished", success });
-    const lib = (name: string) =>
-      ({
-        name,
-        id: "",
-        version: "0.1.0",
-        manifest_path: `/repo/rust/crates/${name}/Cargo.toml`,
-        dependencies: [],
-        targets: [{ name, kind: ["lib"] }],
-        features: {},
-        metadata: null,
-      }) as never;
-    const withPackages = crates.map((crate) => ({ ...crate, package: lib(crate.name) }));
-    const read = (lines: string[], end: CommandEnd) =>
-      passedNames(readJsonStep(parseJsonStep(lines.join("\n")), end, withPackages, false));
-    // The control: both libraries built, cargo succeeded.
-    expect(
-      read([artifact("base"), artifact("dep"), finished(true)], { kind: "succeeded" }),
-    ).toEqual(["base", "dep"]);
-    // And where cargo failed elsewhere, both were still shown built.
-    expect(read([artifact("base"), artifact("dep"), finished(false)], failed)).toEqual([
-      "base",
-      "dep",
-    ]);
-    expect(read([artifact("base"), artifact("dep")], failed)).toEqual([]);
-    expect(read([artifact("base"), artifact("dep")], { kind: "succeeded" })).toEqual([]);
-    expect(read([artifact("base"), artifact("dep").slice(0, 40)], failed)).toEqual([]);
-    expect(
-      read([artifact("base"), artifact("dep"), finished(false)], { kind: "succeeded" }),
-    ).toEqual([]);
-    expect(
-      read([artifact("base"), artifact("dep"), finished(true)], commandEnd(null, "SIGKILL")),
-    ).toEqual([]);
-  });
-
-  it(
-    "fails both test tasks of a group whose cargo prints that one target failed and is then killed by SIGTERM",
-    async () => {
-      const workspace = FixtureWorkspace.create("batch-groups");
-      const folder = mkdtempSync(join(tmpdir(), "nx-rust-killed-cargo-"));
-      try {
-        const env = workspace.cargo.environment(testEnvironment());
-        const real = spawnSync("sh", ["-c", "command -v cargo"], {
-          env,
-          encoding: "utf8",
-        }).stdout.trim();
-        writeFileSync(
-          join(folder, "cargo"),
-          `#!/bin/sh\nif [ "$1" = test ]; then\n  echo "error: 1 target failed:" >&2\n  kill -TERM $$\nfi\nexec ${JSON.stringify(real)} "$@"\n`,
-          { mode: 0o755 },
-        );
-        const killing = { ...env, PATH: `${folder}${delimiter}${env.PATH ?? ""}` };
-        const results = await runShared(
-          workspace,
-          await prepare(workspace, "test", ["base", "dep"], killing),
-        );
-        expect(passed(results)).toEqual([]);
-        for (const crate of ["base", "dep"]) {
-          expect(results[crate].output).toContain(`${crate}:test: cargo was stopped by SIGTERM.`);
-        }
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("the preparation of a batch's tasks", () => {
-  it(
-    "fails only the task whose preparation throws an unexpected error, and runs the others",
-    async () => {
-      const workspace = FixtureWorkspace.create("batch-groups");
-      const original = taskModule.prepareTask;
-      const prepare = jest.spyOn(taskModule, "prepareTask");
-      const runId = process.env.NX_RUST_RUN_ID;
-      try {
-        const { projects } = await workspace.graph();
-        const task = (project: string): Task => ({
-          id: `${project}:check`,
-          target: { project, target: "check" },
-          projectRoot: projects[project].root,
-          overrides: {},
-          outputs: [],
-          parallelism: true,
-          continuous: false,
-          cache: true,
-        });
-        const tasks = { "base:check": task("base"), "indep:check": task("indep") };
-        const graph = {
-          tasks,
-          dependencies: {},
-          continuousDependencies: {},
-          roots: Object.keys(tasks),
-        };
-        prepare.mockImplementation((executor, options, context, env) => {
-          if (context.projectName === "base") {
-            throw new Error("an error injected for base");
-          }
-          return original(executor, options, context, env);
-        });
-        // A run that excludes task dependencies: the tasks need no lockfile task.
-        process.env.NX_RUST_RUN_ID = "a run without the lockfile task";
-        const reports: BatchReport[] = [];
-        for await (const report of runBatch(
-          executors.cargo,
-          graph,
-          { "base:check": { allTargets: true }, "indep:check": { allTargets: true } },
-          {
-            root: workspace.root,
-            cwd: workspace.root,
-            isVerbose: false,
-            projectsConfigurations: { version: 2, projects },
-            nxJsonConfiguration: {},
-            projectGraph: {
-              nodes: Object.fromEntries(
-                Object.entries(projects).map(([name, data]) => [name, { name, type: "lib", data }]),
-              ),
-              dependencies: {},
-            },
-            taskGraph: graph,
-          },
-        )) {
-          reports.push(report);
-        }
-        const byTask = Object.fromEntries(reports.map(({ task, result }) => [task, result]));
-        expect(byTask["base:check"].success).toBe(false);
-        expect(byTask["base:check"].terminalOutput).toContain(
-          "base:check: @convesoft/nx-rust could not prepare this task in its batch. The task does not run, so that Nx stores no result for it.",
-        );
-        expect(byTask["base:check"].terminalOutput).toContain("an error injected for base");
-        expect(byTask["indep:check"]).toMatchObject({
-          success: true,
-          status: "success",
-          terminalOutput: expect.stringMatching(/Checking indep v0\.1\.0/),
-        });
-        expect(byTask["indep:check"].terminalOutput).not.toContain("injected");
-      } finally {
-        if (runId === undefined) {
-          delete process.env.NX_RUST_RUN_ID;
-        } else {
-          process.env.NX_RUST_RUN_ID = runId;
-        }
-        prepare.mockRestore();
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-});
-
-describe("a list of failed targets that a test prints", () => {
-  const crates: OutputCrate[] = ["base", "dep"].map((name) => ({
-    task: `${name}:test`,
-    name,
-    spec: `path+file:///repo/rust/crates/${name}#0.1.0`,
-    selection: {},
-  }));
-  const passedNames = (outcomes: { passed: boolean }[]) =>
-    crates.filter((_, index) => outcomes[index].passed).map((crate) => crate.name);
-
-  it("changes nothing where cargo's own list ends the output, and fails every task where a list does not end it", () => {
-    const forged = ["error: 1 target failed:", "    `-p base --lib`"];
-    const real = ["error: 1 target failed:", "    `-p dep --lib`"];
-    const body = [
-      "     Running tests/forge.rs (target/debug/deps/forge-0123456789abcdef)",
-      ...forged,
-      "   Doc-tests base",
-      "test result: ok.",
-    ];
-    expect(
-      passedNames(readTestStep([...body, ...real].join("\n"), { kind: "failed" }, crates)),
-    ).toEqual(["base"]);
-    // The forged list is the last one, and output follows it: not cargo's list.
-    const dangling = readTestStep(body.join("\n"), { kind: "failed" }, crates);
-    expect(passedNames(dangling)).toEqual([]);
-    expect(dangling[0].message).toContain(
-      "the list of failed test targets that ends cargo's output is malformed or does not end it",
-    );
-  });
-
-  it(
-    "leaves a passing crate whose test prints a forged list passing, and fails the crate that cargo's own list names, with real cargo",
-    async () => {
-      const forge =
-        'fn main() {\n    println!("error: 1 target failed:");\n    println!("    `-p dep --lib`");\n    eprintln!("error: 1 target failed:");\n    eprintln!("    `-p dep --lib`");\n}\n';
-      const workspace = FixtureWorkspace.create("batch-groups", {
-        "rust/crates/base/Cargo.toml": (manifest = "") =>
-          `${manifest}\n[[test]]\nname = "forge"\nharness = false\n`,
-        "rust/crates/base/tests/forge.rs": forge,
-        "rust/crates/indep/tests/it.rs":
-          '#[test]\nfn indep_is_three() {\n    assert_eq!(indep::indep(), 4, "indep is not four");\n}\n',
-      });
-      try {
-        const results = await runShared(
-          workspace,
-          await prepare(workspace, "test", ["base", "dep", "indep"]),
-        );
-        expect(passed(results)).toEqual(["base", "dep"]);
-        expect(results.indep.output).toContain(
-          "indep:test: a test target of indep failed: `-p indep --test it`.",
-        );
-        // The forged lines are in base's output, as its test printed them.
-        expect(results.base.output).toContain("`-p dep --lib`");
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
 });

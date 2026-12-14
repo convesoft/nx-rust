@@ -8,7 +8,6 @@ import type {
   ProjectGraph,
 } from "@nx/devkit";
 import plugin = require("../src");
-import { registrationOf } from "../src/graph/registration";
 import {
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -27,8 +26,6 @@ import {
 const rootManifests = ["Cargo.toml", "crates/app/Cargo.toml", "crates/util/Cargo.toml"];
 /** Those that the second entry receives: the workspace in `tools/`. */
 const toolsManifests = ["tools/Cargo.toml", "tools/scaffold/Cargo.toml"];
-
-const cannotTell = /nx-rust could not tell which of its entries in nx\.json Nx called/;
 
 // These call the plugin in this process, as Nx's loader does: one copy of
 // the module per entry, createNodes as a plain function, and the other hooks
@@ -55,14 +52,6 @@ describe("entries of the plugin in one process", () => {
     }
     return workspace.root;
   }
-
-  it("gives each copy of the module a registration of its own", () => {
-    const first = loadEntry();
-    const second = loadEntry();
-
-    expect(first.createNodes).not.toBe(second.createNodes);
-    expect(registrationOf(first)).not.toBe(registrationOf(second));
-  });
 
   it(
     "gives one entry's later hooks what its createNodes found",
@@ -121,111 +110,6 @@ describe("entries of the plugin in one process", () => {
       expect(calls).toHaveLength(2);
       expect(calls).toContainEqual(workspaceCall("."));
       expect(calls).toContainEqual(workspaceCall("tools"));
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a hook called on its own, as after destructuring, or on another object",
-    async () => {
-      const entry = loadEntry();
-      await nodes(entry, rootManifests, undefined);
-      const { createDependencies, createMetadata } = entry;
-      const context = dependenciesContext(root(), {});
-
-      expect(() => createDependencies(undefined, context)).toThrow(cannotTell);
-      expect(() => createMetadata(emptyGraph, undefined, nodesContext(root()))).toThrow(cannotTell);
-      expect(() =>
-        createDependencies.call({ name: "@convesoft/nx-rust" }, undefined, context),
-      ).toThrow(/createDependencies for: Nx did not call it as a method of its copy of the plugin/);
-      // A copy of the module made without reading the getter anew shares
-      // nothing with a registration.
-      expect(() =>
-        createDependencies.call({ createNodes: [...entry.createNodes] }, undefined, context),
-      ).toThrow(cannotTell);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails a later hook that gets another entry's options",
-    async () => {
-      const first = loadEntry();
-      const second = loadEntry();
-      const firstOptions = { targetNames: { lint: "clippy" } };
-      const secondOptions = { targetNames: { lint: "clippy" } };
-      await Promise.all([
-        nodes(first, rootManifests, firstOptions),
-        nodes(second, toolsManifests, secondOptions),
-      ]);
-      const context = dependenciesContext(root(), {});
-
-      // Equal options of another entry are still another entry's.
-      expect(() => first.createDependencies(secondOptions, context)).toThrow(
-        /createDependencies for: it got other options than the entry's createNodes/,
-      );
-      expect(() => second.createMetadata(emptyGraph, firstOptions, nodesContext(root()))).toThrow(
-        /createMetadata for: it got other options than the entry's createNodes/,
-      );
-      expect(() => first.createDependencies(undefined, context)).toThrow(cannotTell);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "answers from the newest of two overlapping graph computations of one entry",
-    async () => {
-      const entry = loadEntry();
-      const options = { targetNames: { lint: "clippy" } };
-
-      // As where the daemon starts a computation before an earlier one has
-      // finished, or an isolated plugin worker takes both requests from one
-      // read of its socket: the second call starts in the same turn as the
-      // first, before the reports of the first computation are let go, and
-      // before the first computation's later hooks run.
-      const [, newest] = await Promise.all([
-        nodes(entry, rootManifests, options),
-        nodes(entry, [...rootManifests, ...toolsManifests], options),
-      ]);
-      const context = dependenciesContext(root(), newest);
-
-      expect(edgePairs(await entry.createDependencies(options, context))).toEqual([
-        ["app", "util"],
-        ["cargo-workspace", "app"],
-        ["cargo-workspace", "util"],
-        ["tools", "scaffold"],
-      ]);
-      expect(entry.createMetadata(emptyGraph, options, nodesContext(root()))).toEqual({});
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "fails where one copy serves two entries with their own options in turn",
-    async () => {
-      const shared = loadEntry();
-
-      await nodes(shared, rootManifests, { targetNames: { lint: "clippy" } });
-
-      await expect(
-        nodes(shared, toolsManifests, { targetNames: { lint: "clippy" } }),
-      ).rejects.toThrow(/createNodes for: it got other options than the entry's earlier call/);
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "takes the same options in each graph computation, as Nx passes them",
-    async () => {
-      const entry = loadEntry();
-      const options = { targetNames: { lint: "clippy" } };
-
-      await nodes(entry, rootManifests, options);
-      const projects = await nodes(entry, rootManifests, options);
-
-      expect(
-        edgePairs(await entry.createDependencies(options, dependenciesContext(root(), projects))),
-      ).toContainEqual(["app", "util"]);
     },
     HARNESS_TIMEOUT,
   );

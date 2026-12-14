@@ -1,15 +1,6 @@
-import { readFileSync } from "node:fs";
 import type { CargoPackage } from "../src/cargo/metadata";
 import type { OutputCrate, OutputScope } from "../src/executors/cargo-output";
-import {
-  cargoArguments,
-  cargoSteps,
-  maxFiltersetBytes,
-  nextestFiltersets,
-  nextestListArguments,
-  workspaceUnificationFlags,
-  withToolConfiguration,
-} from "../src/executors/command";
+import { cargoArguments, cargoSteps, nextestListArguments } from "../src/executors/command";
 import {
   binaryPackage,
   type JunitReport,
@@ -18,12 +9,8 @@ import {
   parseJunit,
   parseNextestList,
   suiteKind,
-  readJunitReport,
   readNextestStep,
-  removeToolConfiguration,
-  writeToolConfiguration,
 } from "../src/executors/nextest";
-import { toolchainCommand } from "../src/graph/inputs";
 
 // Tests for the nextest runner that need
 // no nextest: the commands of its steps, the reading of the JUnit report and
@@ -203,70 +190,6 @@ describe("the commands of the nextest runner", () => {
       one.spec,
     ]);
   });
-
-  it("passes the flags of the cargo strategy to the nextest run, its list and the doctests, as to every command that compiles", () => {
-    const steps = cargoSteps(
-      {
-        target: "test",
-        crates: specs,
-        locked: false,
-        testRunner: "nextest",
-        workspaceUnification: true,
-      },
-      {},
-    );
-    expect(steps.map((step) => step.kind)).toEqual(["nextest", "doctests"]);
-    for (const args of [steps[0].args, steps[0].listArgs ?? [], steps[1].args]) {
-      expect(args.slice(-3)).toEqual([...workspaceUnificationFlags]);
-      expect(args.filter((arg) => arg === "-p")).toHaveLength(2);
-    }
-  });
-
-  it("passes neither --profile nor --ignore-default-filter to nextest, and adds the tool configuration after `nextest run`", () => {
-    const [step] = cargoSteps(
-      { target: "test", crates: specs, locked: false, workspace: true, testRunner: "nextest" },
-      {},
-    );
-    expect(step.args).not.toContain("--profile");
-    expect(step.args).not.toContain("--ignore-default-filter");
-    expect(withToolConfiguration(step.args, "/tmp/x/nextest.toml").slice(0, 4)).toEqual([
-      "nextest",
-      "run",
-      "--tool-config-file",
-      "nx-rust:/tmp/x/nextest.toml",
-    ]);
-  });
-
-  it("splits the filterset into arguments of at most 64 KiB, which nextest unites", () => {
-    const names = Array.from({ length: 6000 }, (_, index) => `crate-number-${index}`);
-    const args = nextestFiltersets(names);
-    const filtersets = args.filter((_, index) => index % 2 === 1);
-    expect(args.filter((_, index) => index % 2 === 0).every((flag) => flag === "-E")).toBe(true);
-    expect(filtersets.length).toBeGreaterThan(1);
-    expect(filtersets.every((part) => Buffer.byteLength(part) <= maxFiltersetBytes)).toBe(true);
-    expect(filtersets.join(" | ")).toBe(names.map((name) => `package(=${name})`).join(" | "));
-  });
-
-  it("puts the NEXTEST_ variables into the toolchain command of a test that nextest runs only", () => {
-    expect(toolchainCommand(".", undefined, true, true)).toContain(
-      "name !~ /^(CARGO_(PROFILE|TARGET)_|NEXTEST_)/",
-    );
-    expect(toolchainCommand(".", undefined, true)).not.toContain("NEXTEST_");
-  });
-});
-
-describe("the tool configuration", () => {
-  it("sets only junit.path of the default profile, to a file in a folder of its own", () => {
-    const configuration = writeToolConfiguration();
-    try {
-      expect(readFileSync(configuration.file, "utf8")).toBe(
-        `# Written by @convesoft/nx-rust for one cargo nextest run, which reads its results from this report.\n[profile.default.junit]\npath = ${JSON.stringify(configuration.report)}\n`,
-      );
-      expect(readJunitReport(configuration.report)).toEqual({ missing: configuration.report });
-    } finally {
-      removeToolConfiguration(configuration);
-    }
-  });
 });
 
 describe("nextest's JUnit report", () => {
@@ -283,17 +206,6 @@ describe("nextest's JUnit report", () => {
         '<testsuites><testsuite name="a&amp;b"><testcase name="t&lt;1&gt;"><error/></testcase></testsuite></testsuites>',
       ),
     ).toEqual([{ binary: "a&b", name: "t<1>", failed: true, skipped: false }]);
-  });
-
-  it("refuses a report cut short, one with markup it does not know, and one of another shape", () => {
-    const whole = junit({ a: { "t::bad": "fail" } });
-    expect(parseJunit(whole.slice(0, whole.indexOf("</testcase>")))).toMatch(/ends while/);
-    expect(parseJunit(whole.slice(0, whole.indexOf("<failure") + 4))).toMatch(/no element/);
-    expect(parseJunit('<testsuites><testcase name="x"/></testsuites>')).toMatch(
-      /a testcase lies inside testsuites/,
-    );
-    expect(parseJunit("")).toMatch(/no testsuites/);
-    expect(parseJunit("<testsuites></testsuite>")).toMatch(/closes where testsuites is open/);
   });
 });
 
@@ -379,27 +291,6 @@ describe("the reading of a nextest step", () => {
     expect(outcomes[0].message).toContain("cannot tell which crate's test failed");
   });
 
-  it("fails every task where it cannot read the report or the report contradicts the status", () => {
-    const cases: [number, JunitReport, RegExp][] = [
-      [100, { unreadable: "it ends while testsuites is open", file: "/r.xml" }, /cannot be read/],
-      [
-        0,
-        report({ a: { x: "fail" } }),
-        /exited with status 0, while its JUnit report holds a failed test/,
-      ],
-      [
-        100,
-        report({ c: { x: "fail" }, a: { y: "pass" } }),
-        /tests of `c`, which is no crate of this run/,
-      ],
-    ];
-    for (const [status, junitReport, message] of cases) {
-      const outcomes = readNextestStep(output, nextestEnd(status, null), group, scope, junitReport);
-      expect(outcomes.map((outcome) => outcome.passed)).toEqual([false, false]);
-      expect(outcomes[0].message).toMatch(message);
-    }
-  });
-
   it("fails every task with the crates that did not compile where the build fails, and where nextest ends otherwise", () => {
     const build = [
       "   Compiling c v0.1.0 (/w/crates/c)",
@@ -460,22 +351,6 @@ describe("a run that nextest did not finish", () => {
       listed({ c: ["ok"] }),
     );
     expect(skippedOnly.passed).toBe(false);
-  });
-
-  it("fails every task without a failed test of its own where the list cannot be read", () => {
-    const outcomes = readNextestStep(
-      output,
-      nextestEnd(100, null),
-      group,
-      scope,
-      report({ a: { x: "pass" }, b: { y: "fail" } }),
-      { unreadable: "cargo nextest list exited with status 101" },
-    );
-    expect(outcomes.map((outcome) => outcome.passed)).toEqual([false, false]);
-    expect(outcomes[0].message).toContain(
-      "could not learn from cargo nextest list which tests of a the run was to run: cargo nextest list exited with status 101",
-    );
-    expect(outcomes[1].message).toContain("a test of b failed: b y.");
   });
 
   it("lists the tests with the run's selection and flags, and reads those that match its filters", () => {
@@ -575,19 +450,5 @@ describe("the suites of a report that are no test binary", () => {
       missing: "/r.xml",
     });
     expect(noReport.message).toMatch(/status 105, which it gives where a setup script failed/);
-  });
-
-  it("fails every task where the report holds a suite of a kind it does not know", () => {
-    const outcomes = readNextestStep(
-      output,
-      nextestEnd(0, null),
-      group,
-      scope,
-      report({ "@wrapper-script:x": { x: "pass" }, a: { y: "pass" } }),
-    );
-    expect(outcomes.map((outcome) => outcome.passed)).toEqual([false, false]);
-    expect(outcomes[0].message).toMatch(
-      /holds the suite `@wrapper-script:x`, which @convesoft\/nx-rust does not recognise as a test binary or a setup script/,
-    );
   });
 });

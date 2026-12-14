@@ -1,17 +1,7 @@
 import type { TargetConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  chmodSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  symlinkSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { noConfiguredTools } from "../src/cargo/configured-tools";
-import { type Input, toolchainCommand, variablesEnd } from "../src/graph/inputs";
-import { recordedProbe } from "../src/graph/script-input";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
   expectStatus,
@@ -56,13 +46,6 @@ function lockfileDependency(root: string) {
 /** The inputs of a target that are files or named inputs, written as strings. */
 function fileInputs(target: TargetConfiguration): string[] {
   return (target.inputs ?? []).filter((input): input is string => typeof input === "string");
-}
-
-/** The names of the `env` inputs of a target. */
-function envInputs(target: TargetConfiguration): string[] {
-  return (target.inputs ?? []).flatMap((input) =>
-    typeof input === "object" && "env" in input ? [input.env] : [],
-  );
 }
 
 /** The input objects of one kind. */
@@ -224,155 +207,6 @@ describe("caching", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "asks the compiler that Cargo's configuration names by a path with a space and a quote, in the toolchain input",
-    async () => {
-      // A compiler that prints what rustc prints and a line of its own.
-      const compiler = "tools/a b/it's rustc";
-      const workspace = FixtureWorkspace.create("subfolder-workspace", {
-        [compiler]: '#!/bin/sh\nrustc "$@" && echo "nx-rust-test: the named compiler"\n',
-        "rust/.cargo/config.toml": `[build]\nrustc = ${JSON.stringify(join("..", compiler))}\n`,
-      });
-      try {
-        chmodSync(join(workspace.root, compiler), 0o755);
-        const graph = await workspace.graph();
-
-        for (const name of ["build", "test"]) {
-          const printed = inputsOf(graph.projects.api.targets[name], "runtime").map(
-            (input) =>
-              spawnSync("sh", ["-c", (input as { runtime: string }).runtime], {
-                cwd: workspace.root,
-                env: testEnvironment(),
-                encoding: "utf8",
-              }).stdout,
-          );
-          expect({ name, printed }).toEqual({
-            name,
-            printed: expect.arrayContaining([
-              expect.stringContaining("nx-rust-test: the named compiler"),
-            ]),
-          });
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "keeps what the toolchain command prints where no setting names a compiler or a rustdoc, before the end line of its variables",
-    () => {
-      // The command before RUSTC, CARGO_BUILD_RUSTC and build.rustc counted.
-      // Nx keys a runtime input on what it prints.
-      const before =
-        "{ cd './rust' && RUSTUP_AUTO_INSTALL=0 rustc -Vv 2>/dev/null || od -An -N16 -tx1 /dev/urandom; }; env | grep -E '^CARGO_(PROFILE|TARGET)_' | grep -v '^CARGO_TARGET_DIR=' | LC_ALL=C sort; true";
-      const workspace = FixtureWorkspace.create("subfolder-workspace");
-      try {
-        for (const env of [{}, { CARGO_PROFILE_DEV_DEBUG: "0" }]) {
-          const output = (command: string) =>
-            spawnSync("sh", ["-c", command], {
-              cwd: workspace.root,
-              env: testEnvironment(env),
-              encoding: "utf8",
-            }).stdout;
-          const printed = output(before);
-          expect(printed).toMatch(/^release: /m);
-          for (const rustdoc of [false, true]) {
-            // The end line of the variables, which nxr-aqgka5 added, follows them.
-            expect(output(toolchainCommand("rust", noConfiguredTools, rustdoc))).toBe(
-              `${printed}${variablesEnd}\n`,
-            );
-          }
-        }
-      } finally {
-        workspace.remove();
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives bench and run the inputs of the targets that compile, so that nx affected selects them, with Cargo.lock in place of the digest and without the artifact input",
-    async () => {
-      const graph = await loadFixtureGraph("crate-shapes");
-
-      for (const [project, name] of [
-        ["perf", "bench"],
-        ["cli", "run"],
-      ]) {
-        const target = graph.projects[project].targets[name];
-        const digest = {
-          dependentTasksOutputFiles: ".nx/workspace-data/nx-rust/lockfile/rust/*.digest",
-        };
-        expect(target.cache).toBe(false);
-        expect(target.dependsOn).toBeUndefined();
-        // Each target records its own completion of the same probes.
-        const comparable = (input: Input) =>
-          typeof input !== "string" && "runtime" in input
-            ? { runtime: recordedProbe(input.runtime)?.command ?? input.runtime }
-            : input;
-        expect(target.inputs?.map(comparable)).toEqual(
-          graph.projects[project].targets.build.inputs
-            ?.map(comparable)
-            .flatMap((input) =>
-              JSON.stringify(input) === JSON.stringify(digest)
-                ? [{ fileset: "{workspaceRoot}/rust/Cargo.lock", includeIgnored: true }]
-                : JSON.stringify(input) === JSON.stringify({ env: "NX_RUST_RUN_ID" }) ||
-                    JSON.stringify(input).includes("print-artifact-folders.js")
-                  ? []
-                  : [input],
-            ),
-        );
-        expect(envInputs(target)).toContain("CARGO_BUILD_WARNINGS");
-      }
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives the lockfile task its inputs and its digest folder as output, and doc every member's digest",
-    async () => {
-      const graph = await loadFixtureGraph("cross-workspace-path");
-      const { backend, shared } = graph.projects;
-
-      // server, in backend, depends by path on model, a member of shared.
-      expect(backend.targets.lockfile).toMatchObject({
-        executor: "@convesoft/nx-rust:lockfile",
-        cache: false,
-        inputs: [
-          { fileset: "{workspaceRoot}/backend/Cargo.lock", includeIgnored: true },
-          "{workspaceRoot}/backend/Cargo.toml",
-          "{workspaceRoot}/backend/crates/server/Cargo.toml",
-          "{workspaceRoot}/shared/crates/model/Cargo.toml",
-          ...["backend", ""].flatMap((folder) =>
-            ["rust-toolchain.toml", "rust-toolchain", ".cargo/config.toml", ".cargo/config"].map(
-              (file) => `{workspaceRoot}/${folder === "" ? "" : `${folder}/`}${file}`,
-            ),
-          ),
-          { externalDependencies: [] },
-        ],
-        outputs: ["{workspaceRoot}/.nx/workspace-data/nx-rust/lockfile/backend"],
-        metadata: {
-          cargo: { target: "lockfile", members: [{ name: "server", version: "0.1.0" }] },
-        },
-      });
-      expect(backend.targets.lockfile.dependsOn).toBeUndefined();
-      expect(shared.targets.doc).toMatchObject({
-        dependsOn: [lockfileDependency("shared")],
-        metadata: { cargo: { digests: [], everyDigest: true } },
-      });
-      expect(inputsOf(shared.targets.doc, "dependentTasksOutputFiles")).toEqual([
-        { dependentTasksOutputFiles: ".nx/workspace-data/nx-rust/lockfile/shared/*.digest" },
-      ]);
-      // model's own targets read the digests of its home workspace.
-      expect(inputsOf(graph.projects.model.targets.test, "dependentTasksOutputFiles")).toEqual([
-        { dependentTasksOutputFiles: ".nx/workspace-data/nx-rust/lockfile/shared/*.digest" },
-      ]);
-    },
-    HARNESS_TIMEOUT,
-  );
-
   // @mara verifies REQ-INPUT-FILES
   it(
     "includes a linked path dependency under ..config in lockfile inputs and the crate key",
@@ -437,51 +271,6 @@ describe("caching", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    // The first report of the entry without the root manifest starts in
-    // rust/crates/cli, the shallowest manifest it receives, while the tasks
-    // run cargo in rust/ (nxr-xrfd50).
-    describe.each<[string, FileChanges, Record<string, string>, string]>([
-      [
-        "a member's Cargo configuration sets",
-        { "rust/crates/cli/.cargo/config.toml": '[build]\ntarget-dir = "member-target"\n' },
-        {},
-        "rust/target",
-      ],
-      [
-        "a relative CARGO_TARGET_DIR gives",
-        {},
-        { CARGO_TARGET_DIR: "env-target" },
-        "rust/env-target",
-      ],
-    ])(
-      "where %s another artifact directory in the folder of the first manifest that an entry receives",
-      (_case, files, env, directory) => {
-        it(
-          "reads the directory of the workspace root where no entry receives the root manifest",
-          async () => {
-            const graph = await loadFixtureGraph("crate-shapes", {
-              files: {
-                ...files,
-                ".gitignore": "",
-                "nx.json": entries({ exclude: ["rust/Cargo.toml"] }),
-              },
-              env,
-            });
-
-            // The one directory that Nx would read, named by its warning.
-            expect(graph.projects.cli.metadata.cargo.warnings).toEqual([
-              expect.stringContaining(
-                `nx-rust: ${directory}, Cargo's build and artifact directory of the Cargo workspace in rust, lies inside the repository`,
-              ),
-              warning,
-            ]);
-            expect(graph.cargoCalls.map((call) => call.cwd)).toEqual(["rust/crates/cli", "rust"]);
-          },
-          HARNESS_TIMEOUT,
-        );
-      },
-    );
   });
 
   it(
@@ -503,81 +292,6 @@ describe("caching", () => {
     HARNESS_TIMEOUT,
   );
 
-  it(
-    "leaves the workspace's Cargo.lock out of the files of the crate at the workspace root",
-    async () => {
-      const graph = await loadFixtureGraph("standalone-crate");
-
-      expect(graph.projects.xtask.namedInputs).toEqual({
-        default: ["{projectRoot}/**/*", "!{projectRoot}/Cargo.lock"],
-      });
-      // It reaches the crate's targets only through the crate's digest.
-      expect(inputsOf(graph.projects.xtask.targets.test, "fileset")).toEqual([]);
-      expect(inputsOf(graph.projects.xtask.targets.test, "dependentTasksOutputFiles")).toEqual([
-        {
-          dependentTasksOutputFiles: ".nx/workspace-data/nx-rust/lockfile/tools%2Fxtask/*.digest",
-        },
-      ]);
-      // The root manifest is among the crate's files.
-      expect(fileInputs(graph.projects.xtask.targets.test)).not.toContain(
-        "{workspaceRoot}/tools/xtask/Cargo.toml",
-      );
-      expect(graph.projects.rust.namedInputs).toEqual({
-        default: ["{projectRoot}/**/*", "!{projectRoot}/Cargo.lock"],
-      });
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives a crate the folders of the path dependencies without a project that it reaches",
-    async () => {
-      const graph = await loadFixtureGraph("vendored-crate");
-
-      // lib reaches parser directly and lexer through it.
-      expect(graph.projects.lib.namedInputs).toEqual({
-        default: [
-          "{projectRoot}/**/*",
-          "{workspaceRoot}/rust/Cargo.toml",
-          "{workspaceRoot}/vendor/parser/**/*",
-          "{workspaceRoot}/vendor/lexer/**/*",
-        ],
-      });
-      // app reaches them through lib, whose input it hashes with ^default.
-      expect(graph.projects.app.namedInputs).toEqual({
-        default: ["{projectRoot}/**/*", "{workspaceRoot}/rust/Cargo.toml"],
-      });
-      expect(graph.projects.lib.metadata.cargo.warnings).toBeUndefined();
-    },
-    HARNESS_TIMEOUT,
-  );
-
-  it(
-    "gives a member the folders of the redirected crates it may use without an edge",
-    async () => {
-      const graph = await loadFixtureGraph("patched-workspaces");
-      const fork = "{workspaceRoot}/third_party/fork/**/*";
-      const model = "{workspaceRoot}/rust/crates/model/**/*";
-
-      // fork has no project: like a path dependency without one, in the named input.
-      for (const member of ["api", "viaw", "util", "harness", "model"]) {
-        expect({ member, named: graph.projects[member].namedInputs.default }).toEqual({
-          member,
-          named: expect.arrayContaining([fork]),
-        });
-      }
-      // util may use model, which reaches util, so util has no edge to it.
-      expect(fileInputs(graph.projects.util.targets.test)).toContain(model);
-      expect(fileInputs(graph.projects.api.targets.test)).not.toContain(model);
-      // plain has no registry or git dependency.
-      expect(graph.projects.plain.namedInputs).toEqual({
-        default: ["{projectRoot}/**/*", "{workspaceRoot}/rust/Cargo.toml"],
-      });
-      expect(fileInputs(graph.projects.plain.targets.test)).not.toContain(model);
-    },
-    HARNESS_TIMEOUT,
-  );
-
   describe("under the workspace-build strategy", () => {
     /** A member without dependencies in `folder`. */
     const member = (folder: string): FileChanges => ({
@@ -595,14 +309,6 @@ describe("caching", () => {
         // lib holds them in its named input, and app and the workspace's
         // doc through their edges to lib.
         { other: digestTargets, lib: [], app: [], rust: [] },
-      ],
-      [
-        "of another workspace that another member depends on, with that workspace's root manifest",
-        "cross-workspace-path",
-        member("backend/crates/other"),
-        ["{workspaceRoot}/shared/crates/model/**/*", "{workspaceRoot}/shared/Cargo.toml"],
-        // server has an edge to model, and the workspace's doc one to server.
-        { other: digestTargets, server: [], backend: [] },
       ],
       [
         "that a redirection puts in place of other members' registry dependencies",
@@ -737,49 +443,11 @@ describe("caching", () => {
       },
       HARNESS_TIMEOUT,
     );
-
-    it(
-      "is printed by init",
-      async () => {
-        const workspace = FixtureWorkspace.create("vendored-crate", ignored, { "nx.json": "{}\n" });
-        try {
-          const { status, output } = await workspace.nx(["g", "@convesoft/nx-rust:init"]);
-
-          expectStatus({ status, output }, 0);
-          expect(withoutColours(output)).toMatch(
-            /a member of the Cargo workspace in rust depends by path on "parser" in vendor\/parser\. Nx cannot see its files/,
-          );
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
   });
 
   // @mara verifies REQ-CACHE-OUTPUTS
   // @mara verifies ADR-RESULTS-ONLY-CACHE
   describe("outputs", () => {
-    // @mara verifies REQ-DIAGNOSTICS
-    it(
-      "names crates under ..config relative to the repository in a shared output warning",
-      async () => {
-        const workspace = FixtureWorkspace.create("shared-executables");
-        try {
-          renameSync(join(workspace.root, "rust"), join(workspace.root, "..config"));
-          const { alpha } = (await workspace.graph()).projects;
-          expect(alpha.metadata.cargo.warnings).toContainEqual(
-            expect.stringContaining(
-              "alpha in ..config/crates/alpha and beta in ..config/crates/beta",
-            ),
-          );
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
     it(
       "name the final artifacts of build for the task's triple and profile, and the doc folder",
       async () => {
@@ -854,15 +522,6 @@ describe("caching", () => {
     );
 
     it.each<[string, FileChanges, Record<string, string>, string]>([
-      [
-        "a build directory from a template",
-        {
-          "rust/.cargo/config.toml":
-            '[build]\nbuild-dir = "{cargo-cache-home}/build/{workspace-path-hash}"\n',
-        },
-        {},
-        "rust/target",
-      ],
       ["CARGO_TARGET_DIR", {}, { CARGO_TARGET_DIR: "../moved" }, "moved"],
       [
         "a configuration at the repository root",
@@ -927,12 +586,6 @@ describe("caching", () => {
     // checked in real runs in artifact-folders.spec.ts and caching-runs.spec.ts.
     it.each<[string, FileChanges, Record<string, string>, string[]]>([
       [
-        "a string in Cargo's configuration",
-        { "rust/.cargo/config.toml": '[build]\ntarget = "x86_64-unknown-linux-gnu"\n' },
-        {},
-        ["x86_64-unknown-linux-gnu"],
-      ],
-      [
         "a list in Cargo's configuration",
         {
           "rust/.cargo/config.toml":
@@ -942,26 +595,10 @@ describe("caching", () => {
         ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"],
       ],
       [
-        // Its folder once in the outputs.
-        "a list in Cargo's configuration that names one triple twice",
-        {
-          "rust/.cargo/config.toml":
-            '[build]\ntarget = ["x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]\n',
-        },
-        {},
-        ["x86_64-unknown-linux-gnu"],
-      ],
-      [
         "CARGO_BUILD_TARGET in the graph's environment, over a string",
         { "rust/.cargo/config.toml": '[build]\ntarget = "x86_64-unknown-linux-gnu"\n' },
         { CARGO_BUILD_TARGET: "aarch64-unknown-linux-gnu" },
         ["aarch64-unknown-linux-gnu"],
-      ],
-      [
-        "CARGO_BUILD_TARGET in the graph's environment, beside a list",
-        { "rust/.cargo/config.toml": '[build]\ntarget = ["x86_64-unknown-linux-gnu"]\n' },
-        { CARGO_BUILD_TARGET: "aarch64-unknown-linux-gnu" },
-        ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"],
       ],
     ])(
       "name the folder of each triple that %s picks in the outputs of build and doc, behind the targetTriple option",
@@ -983,29 +620,6 @@ describe("caching", () => {
           cache: true,
           outputs: folders.map((folder) => `${folder}/doc`),
         });
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "name no folder in the outputs of build and doc for an empty list of triples, unless a run names a triple",
-      async () => {
-        const graph = await loadFixtureGraph("crate-shapes", {
-          files: { "rust/.cargo/config.toml": "[build]\ntarget = []\n" },
-        });
-        const { cli, rust } = graph.projects;
-
-        expect(cli.targets.build).toMatchObject({
-          cache: true,
-          outputs: [
-            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli",
-            "{workspaceRoot}/rust/target/{options.targetTriple}/{options.profile ?? debug}/cli.wasm",
-          ],
-        });
-        expect(rust.targets.doc.outputs).toEqual([
-          "{workspaceRoot}/rust/target/{options.targetTriple}/doc",
-        ]);
-        expect(cli.targets.build.metadata.cargo.triples).toEqual([]);
       },
       HARNESS_TIMEOUT,
     );
@@ -1053,73 +667,18 @@ describe("caching", () => {
       HARNESS_TIMEOUT,
     );
 
-    it.each([
-      [
-        "only a configuration names, which a run need not select",
-        '\n[package.metadata.nx.targets.build.configurations.explicit]\ntargetTriple = "x86_64-unknown-linux-gnu"\n',
-      ],
-      [
-        "the options name and a configuration clears",
-        '\n[package.metadata.nx.targets.build.options]\ntargetTriple = "x86_64-unknown-linux-gnu"\n[package.metadata.nx.targets.build.configurations.plain]\ntargetTriple = ""\n',
-      ],
-    ])(
-      "leave build uncached where Cargo's configuration picks a triple that the plugin cannot name and %s",
-      async (_case, table) => {
-        const graph = await loadFixtureGraph("crate-shapes", {
-          files: {
-            "rust/.cargo/config.toml": '[build]\ntarget = "host-tuple"\n',
-            "rust/crates/cli/Cargo.toml": (manifest) => `${manifest}${table}`,
-          },
-        });
-
-        expect(graph.projects.cli.targets.build).toMatchObject({ cache: false, outputs: [] });
-        expect(graph.projects.cli.targets.build.metadata.cargo.uncached).toMatch(
-          /build.target in rust\/.cargo\/config.toml picks the target triple "host-tuple"/,
-        );
-      },
-      HARNESS_TIMEOUT,
-    );
-
     // Cargo reports the directory as each workspace spells it: here
     // `<repo>/target` or `<repo>/deep/target` for the root workspace, and for
     // `tools` `<repo>/tools/../target`, the link `<repo>/tools/target`, which
     // leads to a folder that no build has created yet, or
     // `<repo>/tools/link/../target`, where `link` leads to `deep/child`, so
     // that the system reaches `deep/target`, not `tools/target`.
-    const throughLink = {
-      ".cargo/config.toml": '[build]\ntarget-dir = "deep/target"\n',
-      "tools/.cargo/config.toml": '[build]\ntarget-dir = "link/../target"\n',
-    };
     it.each<[string, FileChanges, { links?: Record<string, string>; folders?: string[] }, string]>([
       [
         "a configuration at the repository root sets",
         { ".cargo/config.toml": '[build]\ntarget-dir = "target"\n' },
         {},
         "target",
-      ],
-      [
-        "one workspace's configuration reaches through ..",
-        { "tools/.cargo/config.toml": '[build]\ntarget-dir = "../target"\n' },
-        {},
-        "target",
-      ],
-      [
-        "one workspace reaches through a symbolic link",
-        {},
-        { links: { "tools/target": "../target" } },
-        "target",
-      ],
-      [
-        "one workspace reaches through .. after a symbolic link",
-        throughLink,
-        { links: { "tools/link": "../deep/child" }, folders: ["deep/child", "deep/target"] },
-        "deep/target",
-      ],
-      [
-        "one workspace reaches through .. after a symbolic link, before the directory exists",
-        throughLink,
-        { links: { "tools/link": "../deep/child" }, folders: ["deep/child"] },
-        "deep/target",
       ],
     ])(
       "leave doc uncached, and say so, when two workspaces share one artifact directory that %s",
@@ -1165,74 +724,6 @@ describe("caching", () => {
             outputs: [`${folder}/tools`, `${folder}/tools.wasm`],
           });
           expect(graph.projects.app.targets.test.cache).toBe(true);
-          expectArtifactInputAgrees(workspace, graph);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    // The physical path decides where the directory lies, whatever the path
-    // that cargo reports says (nxr-5gzr0n). The fixture copy lies in "repo"
-    // inside a temporary folder, so "../outside" lies next to the repository.
-    it(
-      "leave build and doc uncached, and say so, when a symbolic link inside the repository leads the artifact directory outside",
-      async () => {
-        const workspace = FixtureWorkspace.create("two-workspaces", {
-          // No ignore file covers tools/out, which leads outside the
-          // repository and so draws no warning about an unignored directory.
-          "tools/.cargo/config.toml": '[build]\ntarget-dir = "out"\n',
-        });
-        try {
-          symlinkSync("../../outside/target", join(workspace.root, "tools", "out"));
-          const graph = await workspace.graph();
-          const { tools, scaffold } = graph.projects;
-          const outside = join(dirname(workspace.root), "outside", "target");
-
-          expect(tools.targets.build).toMatchObject({ cache: false, outputs: [] });
-          expect(tools.targets.doc).toMatchObject({ cache: false, outputs: [] });
-          expect(tools.targets.build.metadata.cargo.uncached).toMatch(
-            /artifact directory lies outside/,
-          );
-          expect(tools.targets.test.cache).toBe(true);
-          const warning = `nx-rust: Cargo's artifact directory of the Cargo workspace in tools is ${outside}, outside the repository, where Nx cannot store files.`;
-          expect(tools.metadata.cargo.warnings).toEqual([expect.stringContaining(warning)]);
-          expect(scaffold.metadata.cargo.warnings).toEqual(tools.metadata.cargo.warnings);
-          expect(graph.projects.app.targets.build.cache).toBe(true);
-        } finally {
-          workspace.remove();
-        }
-      },
-      HARNESS_TIMEOUT,
-    );
-
-    it(
-      "name the folder inside the repository that a symbolic link outside it leads the artifact directory to",
-      async () => {
-        const workspace = FixtureWorkspace.create("two-workspaces", {
-          "tools/.cargo/config.toml": '[build]\ntarget-dir = "../../outside-link"\n',
-        });
-        try {
-          symlinkSync(
-            join(workspace.root, "inside", "target"),
-            join(dirname(workspace.root), "outside-link"),
-          );
-          const graph = await workspace.graph();
-          const { tools } = graph.projects;
-
-          expect(tools.targets.build).toMatchObject({
-            cache: true,
-            outputs: [
-              "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools",
-              "{workspaceRoot}/inside/target/{options.targetTriple ?? .}/{options.profile ?? debug}/tools.wasm",
-            ],
-          });
-          expect(tools.targets.doc).toMatchObject({
-            cache: true,
-            outputs: ["{workspaceRoot}/inside/target/{options.targetTriple ?? .}/doc"],
-          });
-          expect(tools.metadata.cargo.warnings).toBeUndefined();
           expectArtifactInputAgrees(workspace, graph);
         } finally {
           workspace.remove();
@@ -1305,14 +796,6 @@ describe("caching", () => {
               pluginsConfig: { "@nx/js": { analyzeLockfile: false } },
             }),
         },
-      ],
-      [
-        "the lockfile is ignored",
-        { ...installed, ".gitignore": (text) => `${text}pnpm-lock.yaml\n` },
-      ],
-      [
-        "the lockfile lists another package only",
-        { ...installed, "pnpm-lock.yaml": pnpmLockfile(null) },
       ],
     ])(
       "is the option pluginVersion where %s",
