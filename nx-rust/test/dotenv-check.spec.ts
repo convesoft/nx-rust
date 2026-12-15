@@ -204,6 +204,25 @@ describe("the check of a task's dotenv files", () => {
     }
   });
 
+  it("checks defaults and command values even on a direct self-reference", () => {
+    expect(check({ ".env": "RUSTFLAGS=${RUSTFLAGS:-$FORCE_COLOR}\n" })).toContain(
+      "look up FORCE_COLOR",
+    );
+    expect(
+      freshCheck({ ".env": "RUSTFLAGS=${RUSTFLAGS} -L $LIB_DIR\n" }, { RUSTFLAGS: "$NX_TUI" }),
+    ).toContain("look up NX_TUI");
+  });
+
+  it("checks a long command cycle with repeated references without expanding it", () => {
+    const env: NodeJS.ProcessEnv = {};
+    const length = 5000;
+    for (let index = 0; index < length; index++) {
+      const next = `\${V${(index + 1) % length}}`;
+      env[`V${index}`] = `${next} ${next}`;
+    }
+    expect(check({ ".env": "VALUE=${VALUE} $V0\n" }, env)).toBeUndefined();
+  });
+
   it("passes files that only define such a variable, escape it, or read other variables", () => {
     expect(
       check(

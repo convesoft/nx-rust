@@ -32,9 +32,8 @@ import {
 // (which sit at the bottom of the rank order, so `$$NAME` indirection still
 // terminates cleanly and exercises `$$NAME` -> `$FORCE_COLOR` /
 // `$NX_FORKED_TASK_EXECUTOR` from both files and the command's environment).
-// Fixed cases below cover terminating multi-variable cycles (`A=${B}` with
-// `B=${A}`) and `$$NAME` regressions directly. Set NX_RUST_DOTENV_SEED to
-// rerun one seed.
+// Fixed cases below cover self-references and cycles through command
+// overrides. Set NX_RUST_DOTENV_SEED to rerun one seed.
 
 const nx = dirname(require.resolve("nx/package.json"));
 const taskEnv = require("nx/src/tasks-runner/task-env") as {
@@ -362,7 +361,7 @@ function evaluateCase(
   label: number | string,
   generated: GeneratedCase,
 ): {
-  passes: boolean;
+  alone: NodeJS.ProcessEnv | undefined;
   aloneProblem: string | undefined;
   batchProblem: string | undefined;
   mismatches: object[];
@@ -445,7 +444,7 @@ function evaluateCase(
     } else if (aloneProblem === undefined && !isDeepStrictEqual(alone, batched)) {
       mismatches.push({ ...description, way: generated.way, alone, batched });
     }
-    return { passes: aloneProblem === undefined, aloneProblem, batchProblem, mismatches };
+    return { alone, aloneProblem, batchProblem, mismatches };
   } finally {
     if (key === undefined) {
       delete process.env.DOTENV_KEY;
@@ -494,7 +493,7 @@ it("gives cargo the same environment alone and in a batch for every case that th
       : 0;
     kinds.forceColorZero += generated.command.FORCE_COLOR === "0" ? 1 : 0;
     const result = evaluateCase(seed, generated);
-    if (result.passes) {
+    if (result.alone !== undefined) {
       passed += 1;
     } else {
       refused += 1;
@@ -526,4 +525,56 @@ it("gives cargo the same environment alone and in a batch for every case that th
       ? { passed: 712, refused: 1788, enough: true }
       : { passed, refused, enough: true },
   );
+});
+
+function compareWithNx(content: string, command: NodeJS.ProcessEnv, way: GeneratedCase["way"]) {
+  const result = evaluateCase(way, {
+    configuration: undefined,
+    files: { "crates/indep/.env.test": content },
+    command,
+    verbose: false,
+    tui: "false",
+    stream: false,
+    skipFlag: false,
+    way,
+    streamOutput: false,
+  });
+  expect(result.mismatches).toEqual([]);
+  return result;
+}
+
+// @mara verifies REQ-BATCHING
+describe.each(["piped", "file", "terminal"] as const)("with %s output", (way) => {
+  it.each(["$ROOT", "${ROOT}"])("accepts a RUSTFLAGS append through PREFIX=%s", (prefix) => {
+    const content = `RUSTFLAGS=\${RUSTFLAGS} -L $LIB_DIR\nLIB_DIR=$PREFIX/lib\nPREFIX=${prefix}\nROOT=/opt/app\n`;
+    for (const command of [{}, { RUSTFLAGS: "-Dwarnings" }]) {
+      const result = compareWithNx(content, command, way);
+      expect(result.aloneProblem).toBeUndefined();
+      expect(result.alone?.RUSTFLAGS).toBe(command.RUSTFLAGS ?? " -L /opt/app/lib");
+    }
+  });
+
+  it("keeps a literal dollar before a reference in a command override", () => {
+    const result = compareWithNx("K=plain\nV=${K}\nA=$C\nC=1\n", { K: "\\$ $A" }, way);
+    expect(result.alone).toMatchObject({ K: "$ $A", V: "$ 1" });
+  });
+
+  it.each([
+    {
+      content: "V=${W}\nW=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x$NX_FORKED_TASK_\n",
+      command: { W: "$Y $A" },
+    },
+    {
+      content: "V=${R:-$Y $A}\nR=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x$NX_FORKED_TASK_\n",
+      command: { R: "" },
+    },
+    {
+      content: "V=${Z}\nZ=${R}\nY=${R}\nR=${Y}\nA=x$NX_FORKED_TASK_\n",
+      command: { Z: "${Y} $A", R: "\\$AEXECUTOR" },
+    },
+  ])("rejects a cycle that can hide an escaped dollar with $command", ({ content, command }) => {
+    const result = compareWithNx(content, command, way);
+    expect(result.aloneProblem).toContain("expands V");
+    expect(result.batchProblem).toContain("expands V");
+  });
 });

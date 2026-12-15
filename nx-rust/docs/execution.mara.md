@@ -177,10 +177,22 @@ from the escaped one. For command overrides, a batch can reject an
 ambiguity that a single task accepts because Nx removes the backslash
 before the single executor checks the override.
 
-If a reference leads back to a variable still being checked, the plugin
-assumes the cycle can supply an escaped dollar. It can refuse a later
-unbraced reference even when the cycle produces no escape. Break the
-cycle or brace the reference that could join the following text.
+You can refer to a variable in its own definition. When `RUSTFLAGS` is
+unset, this example adds `/opt/app/lib` to the library search path.
+If you set `RUSTFLAGS=-Dwarnings` on the command, Nx keeps that value
+and ignores the whole `RUSTFLAGS` line.
+
+```dotenv
+RUSTFLAGS=${RUSTFLAGS} -L $LIB_DIR
+LIB_DIR=$PREFIX/lib
+PREFIX=$ROOT
+ROOT=/opt/app
+```
+
+If a reference leads back to a variable through another definition,
+the plugin assumes the cycle can supply an escaped dollar. It can refuse
+a later unbraced reference even when the cycle produces no escape. Break
+the cycle or brace the reference that could join the following text.
 
 ## Feature unification
 
