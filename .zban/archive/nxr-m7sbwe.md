@@ -1,6 +1,6 @@
 ---
 title: Measure and reduce test time without losing coverage
-status: draft
+status: cancelled
 type: epic
 priority: low
 related:
@@ -17,6 +17,7 @@ related:
   - nxr-m8qb0j
   - nxr-n6bd9r
 created_at: 2026-11-21T20:30:37Z
+closed_at: 2026-12-15T09:15:43Z
 ---
 
 The estimates at 54adf17 predate CI sharding in f615df1. The archived child issues suggest experiments. Choose the work from current measurements. Confirm timing with the maintainer. This is outside the 1.0 release gate.
@@ -28,3 +29,7 @@ The estimates at 54adf17 predate CI sharding in f615df1. The archived child issu
 - [ ] Compare equivalent runs and report time and coverage changes. Run unit and end-to-end checks sequentially.
 
 See `GOAL-FAST-FEEDBACK`, `GOAL-TRUSTED-CACHE`.
+
+## Reasons for Cancelling
+
+The maintainer chose a different approach in 23fbe64 after the experiments in 1fa92e0. The suite dropped tests and accepted a reduction in coverage. That supersedes this proposal to preserve every case. All 13 children are closed. See nxr-7z1c0y and nxr-1afp5c for the checks and tradeoffs.
