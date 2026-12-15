@@ -36,6 +36,10 @@ export function buildOutputs(
     const path = negated ? output.slice(1) : output;
     const inside = repositoryPath(path, context.root, negated);
     if (inside === undefined) return [];
+    // Nx lets a relative group such as !debug/!(pa) undo a longer exclusion by suffix.
+    if (negated && !isAbsolute(path) && inside.includes("!(")) {
+      return [`!**/${inside}`];
+    }
     // Nx matches relative exclusions against the tail of the absolute path (`!repo/file` excludes `./file`).
     if (
       canStripRoot &&
