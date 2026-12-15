@@ -62,10 +62,16 @@ or invalid member manifest or two packages with the same name. If only
 ignored or excluded members reach that dependency, nx-rust warns when
 Cargo cannot report its metadata. Without that report, nx-rust cannot
 follow the dependency's own paths. The targets listed above run uncached,
-including `doc`. If you use `hakari`, the missing
-report triggers the fallback to `workspace-build`. Repair the dependency's
+including `doc`. If you use `hakari`, the missing report triggers the
+fallback to `workspace-build`. Repair the dependency's
 workspace and rerun the metadata command in the warning. Until then, use
 `nx run-many` because `nx affected` can miss changes behind the dependency.
+
+If a project reaches the broken dependency by path, graph creation fails.
+This includes paths from a local replacement that the project can use,
+such as a crate in `[patch]`. If Cargo cannot report the replacement itself,
+a direct path from an ignored or excluded member still disables caching
+as described above.
 
 If Nx cannot see a dependency, move it into the repository or remove the
 ignore rule. If neither works, set `runtimeInputs` for the whole workspace.

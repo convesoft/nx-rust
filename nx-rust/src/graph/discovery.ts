@@ -13,6 +13,7 @@ import { shellQuote } from "./artifact-kinds";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports, crossesCargoHome } from "./computation-reports";
 import { memoizedRealPath, realPath, relativeInside } from "./real-path";
+import { reachesExternal } from "./redirected-uses";
 import {
   collectClippyConfiguration,
   type LinkedToolConfig,
@@ -347,16 +348,17 @@ async function readPathDependencies(
   candidates: Map<string, string[]>;
 }> {
   const real = memoizedRealPath();
-  const { packages: known, folderOf } = indexPackages(
+  const index = indexPackages(
     workspaces.map((workspace) => workspace.report),
     real,
   );
+  const { packages: known, folderOf } = index;
   const withProject = new Set(workspaces.flatMap((w) => w.members.map(folderOf)));
   const workspaceRoots = new Set(workspaces.map((w) => real(w.report.workspace_root)));
   const pathDependencyReports: PathDependencyReport[] = [];
   const noCrate = new Set<string>();
   const visited = new Set<string>();
-  const failures = new Map<string, string>();
+  const failures = new Map<string, { message: string; workspaces: Set<CargoWorkspace> }>();
   const queue: { pkg: CargoPackage; cwd: string }[] = [];
 
   const reach = async (
@@ -366,7 +368,11 @@ async function readPathDependencies(
     via: PathScope | "redirection",
   ) => {
     const folder = real(dirname(manifest));
-    if (withProject.has(folder) || visited.has(folder)) {
+    if (
+      withProject.has(folder) ||
+      visited.has(folder) ||
+      (via === "redirection" && failures.has(folder))
+    ) {
       return;
     }
     visited.add(folder);
@@ -387,12 +393,17 @@ async function readPathDependencies(
         via,
       );
       if (typeof report === "string") {
-        if (via !== "workspace") {
-          warnings.push(report);
-          failures.set(folder, report);
-        }
-        if (via !== "redirection") {
+        if (via === "redirection") {
+          // A failed redirection says nothing about a later path's error or cache policy.
+          visited.delete(folder);
+        } else {
           unreported.set(folder, { scope: via, message: report });
+        }
+        if (via !== "workspace") {
+          failures.set(folder, {
+            message: report,
+            workspaces: failures.get(folder)?.workspaces ?? new Set(),
+          });
         }
         return;
       }
@@ -429,23 +440,7 @@ async function readPathDependencies(
     }
   };
 
-  // Finish every project's paths first, including paths through hidden members.
-  // A workspace-only lookup must never mask a project's metadata error.
-  for (const workspace of workspaces) {
-    workspace.members.forEach((pkg) => queue.push({ pkg, cwd: workspace.report.workspace_root }));
-  }
-  await drain("path");
-  for (const workspace of workspaces) {
-    for (const pkg of workspace.report.packages) {
-      const folder = folderOf(pkg);
-      if (!withProject.has(folder) && !visited.has(folder)) {
-        visited.add(folder);
-        queue.push({ pkg, cwd: workspace.report.workspace_root });
-      }
-    }
-  }
-  await drain("workspace");
-  for (const workspace of workspaces) {
+  const followRedirections = async (workspace: CargoWorkspace, scope: PathScope) => {
     for (const { table, folder, file } of workspace.redirections) {
       const manifests =
         table === "paths"
@@ -459,12 +454,50 @@ async function readPathDependencies(
             `a crate that ${displayPath(workspaceRoot, file)} redirects dependencies of the Cargo workspace in ${workspace.root} to, which has no project of its own`,
           "redirection",
         );
-        const failure = failures.get(real(dirname(manifest)));
-        if (failure !== undefined && !workspace.warnings.includes(failure)) {
-          workspace.warnings.push(failure);
-        }
-        await drain("path");
+        failures.get(real(dirname(manifest)))?.workspaces.add(workspace);
+        await drain(scope);
       }
+    }
+  };
+
+  // Finish every project's paths first, including paths through hidden members and redirections.
+  // A workspace-only lookup must never mask a project's metadata error.
+  for (const workspace of workspaces) {
+    workspace.members.forEach((pkg) => queue.push({ pkg, cwd: workspace.report.workspace_root }));
+  }
+  await drain("path");
+  const workspaceOnly: CargoWorkspace[] = [];
+  for (const workspace of workspaces) {
+    if (workspace.redirections.length === 0) {
+      continue;
+    }
+    if (workspace.members.some((member) => reachesExternal(member, index))) {
+      await followRedirections(workspace, "path");
+    } else {
+      workspaceOnly.push(workspace);
+    }
+  }
+  for (const workspace of workspaces) {
+    for (const pkg of workspace.report.packages) {
+      const folder = folderOf(pkg);
+      if (!withProject.has(folder) && !visited.has(folder)) {
+        visited.add(folder);
+        queue.push({ pkg, cwd: workspace.report.workspace_root });
+      }
+    }
+  }
+  await drain("workspace");
+  for (const workspace of workspaceOnly) {
+    await followRedirections(workspace, "workspace");
+  }
+  for (const [folder, { message, workspaces }] of failures) {
+    // The workspace warning already explains why the affected targets run uncached.
+    if (unreported.get(folder)?.scope === "workspace") {
+      continue;
+    }
+    warnings.push(message);
+    for (const workspace of workspaces) {
+      workspace.warnings.push(message);
     }
   }
   // Cargo considers every transitive path dependency (including dev) as a `paths` candidate.
