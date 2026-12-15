@@ -2,53 +2,30 @@ import { HARNESS_TIMEOUT } from "./environment";
 import { FileChanges, FixtureName } from "./fixtures";
 import { FixtureWorkspace, TaskHash } from "./workspace";
 
-/** What must happen to a task's cache key between two states. */
 export type Verdict = "must differ" | "must not differ";
 
-/** A state of a fixture workspace: its files and what Nx sees besides them. */
 export interface WorkspaceState {
-  /** Changes on top of the fixture, by path relative to the repository root. */
   files?: FileChanges;
-  /** Environment variables to set; `undefined` removes one. */
   env?: Record<string, string | undefined>;
-  /** Options as `nx run project:target --name=value` passes them. */
   overrides?: Record<string, unknown>;
-  /**
-   * What to do once the files are in place, such as running cargo or
-   * publishing to a registry, with the state's environment.
-   */
   prepare?: (workspace: FixtureWorkspace, env: Record<string, string | undefined>) => unknown;
 }
 
-/** One row of the cache-key matrix: two states of a fixture and a verdict per task. */
 export interface CacheKeyRow {
-  /** What changes between the states. It names the test. */
   change: string;
   fixture: FixtureName;
-  /** What both states share, on top of the fixture. */
   base?: WorkspaceState;
-  /** The first state, on top of the base. Without it, the base itself. */
   before?: WorkspaceState;
-  /** The second state, on top of the base. */
   after: WorkspaceState;
-  /** The verdict for each task, by task id such as `api:test`. */
   keys: Record<string, Verdict>;
-  /**
-   * Whether every lockfile task runs, through `nx run-many -t lockfile`,
-   * before the tasks are hashed in each state, as it runs before them in a
-   * real run. Without it, no digest exists, and a digest input hashes
-   * nothing in either state.
-   */
   lockfileTask?: boolean;
 }
 
-/** The hashes of one task in both states of a row. */
 export interface CacheKeyOutcome {
   task: string;
   verdict: Verdict;
   before: TaskHash;
   after: TaskHash;
-  /** Whether the hashes behave as the verdict says. */
   holds: boolean;
 }
 
@@ -76,11 +53,7 @@ function serializeValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/**
- * Cache key for a pure `before` state whose task hashes do not depend on a
- * `prepare` hook or a lockfile task. Returns `undefined` when the state must
- * be hashed in its own workspace alongside `after`.
- */
+// Cache key for pure `before` states (no prepare hook or lockfile task) to reuse identical baseline hashes.
 function beforeCacheKey(row: CacheKeyRow): string | undefined {
   if (row.lockfileTask || row.base?.prepare || row.before?.prepare) {
     return undefined;
@@ -94,13 +67,6 @@ function beforeCacheKey(row: CacheKeyRow): string | undefined {
   });
 }
 
-/**
- * Hashes the row's tasks in both states with Nx's own task hasher and
- * compares the hashes with the verdicts. When `beforeCache` is provided and
- * the `before` state is pure, previously computed hashes for the same
- * `(fixture, base, before, env, overrides)` are reused instead of spawning a
- * duplicate Nx hasher for identical inputs.
- */
 export async function compareCacheKeys(
   row: CacheKeyRow,
   beforeCache?: Map<string, Record<string, TaskHash>>,
@@ -171,12 +137,6 @@ function outcomes(
   });
 }
 
-/**
- * Runs every lockfile task of the workspace, as a run of the tasks that
- * depend on them would first.
- *
- * @throws {Error} When Nx fails, with its output.
- */
 export async function runLockfileTasks(
   workspace: FixtureWorkspace,
   env: Record<string, string | undefined> = {},
@@ -190,10 +150,6 @@ export async function runLockfileTasks(
   }
 }
 
-/**
- * Checks a row and fails with every task whose key does not behave as its
- * verdict says, naming the inputs whose hashes changed.
- */
 export async function expectCacheKeys(
   row: CacheKeyRow,
   beforeCache?: Map<string, Record<string, TaskHash>>,
@@ -206,7 +162,6 @@ export async function expectCacheKeys(
 
 const fileBeforeCache = new Map<string, Record<string, TaskHash>>();
 
-/** Defines one test per row, named after the row's change. */
 export function describeCacheKeyMatrix(title: string, rows: CacheKeyRow[]): void {
   describe(title, () => {
     it.each(rows)("$change", (row) => expectCacheKeys(row, fileBeforeCache), HARNESS_TIMEOUT);
@@ -224,7 +179,6 @@ function explain(row: CacheKeyRow, outcome: CacheKeyOutcome): string {
   ].join("\n");
 }
 
-// The paths of the leaves that differ between two hash details objects.
 function changedInputs(before: unknown, after: unknown, path = ""): string[] {
   if (isRecord(before) && isRecord(after)) {
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();

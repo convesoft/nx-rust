@@ -14,6 +14,7 @@ import {
   tripleSource,
   unnamedTripleProblem,
 } from "../cargo/target-triples";
+import { isRecord } from "../common";
 import type { BuildRecordSource } from "../graph/build-records";
 import { cargoMetadataOf } from "../graph/collisions";
 import { runIdVariable } from "../graph/lockfile-task";
@@ -36,85 +37,79 @@ export class TaskError extends Error {
   }
 }
 
-/**
- * One of the plugin's executors, by the name under which `executors.json`
- * lists it, with the options that its schema declares.
- */
 export interface PluginExecutor extends ExecutorOptions {
-  /** Whether the executor runs the target with this default name. */
   serves(target: InferredTargetName): boolean;
 }
 
-/** What a task does with digests after its cargo call (`TaskInvocation.digests`). */
 export type DigestStep = ({ kind: "write" } & DigestWrite) | ({ kind: "check" } & DigestCheck);
 
-/**
- * What `cargoTaskEnvironment` needs to know of a task run on its own:
- * its configuration, and whether it waits for a continuous task that
- * reports ready by signal, for which Nx sets `NX_READY_URL`
- * ({@link readyUrlProducers}).
- */
+export function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+// Task-graph edges are objects with `id` (older graphs held the id string directly).
+export function dependencyIds(edges: readonly unknown[] | undefined): string[] {
+  return (edges ?? []).flatMap((edge) => {
+    const id =
+      typeof edge === "string"
+        ? edge
+        : isRecord(edge) && typeof edge.id === "string"
+          ? edge.id
+          : undefined;
+    return id === undefined ? [] : [id];
+  });
+}
+
 export function singleTaskShape(context: ExecutorContext): TaskShape {
-  const graph = context.taskGraph;
-  const task = Object.values(graph?.tasks ?? {}).find(
-    (candidate) =>
-      candidate.target.project === context.projectName &&
-      candidate.target.target === context.targetName &&
-      candidate.target.configuration === context.configurationName,
-  );
+  const task = graphTaskOf(context);
   const producers =
-    task === undefined || graph === undefined || context.projectGraph === undefined
+    task === undefined || context.taskGraph === undefined || context.projectGraph === undefined
       ? []
-      : readyUrlProducers(task.id, graph, context.projectGraph);
+      : readyUrlProducers(task.id, context.taskGraph, context.projectGraph);
   return { configuration: context.configurationName, readyUrlDependency: producers.length > 0 };
 }
 
-/**
- * Whether the key of a task whose target hashes digests holds them, so that
- * the task checks them after cargo's call: the lockfile task that it depends on, by its id, with the
- * members that its metadata names, from which a key that holds every
- * member's digest takes them, or `undefined`. A run that excludes task dependencies, which the plugin's
- * hook marks with a new `NX_RUST_RUN_ID`, runs no lockfile task, and the
- * task's key, which holds that value, is never computed again, so nothing
- * is checked. A task invoked outside a task graph that holds it, such as
- * through another executor, is keyed as that graph says and is not checked
- * either.
- *
- * @throws {TaskError} When the task graph holds the task without its
- *   dependency on the lockfile task of its workspace while the run does not
- *   exclude task dependencies: its key then holds no digest, and the task
- *   fails before cargo runs, so that Nx stores no result for it.
- */
+function workspaceDependency(
+  context: ExecutorContext,
+  graphTask: Task,
+  workspaceManifest: string,
+  targetName: InferredTargetName,
+): { id: string; metadata: TargetCargoMetadata } | undefined {
+  const projects = context.projectsConfigurations?.projects ?? {};
+  for (const id of dependencyIds(context.taskGraph?.dependencies?.[graphTask.id])) {
+    const dep = context.taskGraph?.tasks?.[id]?.target;
+    const project = dep === undefined ? undefined : projects[dep.project];
+    const metadata = targetMetadata(
+      project?.targets?.[dep?.target ?? ""]?.metadata?.[targetCargoMetadataKey],
+    );
+    if (
+      metadata?.target === targetName &&
+      project !== undefined &&
+      cargoMetadataOf(project)?.workspaceManifest === workspaceManifest
+    ) {
+      return { id, metadata };
+    }
+  }
+  return undefined;
+}
+
+// Returns the workspace's lockfile dependency when digests must be checked after cargo.
+// Runs with `NX_RUST_RUN_ID` (--exclude-task-dependencies) or outside a task graph skip the check.
 // @mara implements REQ-EXTERNAL-DEPS
 export function keyHoldsDigests(
   context: ExecutorContext,
   workspaceManifest: string,
   env: NodeJS.ProcessEnv,
 ): { id: string; members?: PackageVersion[] } | undefined {
-  if ((env[runIdVariable] ?? "") !== "") {
-    return undefined;
-  }
+  if ((env[runIdVariable] ?? "") !== "") return undefined;
   const graphTask = graphTaskOf(context);
-  if (graphTask === undefined) {
-    return undefined;
-  }
-  const projects = context.projectsConfigurations?.projects ?? {};
-  // An edge is an object with the task's id; older task graphs held the id itself.
-  const edges: unknown[] = context.taskGraph?.dependencies?.[graphTask.id] ?? [];
-  for (const edge of edges) {
-    const id = typeof edge === "string" ? edge : (edge as { id?: string } | null)?.id;
-    const dependency = id === undefined ? undefined : context.taskGraph?.tasks?.[id]?.target;
-    const project = dependency === undefined ? undefined : projects[dependency.project];
-    const target = project?.targets?.[dependency?.target ?? ""];
-    const metadata = targetMetadata(target?.metadata?.[targetCargoMetadataKey]);
-    if (
-      id !== undefined &&
-      metadata?.target === "lockfile" &&
-      project !== undefined &&
-      cargoMetadataOf(project)?.workspaceManifest === workspaceManifest
-    ) {
-      return { id, ...(metadata.members === undefined ? {} : { members: metadata.members }) };
-    }
+  if (graphTask === undefined) return undefined;
+  const found = workspaceDependency(context, graphTask, workspaceManifest, "lockfile");
+  if (found !== undefined) {
+    return {
+      id: found.id,
+      ...(found.metadata.members === undefined ? {} : { members: found.metadata.members }),
+    };
   }
   const task = `${context.projectName ?? ""}:${context.targetName ?? ""}`;
   const folder = dirname(workspaceManifest);
@@ -126,40 +121,13 @@ export function keyHoldsDigests(
   );
 }
 
-/**
- * Fails a cached crate task of a workspace that uses `hakari` before cargo
- * runs where its task graph holds no dependency on the workspace's
- * `hakari-check`, in a run that does not exclude task dependencies: its key holds the
- * hack crate's manifest in
- * place of the other members', which stands for them only while the drift
- * check passes, so that nothing would have checked the hack crate. The
- * caller runs it only where {@link keyHoldsDigests} found the lockfile task
- * in such a run.
- *
- * @throws {TaskError} Naming the workspace and how to find what replaced the
- *   task's `dependsOn`.
- */
 // @mara implements REQ-STABLE-FEATURES
 // @mara implements REQ-DIAGNOSTICS
 export function checkHakariDependency(context: ExecutorContext, workspaceManifest: string): void {
   const graphTask = graphTaskOf(context);
-  if (graphTask === undefined) {
+  if (graphTask === undefined) return;
+  if (workspaceDependency(context, graphTask, workspaceManifest, "hakari-check") !== undefined) {
     return;
-  }
-  const projects = context.projectsConfigurations?.projects ?? {};
-  const edges: unknown[] = context.taskGraph?.dependencies?.[graphTask.id] ?? [];
-  for (const edge of edges) {
-    const id = typeof edge === "string" ? edge : (edge as { id?: string } | null)?.id;
-    const dependency = id === undefined ? undefined : context.taskGraph?.tasks?.[id]?.target;
-    const project = dependency === undefined ? undefined : projects[dependency.project];
-    const target = project?.targets?.[dependency?.target ?? ""];
-    if (
-      targetMetadata(target?.metadata?.[targetCargoMetadataKey])?.target === "hakari-check" &&
-      project !== undefined &&
-      cargoMetadataOf(project)?.workspaceManifest === workspaceManifest
-    ) {
-      return;
-    }
   }
   const task = `${context.projectName ?? ""}:${context.targetName ?? ""}`;
   const folder = dirname(workspaceManifest);
@@ -171,29 +139,6 @@ export function checkHakariDependency(context: ExecutorContext, workspaceManifes
   );
 }
 
-/**
- * Fails a crate's `test` before cargo runs where its cargo commands replace
- * the executables that a crate's `build` declares, and the task graph holds
- * a task of that `build` that Nx neither finishes before the `test` starts
- * nor starts only after the `test` has finished ({@link finishesBefore}),
- * as where a `project.json`, a target table or a `targetDefaults` entry
- * replaces the `dependsOn` that the plugin infers for `test`. The crates are those whose
- * `build` the plugin makes the `test`
- * wait for, `roots` (`testBuilds` in `targets.ts`): under
- * `workspace-build`, every crate of the workspace with a binary and an
- * integration test or bench, the test's own crate among them where it is
- * one, because a `cargo test` of the whole workspace replaces the
- * executables of each (`ADR-WORKSPACE-TEST-EXECUTABLES`). Nx could then run
- * the two at the same time, store the test's executable under the key of
- * `build`, or let the tests run the executable of `build` and store their
- * result. A run whose graph holds no such `build`, such as
- * `nx test <crate>` with the dependency removed, or one without `build`
- * under `--exclude-task-dependencies`, has nothing to order and passes. A
- * task invoked outside a task graph that holds it is not checked.
- *
- * @param roots The roots of the crates whose `build` the test waits for.
- * @throws {TaskError} Naming the `build` tasks, the reason and the fix.
- */
 // @mara implements ADR-TEST-AFTER-BUILD
 export function checkBuildOrder(
   task: string,
@@ -202,9 +147,7 @@ export function checkBuildOrder(
 ): void {
   const graphTask = graphTaskOf(context);
   const graph = context.taskGraph;
-  if (graphTask === undefined || graph === undefined) {
-    return;
-  }
+  if (graphTask === undefined || graph === undefined) return;
   const projects = context.projectsConfigurations?.projects ?? {};
   const waited = new Set(roots);
   const unordered = Object.values(graph.tasks ?? {}).filter(({ id, target }) => {
@@ -218,9 +161,7 @@ export function checkBuildOrder(
       !finishesBefore(graph, graphTask.id, id)
     );
   });
-  if (unordered.length === 0) {
-    return;
-  }
+  if (unordered.length === 0) return;
   const builds = unordered
     .map(({ id }) => id)
     .sort()
@@ -237,22 +178,8 @@ export function checkBuildOrder(
   );
 }
 
-/**
- * Whether Nx finishes and stores the task `earlier` before it starts the task
- * `later`, as its task graph decides. Nx starts a
- * task once its ordinary dependencies have completed, which comes after
- * their outputs are stored, and once its continuous dependencies have been
- * started, or have reported ready where the edge waits for that; a continuous
- * task is itself started only once its own ordinary dependencies have
- * completed. So no task of a path of
- * dependencies starts before the task that it depends on has started, and
- * `earlier` has finished before `later` starts where a path leads from
- * `later` to `earlier`, through ordinary and continuous dependencies alike,
- * and its last edge, the one into `earlier`, is an ordinary dependency. A
- * path that reaches `earlier` only as a continuous dependency, which is how
- * Nx records every edge into a continuous task, guarantees no more than that
- * `earlier` has started.
- */
+// `earlier` finishes before `later` starts only when a path from `later` reaches `earlier`
+// whose final edge into `earlier` is an ordinary (non-continuous) dependency.
 function finishesBefore(
   graph: {
     dependencies?: Record<string, unknown[]>;
@@ -261,35 +188,19 @@ function finishesBefore(
   earlier: string,
   later: string,
 ): boolean {
-  // An edge is an object with the task's id; older task graphs held the id itself.
-  const ids = (edges: unknown[] | undefined): string[] =>
-    (edges ?? []).flatMap((edge) => {
-      const id = typeof edge === "string" ? edge : (edge as { id?: string } | null)?.id;
-      return id === undefined ? [] : [id];
-    });
   const seen = new Set<string>();
   const queue = [later];
   while (queue.length > 0) {
     const id = queue.pop() as string;
-    if (seen.has(id)) {
-      continue;
-    }
+    if (seen.has(id)) continue;
     seen.add(id);
-    const ordinary = ids(graph.dependencies?.[id]);
-    if (ordinary.includes(earlier)) {
-      return true;
-    }
-    queue.push(...ordinary, ...ids(graph.continuousDependencies?.[id]));
+    const ordinary = dependencyIds(graph.dependencies?.[id]);
+    if (ordinary.includes(earlier)) return true;
+    queue.push(...ordinary, ...dependencyIds(graph.continuousDependencies?.[id]));
   }
   return false;
 }
 
-/**
- * The task that the task graph in the executor's context holds for this
- * invocation: the one of the same project, target and configuration. Nx
- * gives a task's configuration, its target's `defaultConfiguration` where the
- * command names none, to the task in the graph and to the context alike.
- */
 export function graphTaskOf(context: ExecutorContext): Task | undefined {
   const configuration = context.configurationName || undefined;
   return Object.values(context.taskGraph?.tasks ?? {}).find(
@@ -300,9 +211,7 @@ export function graphTaskOf(context: ExecutorContext): Task | undefined {
   );
 }
 
-// The target's options with those of the active configuration laid over
-// them, as Nx merges them before the options of the invocation
-// (`combineOptionsForExecutor` in `utils/params.js` of `nx` 24).
+// Mirrors Nx 24 `combineOptionsForExecutor` (`utils/params.js`) before invocation overrides.
 export function configuredOptions(context: ExecutorContext): Record<string, unknown> {
   const configuration = context.configurationName;
   return {
@@ -311,12 +220,6 @@ export function configuredOptions(context: ExecutorContext): Record<string, unkn
   };
 }
 
-/**
- * Whether a task runs in locked mode: the `locked` option of the plugin
- * entry, unless `NX_RUST_LOCKED` is set to `true` or `false` for the run. An empty variable counts as unset.
- *
- * @throws {TaskError} When the variable has any other value.
- */
 // @mara implements REQ-INFERRED-TARGETS
 export function lockedMode(option: boolean, variable: string | undefined): boolean {
   switch (variable) {
@@ -333,20 +236,11 @@ export function lockedMode(option: boolean, variable: string | undefined): boole
   );
 }
 
-// Whether a task's options name a triple, which `--target` then gives cargo
-// in place of what the configuration and the environment pick.
 export function namesTriple(options: CargoTargetOptions): boolean {
   return typeof options.targetTriple === "string" && options.targetTriple !== "";
 }
 
-// Fails a cached `build` or `doc` whose run names no triple when the task's
-// environment and Cargo's configuration, as they are now, pick other
-// triples than those whose folders its outputs name, which graph creation
-// recorded: cargo would write elsewhere, and Nx would store no artifact. Where the
-// configuration alone picks other triples than
-// at graph creation, the graph is out of date, as when a file that Nx does
-// not watch changed under the Nx daemon; otherwise the task's environment
-// differs from the graph's, as through a dotenv file of the task.
+// Fails cached `build`/`doc` when current config/env picks triples that differ from cached outputs.
 // @mara implements REQ-CACHE-OUTPUTS
 export function checkPickedTriples(
   task: string,
@@ -360,9 +254,7 @@ export function checkPickedTriples(
     metadata.triples === undefined
       ? { kind: "none" }
       : { kind: "triples", triples: metadata.triples, files: [], fromEnv: false };
-  if (samePick(now, named)) {
-    return;
-  }
+  if (samePick(now, named)) return;
   const end = "The task does not run, so that Nx stores no result for it.";
   const configured = configuredTriples(cwd, env);
   if (pickText(configured) !== (metadata.configuredPick ?? "none")) {
@@ -393,12 +285,6 @@ export function checkPickedTriples(
   );
 }
 
-// Fails a cached `build` or `doc` whose `targetTriple` option is a value
-// for which cargo writes to another folder than the outputs name, which
-// interpolate the option as the triple's folder:
-// `host-tuple`, for which cargo uses the host's triple, and a target
-// specification file. The option arrives with the task, when Nx has decided
-// to cache it already.
 export function checkOptionTriple(
   task: string,
   target: InferredTargetName,
@@ -407,9 +293,7 @@ export function checkOptionTriple(
   env: NodeJS.ProcessEnv,
 ): void {
   const reason = optionTripleReason(triple);
-  if (reason === undefined) {
-    return;
-  }
+  if (reason === undefined) return;
   const cause = `${task}: the targetTriple option of this run of the cached ${target} is ${JSON.stringify(triple)}, and @convesoft/nx-rust cannot name the folder that cargo writes to for this value: ${reason}. The task does not run, so that Nx stores no result for it.`;
   if (triple === "host-tuple") {
     const project = context.projectsConfigurations?.projects?.[context.projectName ?? ""];
@@ -434,33 +318,27 @@ export function checkOptionTriple(
   );
 }
 
-// A cache hit replays the warnings printed by the original run. Cargo
-// and tool configuration warnings in project metadata stay out of the key.
+// A cache hit replays warnings printed by the original run; configuration warnings stay out of the key.
 export function projectWarnings(context: ExecutorContext, options?: CargoTargetOptions): string[] {
   const project = context.projectsConfigurations?.projects?.[context.projectName ?? ""];
   const cargo = project === undefined ? undefined : cargoMetadataOf(project);
   const inferred = targetMetadata(
     project?.targets?.[context.targetName ?? ""]?.metadata?.[targetCargoMetadataKey],
   )?.target;
-  const formats = inferred === "fmt-check" || inferred === "fmt";
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   const warnings: unknown[] = [
-    ...(Array.isArray(cargo?.warnings) ? cargo.warnings : []),
-    ...(Array.isArray(cargo?.configurationWarnings) ? cargo.configurationWarnings : []),
-    ...(inferred === "lint" && Array.isArray(cargo?.lintWarnings) ? cargo.lintWarnings : []),
-    ...(inferred === "lint" &&
-    options?.allTargets === true &&
-    Array.isArray(cargo?.allTargetsLintWarnings)
-      ? cargo.allTargetsLintWarnings
+    ...list(cargo?.warnings),
+    ...list(cargo?.configurationWarnings),
+    ...(inferred === "lint" ? list(cargo?.lintWarnings) : []),
+    ...(inferred === "lint" && options?.allTargets === true
+      ? list(cargo?.allTargetsLintWarnings)
       : []),
-    ...(formats && Array.isArray(cargo?.formattingWarnings) ? cargo.formattingWarnings : []),
+    ...(inferred === "fmt-check" || inferred === "fmt" ? list(cargo?.formattingWarnings) : []),
   ];
-  const targetWarnings: unknown[] = Array.isArray(cargo?.targetWarnings)
-    ? cargo.targetWarnings
-    : [];
   return [
     ...new Set([
-      ...warnings.filter((warning): warning is string => typeof warning === "string"),
-      ...targetWarnings.flatMap((entry) => {
+      ...warnings.filter((w): w is string => typeof w === "string"),
+      ...list(cargo?.targetWarnings).flatMap((entry) => {
         const { target, warning } = (entry ?? {}) as { target?: unknown; warning?: unknown };
         return target === context.targetName && typeof warning === "string" ? [warning] : [];
       }),
@@ -468,112 +346,69 @@ export function projectWarnings(context: ExecutorContext, options?: CargoTargetO
   ];
 }
 
-// The target's metadata from the plugin, or undefined where it is missing.
+const stringMetadataKeys = [
+  "uncached",
+  "tripleProblem",
+  "configuredPick",
+  "artifactDirectory",
+  "napiAddon",
+  "napiHost",
+  "napiHeaderFile",
+  "sharedLibrary",
+] as const;
+
 export function targetMetadata(value: unknown): TargetCargoMetadata | undefined {
-  if (typeof value !== "object" || value === null) {
+  if (!isRecord(value) || !(inferredTargetNames as readonly unknown[]).includes(value.target)) {
     return undefined;
   }
-  const {
-    target,
-    locked,
-    uncached,
-    triples,
-    tripleProblem,
-    configuredPick,
-    artifactDirectory,
-    directoryVariables: variables,
-    members,
-    digests,
-    everyDigest,
-    records,
-    waitsForBuild,
-    waitsForBuilds,
-    napiAddon,
-    napiHost,
-    napiHeaderFile,
-    sharedLibrary,
-    testRunner,
-    affectedTests,
-  } = value as Partial<Record<keyof TargetCargoMetadata, unknown>>;
-  return (inferredTargetNames as readonly unknown[]).includes(target)
-    ? {
-        target: target as InferredTargetName,
-        locked: locked === true,
-        ...(typeof uncached === "string" ? { uncached } : {}),
-        ...(Array.isArray(triples) && triples.every((triple) => typeof triple === "string")
-          ? { triples: triples as string[] }
-          : {}),
-        ...(typeof tripleProblem === "string" ? { tripleProblem } : {}),
-        ...(typeof configuredPick === "string" ? { configuredPick } : {}),
-        ...(typeof artifactDirectory === "string" ? { artifactDirectory } : {}),
-        ...(typeof variables === "object" &&
-        variables !== null &&
-        Object.values(variables).every((entry) => typeof entry === "string")
-          ? { directoryVariables: variables as Record<string, string> }
-          : {}),
-        ...(isPackageList(members) ? { members } : {}),
-        ...(isPackageList(digests) ? { digests } : {}),
-        ...(everyDigest === true ? { everyDigest } : {}),
-        ...(isRecordSource(records) ? { records } : {}),
-        ...(waitsForBuild === true ? { waitsForBuild } : {}),
-        ...(Array.isArray(waitsForBuilds) &&
-        waitsForBuilds.every((root) => typeof root === "string")
-          ? { waitsForBuilds: waitsForBuilds as string[] }
-          : {}),
-        ...(typeof napiAddon === "string" ? { napiAddon } : {}),
-        ...(typeof napiHost === "string" ? { napiHost } : {}),
-        ...(typeof napiHeaderFile === "string" ? { napiHeaderFile } : {}),
-        ...(typeof sharedLibrary === "string" ? { sharedLibrary } : {}),
-        ...(testRunner === "nextest" ? { testRunner } : {}),
-        ...(affectedTests === true ? { affectedTests } : {}),
-      }
-    : undefined;
+  const result: TargetCargoMetadata = {
+    target: value.target as InferredTargetName,
+    locked: value.locked === true,
+  };
+  for (const key of stringMetadataKeys) {
+    if (typeof value[key] === "string") result[key] = value[key];
+  }
+  if (isStringList(value.triples)) result.triples = value.triples;
+  if (
+    isRecord(value.directoryVariables) &&
+    Object.values(value.directoryVariables).every((entry) => typeof entry === "string")
+  ) {
+    result.directoryVariables = value.directoryVariables as Record<string, string>;
+  }
+  if (isPackageList(value.members)) result.members = value.members;
+  if (isPackageList(value.digests)) result.digests = value.digests;
+  if (value.everyDigest === true) result.everyDigest = true;
+  if (isRecordSource(value.records)) result.records = value.records;
+  if (value.waitsForBuild === true) result.waitsForBuild = true;
+  if (isStringList(value.waitsForBuilds)) result.waitsForBuilds = value.waitsForBuilds;
+  if (value.testRunner === "nextest") result.testRunner = "nextest";
+  if (value.affectedTests === true) result.affectedTests = true;
+  return result;
 }
 
-// Whether a value has the shape of the record source that graph creation
-// gives a crate's `build` (`buildRecordSource` in `build-records.ts`).
 function isRecordSource(value: unknown): value is BuildRecordSource {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const { library, binaries, features, optionalDependencies, shared } = value as Partial<
-    Record<keyof BuildRecordSource, unknown>
-  >;
-  const isStrings = (list: unknown): list is string[] =>
-    Array.isArray(list) && list.every((item) => typeof item === "string");
+  if (!isRecord(value)) return false;
+  const { library, binaries, features, optionalDependencies, shared } = value;
   return (
     (library === undefined ||
-      (typeof library === "object" &&
-        library !== null &&
-        typeof (library as { name?: unknown }).name === "string" &&
-        typeof (library as { procMacro?: unknown }).procMacro === "boolean" &&
-        ((library as { crateTypes?: unknown }).crateTypes === undefined ||
-          isStrings((library as { crateTypes?: unknown }).crateTypes)))) &&
+      (isRecord(library) &&
+        typeof library.name === "string" &&
+        typeof library.procMacro === "boolean" &&
+        (library.crateTypes === undefined || isStringList(library.crateTypes)))) &&
     Array.isArray(binaries) &&
     binaries.every(
-      (binary) =>
-        typeof binary === "object" &&
-        binary !== null &&
-        typeof binary.name === "string" &&
-        isStrings(binary.requiredFeatures),
+      (b) => isRecord(b) && typeof b.name === "string" && isStringList(b.requiredFeatures),
     ) &&
-    typeof features === "object" &&
-    features !== null &&
-    Object.values(features).every(isStrings) &&
-    (optionalDependencies === undefined || isStrings(optionalDependencies)) &&
-    isStrings(shared)
+    isRecord(features) &&
+    Object.values(features).every(isStringList) &&
+    (optionalDependencies === undefined || isStringList(optionalDependencies)) &&
+    isStringList(shared)
   );
 }
 
 function isPackageList(value: unknown): value is PackageVersion[] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        typeof entry === "object" &&
-        entry !== null &&
-        typeof (entry as PackageVersion).name === "string" &&
-        typeof (entry as PackageVersion).version === "string",
-    )
+    value.every((e) => isRecord(e) && typeof e.name === "string" && typeof e.version === "string")
   );
 }

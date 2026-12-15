@@ -1,8 +1,4 @@
-// A plugin for tests that stands in for the plugin in nx.json
-// (`discoveryProbeEntry`) and behaves exactly like it, but also records what
-// each entry's createDependencies sees: one JSON line per call, appended to
-// the file that DISCOVERY_PROBE_LOG names. Nx loads it as it loads the
-// plugin, in its own process or in a plugin worker.
+// Wrapper around the plugin that logs what each entry's createDependencies sees to DISCOVERY_PROBE_LOG.
 
 import type { CreateDependenciesContext } from "@nx/devkit";
 import { appendFileSync } from "node:fs";
@@ -12,7 +8,7 @@ import { registrationOf } from "../../src/graph/registration";
 import type { ProbeRecord } from "./fixtures";
 
 const probe = {
-  // Reads the plugin's getter, so that each entry still gets a registration of its own.
+  // Read the plugin's getter so each entry still receives its own registration.
   get createNodes() {
     return plugin.createNodes;
   },

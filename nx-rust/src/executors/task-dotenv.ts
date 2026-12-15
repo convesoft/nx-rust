@@ -1,5 +1,5 @@
 import type { ExecutorContext, Task } from "@nx/devkit";
-import { loadTaskEnv, NxBridgeError } from "../compatibility/nx-bridge";
+import { loadTaskEnv } from "../compatibility/nx-bridge";
 import { dotenvProblem, nxDependency, readTaskDotenv, type TaskDotenv } from "./dotenv-check";
 import {
   batchTaskEnvironment,
@@ -9,13 +9,12 @@ import {
   shieldValue,
   TaskEnvironmentError,
   taskLayerVariables,
-  toTaskEnvironmentError,
+  withNxBridge,
 } from "./task-env";
 import { graphTaskOf, singleTaskShape, TaskError } from "./task-guards";
 
 export type TaskEnvironment = { env: NodeJS.ProcessEnv; dotenv: TaskDotenv } | { failure: string };
 
-/** Keep the graph's id and configuration when Nx supplies a task graph. */
 export function singleTask(context: ExecutorContext): Task {
   const project = context.projectName ?? "";
   const target = context.targetName ?? "";
@@ -50,24 +49,15 @@ export function singleCargoEnvironment(context: ExecutorContext): NodeJS.Process
   }
 }
 
-/** Resolve the batch's Nx API before preparing any one task. */
 export function taskEnvironments(context: ExecutorContext): (task: Task) => TaskEnvironment {
   if (context.projectGraph === undefined) {
     throw new TaskEnvironmentError("Nx gave the batch no project graph");
   }
-  try {
-    // The diagnostic names the first missing export. Check the batch API first.
-    const { getEnvVariablesForTask } = loadTaskEnv(context.root, [
-      "getEnvVariablesForTask",
-      "getEnvFilesForTask",
-    ]);
-    return (task) => prepareEnvironment(context, task, getEnvVariablesForTask);
-  } catch (error) {
-    if (error instanceof NxBridgeError) {
-      throw toTaskEnvironmentError(error);
-    }
-    throw error;
-  }
+  // Check the batch API first so diagnostics name the first missing export.
+  const { getEnvVariablesForTask } = withNxBridge(() =>
+    loadTaskEnv(context.root, ["getEnvVariablesForTask", "getEnvFilesForTask"]),
+  );
+  return (task) => prepareEnvironment(context, task, getEnvVariablesForTask);
 }
 
 // @mara implements REQ-BATCHING
@@ -94,17 +84,8 @@ export function prepareEnvironment(
   return { env, dotenv };
 }
 
-/**
- * Nx already expanded a single task's files in the parent. A batch has
- * only the command environment. Check the original values before shielding
- * Nx's own variables or expanding any task definitions in the fork.
- *
- * Work on copies throughout. Nx's getEnvFilesForTask supplies file order,
- * then batchTaskEnvironment applies Nx's task variables after this layer.
- * The result must match a single task without changing the batch process.
- * Calling dotenv.config again would reopen the checked files and can write
- * vault variables to process.env even with a separate processEnv (nxr-gcknzm).
- */
+// Rebuilds a batch task's dotenv layer on copies without calling `dotenv.config`,
+// which would reopen checked files and can mutate `process.env` with vault values (nxr-gcknzm).
 export function taskDotenvLayer(
   dotenv: TaskDotenv,
   processEnv: NodeJS.ProcessEnv,
@@ -113,9 +94,7 @@ export function taskDotenvLayer(
   const load = processEnv.NX_LOAD_DOT_ENV_FILES === "true";
   const env = { ...processEnv };
   if (mode === "batch" || !load) {
-    // Nx unloads each root file in isolation. Its values must not count as
-    // command overrides during validation. A pseudo-terminal can restore
-    // them on a single task, where Nx's later task variables must survive.
+    // Unload each root file individually as Nx does; preserve task-layer vars on single tasks.
     for (const root of dotenv.roots) {
       const values = expand(dotenv.nxFile, root, {});
       for (const [name, value] of Object.entries(values)) {
@@ -126,30 +105,21 @@ export function taskDotenvLayer(
     }
   }
   const failure = dotenvProblem(dotenv, env);
-  if (failure !== undefined) {
-    return { failure };
-  }
-  if (mode === "single") {
-    return { env };
-  }
+  if (failure !== undefined) return { failure };
+  if (mode === "single") return { env };
   for (const name of Object.keys(dotenv.raw)) {
     if (Object.prototype.hasOwnProperty.call(runDependentVariables, name)) {
       env[name] = shieldValue;
     }
   }
-  if (!load || dotenv.origin.size === 0) {
-    return { env };
-  }
+  if (!load || dotenv.origin.size === 0) return { env };
   const expanded = expand(dotenv.nxFile, dotenv.raw, env);
-  // A single task sees escaped dollars after Nx removes the backslashes.
-  // Keep the same check on those values without reopening the files.
+  // Single tasks see unescaped dollars after parent expansion; re-check expanded values here too.
   const problem = dotenvProblem(dotenv, expanded);
   return problem === undefined ? { env: expanded } : { failure: problem };
 }
 
-// Nx's dotenv.config populates missing names before dotenv-expand runs.
-// Both inputs are copies because expand writes to both, and publish checks
-// need the original definitions and their file names.
+// Pass copies because dotenv-expand mutates both inputs; publish checks need raw definitions.
 function expand(
   nxFile: string,
   raw: Record<string, string>,

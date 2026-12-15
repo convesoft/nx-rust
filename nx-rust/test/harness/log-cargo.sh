@@ -1,51 +1,10 @@
 #!/bin/sh
-# Written by the nx-rust test harness (cargo-wrapper.ts) from log-cargo.sh.
-#
-# The `cargo` that cargo-wrapper.ts puts on PATH, once it has replaced each
-# placeholder between @ signs with a path: of Node, of log-cargo.cjs, of the
-# real cargo, of the real cargo's folder and of the log.
-#
-# A plain call appends its JSON line to the log here and then replaces this
-# shell with the real cargo, so that no Node process starts. Every other call
-# goes to log-cargo.cjs, which logs it in the same way, runs the real cargo
-# and also does what the rare calls need. A call is plain when
-#
-# - none of the variables that this script assigns, nx_rust_*, is set in its
-#   environment, so that the script changes nothing that cargo would get;
-# - neither NX_RUST_TEST_CARGO_VERSION nor NX_RUST_TEST_HOLD_CARGO has a
-#   value: only log-cargo.cjs acts on them;
-# - the absolute folder that this script was started from is an entry of
-#   PATH: the call found the wrapper through PATH, so PATH came from the
-#   caller. A shell that inherits no PATH searches folders of its own
-#   instead, which cargo would get behind its folder; log-cargo.cjs gives
-#   cargo its folder only, as it does for an empty PATH;
-# - its folder and the value of RUSTUP_AUTO_INSTALL hold only printable ASCII
-#   characters other than `"` and `\`, and every argument holds only printable
-#   ASCII characters other than `\` (`"` in arguments, such as `--config
-#   build.build-dir="..."`, is escaped here), so that the written JSON matches
-#   JSON.stringify;
-# - PWD is the folder that Node's process.cwd() returns: absolute, without an
-#   empty, `.` or `..` component, without a symbolic link, because a shell
-#   keeps an inherited PWD that names its folder through a link, and naming
-#   the folder this process is in, which exists and can be read;
-# - and its line takes at most 512 bytes with the newline. The shell's printf
-#   collects its output in a buffer and writes it when the buffer is full or
-#   the command ends, so a line shorter than the buffer goes out with one
-#   write(2); with O_APPEND, lines that processes append at the same moment
-#   then neither interleave nor overwrite each other, as with log-cargo.cjs,
-#   which writes each line at once. The buffers seen were 1008 bytes in bash
-#   3.2 with its own allocator, 4096 in bash 5 and more in dash; 512 bytes is
-#   the least that POSIX allows for PIPE_BUF.
-#
-# The real cargo gets this shell's environment with its own folder first on
-# PATH, as log-cargo.cjs gives it: cargo then runs the rustc of its own
-# toolchain, and a bare `cargo` that a build script runs finds the real cargo.
-# Bash, unlike dash, stops exporting `_`, the last command of the shell that
-# started the wrapper, once it has run a command itself, so under bash
-# neither cargo nor log-cargo.cjs gets an inherited `_`.
-#
-# Only what a POSIX sh has is used, so that it runs as /bin/sh on Linux and
-# macOS: case, test, printf, exec and parameter expansion.
+# POSIX sh cargo wrapper template instantiated by cargo-wrapper.ts.
+# Fast path: logs plain ASCII calls <= 512 bytes (POSIX PIPE_BUF atomic O_APPEND)
+# directly and execs @CARGO@ with @CARGO_FOLDER@ first on PATH (no Node startup).
+# Falls back to @NODE@ @SCRIPT@ (log-cargo.cjs) when NX_RUST_TEST_CARGO_VERSION /
+# NX_RUST_TEST_HOLD_CARGO are set, nx_rust_* vars exist, PWD has symlinks, PATH lacks
+# our dir, non-ASCII/backslash chars appear, or the JSON line is >= 512 bytes.
 
 case ${nx_rust_plain+x}${nx_rust_safe+x}${nx_rust_folder+x}${nx_rust_line+x}${nx_rust_comma+x}${nx_rust_arg+x}${nx_rust_rest+x}${nx_rust_part+x} in
 ?*) exec @NODE@ @SCRIPT@ @CARGO@ @LOG@ "$@" ;;

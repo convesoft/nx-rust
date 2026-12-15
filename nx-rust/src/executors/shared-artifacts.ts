@@ -2,74 +2,45 @@ import type { ProjectConfiguration } from "@nx/devkit";
 import { foldedFileName, isWasmArtifact } from "../graph/artifact-names";
 import { type TargetCargoMetadata, targetCargoMetadataKey } from "../graph/targets";
 
-/** What a task of the plugin is about to cache, as far as the check needs it. */
 export interface CachedTask {
-  /** The task, as `project:target`. */
   task: string;
-  /** The task's project. */
   project: string;
-  /** The task's target by its default name. */
   target: "build" | "doc" | "test";
 }
 
-/** A target of another project whose files can lie where the task's do. */
 export interface SharedArtifact {
-  /** The other target, as `project:target`. */
   other: string;
-  /** The file that both write, or for `doc` the `doc` folder. */
   file: string;
-  /** The task's artifact directory, relative to the repository's real path. */
   directory: string;
-  /** The other target's artifact directory, relative to the repository's real path. */
   otherDirectory: string;
 }
 
 /**
- * The name collision check for what graph
- * creation could not see, such as projects created by a wrapper around
- * another copy of the plugin. Look for a target of
- * another project in `projects`, the whole project graph that Nx hands the
- * executor, whose artifact directory is the task's or lies inside it or
- * holds it, and which shares a declared file or a wasm binary with it, the
- * names compared as graph creation compares them ({@link foldedFileName});
- * for `doc`, another `doc` target with such an artifact directory. For a
- * `test`, the files are the native executables of the crate's `build`, which its
- * integration tests and benches run. `undefined` where there is none.
- *
- * Graph creation leaves every such target uncached among the projects that
- * it sees, and a run of the check matches no pair that it would not, so a
- * cached task of a repository without such a pair never fails it: the
- * check reads only artifact directories inside the repository, which the
- * metadata of `build` and `doc` records, and the files that each crate's
- * `build` records, falling back to the binaries of its build records where
- * a graph of an older version of the plugin recorded no files.
+ * Runtime collision check across the full project graph for targets graph creation could not see
+ * together (e.g. a wrapper loading another copy of the plugin).
  */
 // @mara implements REQ-CACHE-OUTPUTS
 export function sharedArtifact(
   projects: Readonly<Record<string, ProjectConfiguration>>,
   cached: CachedTask,
 ): SharedArtifact | undefined {
-  const own = cargoTargets(projects[cached.project]);
   const kind = cached.target === "doc" ? "doc" : "build";
-  const source = own.find((target) => target.metadata.target === kind)?.metadata;
+  const source = cargoTargets(projects[cached.project]).find(
+    (t) => t.metadata.target === kind,
+  )?.metadata;
   const directory = source?.artifactDirectory;
-  if (source === undefined || directory === undefined) {
-    return undefined;
-  }
-  const files =
-    cached.target === "doc"
+  if (!source || directory === undefined) return undefined;
+  const names = new Map(
+    (cached.target === "doc"
       ? []
       : artifactFiles(source).filter(({ file, binary, declared }) =>
           cached.target === "test" ? binary && !isWasmArtifact(file) : declared || binary,
-        );
-  const names = new Map(files.map((file) => [foldedFileName(file.file), file.file]));
-  if (cached.target !== "doc" && names.size === 0) {
-    return undefined;
-  }
+        )
+    ).map((file) => [foldedFileName(file.file), file.file]),
+  );
+  if (cached.target !== "doc" && names.size === 0) return undefined;
   for (const [name, project] of Object.entries(projects)) {
-    if (name === cached.project) {
-      continue;
-    }
+    if (name === cached.project) continue;
     for (const { name: targetName, metadata } of cargoTargets(project)) {
       const otherDirectory = metadata.artifactDirectory;
       if (
@@ -80,11 +51,9 @@ export function sharedArtifact(
         continue;
       }
       const other = `${name}:${targetName}`;
-      if (kind === "doc") {
-        return { other, file: "doc", directory, otherDirectory };
-      }
-      const shared = artifactFiles(metadata).find((file) => names.has(foldedFileName(file.file)));
-      if (shared !== undefined) {
+      if (kind === "doc") return { other, file: "doc", directory, otherDirectory };
+      const shared = artifactFiles(metadata).find((f) => names.has(foldedFileName(f.file)));
+      if (shared) {
         return {
           other,
           file: names.get(foldedFileName(shared.file)) as string,
@@ -97,7 +66,6 @@ export function sharedArtifact(
   return undefined;
 }
 
-/** The message with which the executor fails a cached task for a {@link SharedArtifact}. */
 export function sharedArtifactMessage(cached: CachedTask, shared: SharedArtifact): string {
   const { task } = cached;
   const where =
@@ -123,8 +91,6 @@ export function sharedArtifactMessage(cached: CachedTask, shared: SharedArtifact
   ].join("\n");
 }
 
-// The targets of a project that carry the plugin's metadata, whichever
-// installation of the plugin created them.
 function cargoTargets(
   project: ProjectConfiguration | undefined,
 ): { name: string; metadata: TargetCargoMetadata }[] {
@@ -138,29 +104,21 @@ function cargoTargets(
   });
 }
 
-// The files that a crate's `build` records, or the binaries of its build
-// records where a graph of an older version of the plugin recorded none.
+// Fall back to `records.binaries` when reading a graph built by an older plugin version.
 function artifactFiles(
   metadata: TargetCargoMetadata,
 ): { file: string; binary: boolean; declared: boolean }[] {
   if (Array.isArray(metadata.artifactFiles)) {
     return metadata.artifactFiles
-      .filter((file) => typeof file?.file === "string")
-      .map((file) => ({
-        file: file.file,
-        binary: file.kind === "binary",
-        declared: file.declared === true,
-      }));
+      .filter((f) => typeof f?.file === "string")
+      .map((f) => ({ file: f.file, binary: f.kind === "binary", declared: f.declared === true }));
   }
   const binaries = Array.isArray(metadata.records?.binaries) ? metadata.records.binaries : [];
   return binaries
-    .filter((binary) => typeof binary?.name === "string")
-    .map((binary) => ({ file: binary.name, binary: true, declared: true }));
+    .filter((b) => typeof b?.name === "string")
+    .map((b) => ({ file: b.name, binary: true, declared: true }));
 }
 
-// Whether two artifact directories, relative to the repository's real
-// path, are one folder or one lies inside the other, compared as graph
-// creation compares them.
 function nested(a: string, b: string): boolean {
   const [x, y] = [a, b].map((path) => foldedFileName(path.replace(/\/+$/, "")));
   return x === y || x === "." || y === "." || x.startsWith(`${y}/`) || y.startsWith(`${x}/`);

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildRecordSource } from "../graph/build-records";
 import { cargoMetadataOf } from "../graph/collisions";
-import { commandDigestFolder, commandIdVariable, digestFolder } from "../graph/lockfile-task";
+import { commandDigestFolder, digestFolder } from "../graph/lockfile-task";
 import { uncachedByDesign } from "../graph/outputs";
 import type { TestRunner } from "../graph/settings";
 import {
@@ -25,7 +25,7 @@ import { type GroupInvocation, groupInvocations } from "./group-invocations";
 import { hasLibrary } from "./group-run";
 import { type PlannedGroup, planGroups } from "./groups";
 import { type NapiTask, NapiTaskError, prepareNapiTask } from "./napi-build";
-import { recordedNxCommand } from "./nx-command";
+import { commandIdOf, recordedNxCommand } from "./nx-command";
 import { failedInputWarnings, incompleteProbe } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
 import { sharedBuildFolders } from "./stage";
@@ -67,11 +67,6 @@ export {
   TaskError,
 };
 
-/**
- * The profiles whose artifacts Cargo puts in another profile's folder, which
- * the outputs of `build` and `doc` cannot name, with what to
- * build with instead.
- */
 const renamedProfiles: Readonly<Record<string, string>> = {
   dev: "no profile: dev is cargo's default profile, whose folder is debug",
   test: "no profile, which builds the dev profile into the same folder, debug, or a custom profile that inherits from test",
@@ -79,10 +74,6 @@ const renamedProfiles: Readonly<Record<string, string>> = {
     "the profile release, whose folder cargo uses for bench too, or a custom profile that inherits from bench",
 };
 
-/**
- * The tool besides cargo that a target runs, by the target's default name:
- * a cargo subcommand that the plugin never installs (`ADR-V1-SCOPE`).
- */
 const targetTools: Partial<Record<InferredTargetName, OptionalToolId>> = {
   audit: "cargo-audit",
   deny: "cargo-deny",
@@ -90,37 +81,7 @@ const targetTools: Partial<Record<InferredTargetName, OptionalToolId>> = {
   "coverage-baseline": "cargo-affected",
 };
 
-/**
- * Runs one task of an inferred target that Nx runs on its own, as with
- * `--batch=false`: as a group with one task, in the root
- * folder of the crate's workspace, with the environment that Nx gives the
- * task and nothing added.
- *
- * A group that selects its crate, a group of one crate among them, runs one
- * cargo command with cargo's standard streams as the task's own, so that Nx
- * shows and stores what cargo prints, and the task succeeds when cargo exits
- * with status 0. A group that selects the whole workspace, as `build`,
- * `check`, `lint` and `test` do under `workspace-build` on the host, runs the
- * steps that the same group runs in a batch, so that its crate compiles with
- * the features of the whole workspace whatever else runs
- * (`REQ-STABLE-FEATURES`), and prints its part of their output once they
- * have ended, as its result in a batch holds it.
- *
- * A problem found before cargo starts fails the task with a message that
- * names it and runs no cargo. An option that the task ignores gets a warning
- * line at the top of its output, and so does the reason why a task runs its
- * crate alone where the output names it. Before anything else, the task
- * prints the warnings that graph creation found for its project, among them
- * the one for an Nx major newer than the supported ones that
- * `NX_RUST_ALLOW_UNSUPPORTED_NX` lets the plugin run with, which the Nx
- * daemon keeps out of the terminal. The project's keys hold a digest of them,
- * so that a cache hit replays the warnings of the graph that the command
- * uses, apart from those
- * about Cargo configuration that Nx does not hash, which no key holds. When
- * the executor's context says that Nx runs verbosely, the task prints each
- * cargo command right before cargo starts, after every warning; otherwise it prints nothing of
- * it.
- */
+// Runs a single inferred task using the same guards, staging, and post-checks as a batch.
 // @mara implements REQ-CARGO-UNCHANGED
 // @mara implements REQ-NO-MANIFEST-WRITES
 // @mara implements REQ-VERBOSE-COMMAND
@@ -133,9 +94,6 @@ export async function runTask(
   for (const warning of projectWarnings(context, options)) {
     console.warn(warning);
   }
-  // The task's environment without the variables by which Nx tells the task
-  // how it runs and records it, which a batch cannot give its tasks: every
-  // check and every cargo command of the task uses it, as in a batch.
   let prepared: PreparedTask;
   let planned: PlannedGroup<PreparedTask>;
   let invocation: GroupInvocation;
@@ -143,21 +101,15 @@ export async function runTask(
   try {
     env = singleCargoEnvironment(context);
     prepared = prepareTask(executor, options, context, env);
-    // Two builds of one crate into one folder in one command, which no stage
-    // keeps apart, fail before cargo runs, as in a batch.
     const graphTask = prepared.target === "build" ? graphTaskOf(context) : undefined;
     const refused =
       graphTask === undefined
         ? undefined
         : sharedBuildFolders([graphTask.id], context).get(graphTask.id);
-    if (refused !== undefined) {
-      throw new TaskError(refused);
-    }
+    if (refused !== undefined) throw new TaskError(refused);
     [planned] = planGroups([[prepared]]);
     const [finished] = groupInvocations([prepared], context.root, planned.selection);
-    if (typeof finished === "string") {
-      throw new TaskError(finished);
-    }
+    if (typeof finished === "string") throw new TaskError(finished);
     invocation = finished;
   } catch (error) {
     if (error instanceof TaskError) {
@@ -169,26 +121,19 @@ export async function runTask(
   for (const warning of prepared.warnings) {
     console.warn(warning);
   }
-  if (prepared.testMode?.note !== undefined) {
-    console.warn(prepared.testMode.note);
-  }
+  if (prepared.testMode?.note !== undefined) console.warn(prepared.testMode.note);
   if (planned.selection.kind === "alone" && planned.selection.note !== undefined) {
     console.warn(planned.selection.note);
   }
   const task = `${context.projectName ?? ""}:${context.targetName ?? ""}`;
   const verbose = taskRunsVerbosely(context);
-  // `napi-build` runs its compile with variables of its own and its
-  // post-processing after it, and `wasm-build` the wasm-bindgen CLI after its
-  // compile, whichever way their groups select. As in a batch, select and
-  // widen affected tests before running nextest.
+  // Whole-workspace builds, napi/wasm post-processing, and affected test selection run through runTargetGroup.
   if (
     planned.selection.kind === "workspace" ||
     prepared.napi !== undefined ||
     prepared.wasm !== undefined ||
     prepared.testMode?.selects === true
   ) {
-    // A whole-workspace `build` and the compile of `napi-build` and
-    // `wasm-build` build in a stage of their own, as in a batch.
     const [result] = await runTargetGroup(
       [{ prepared, invocation, context }],
       planned.selection,
@@ -201,9 +146,6 @@ export async function runTask(
     }
     return { success: result.success };
   }
-  // Every step of the group, one after another, each only after the one
-  // before it succeeded: one for most targets, two for `hakari-check`, and
-  // for `test` with nextest the doctests only where the crate has a library.
   for (const step of invocation.steps.filter(
     (entry) => entry.kind !== "doctests" || hasLibrary(invocation.package),
   )) {
@@ -215,132 +157,39 @@ export async function runTask(
     }
   }
   const [{ failures, warnings }] = await checksAfterCargo([{ invocation, context }]);
-  for (const warning of warnings) {
-    console.warn(warning);
-  }
-  for (const failure of failures) {
-    console.error(failure);
-  }
+  for (const warning of warnings) console.warn(warning);
+  for (const failure of failures) console.error(failure);
   return { success: failures.length === 0 };
 }
 
-/**
- * A task whose checks before cargo have passed, waiting for the cargo
- * command of its group: what its command depends on, and
- * what the task does after the command.
- */
 export interface PreparedTask {
-  /** The task as messages name it, `<project>:<target>`. */
   task: string;
-  /** The default name of the task's target, which decides the command. */
   target: InferredTargetName;
-  /** The options that the target takes ({@link taskOptions}). */
   options: CargoTargetOptions;
-  /** The binary's arguments, for `run`; empty for every other target. */
   binaryArguments: string[];
-  /** One warning line per option that the task ignores. */
   warnings: string[];
-  /** Whether the command runs in locked mode. */
   locked: boolean;
-  /** The workspace's root folder, relative to the repository root. */
   workspaceRoot: string;
-  /** The absolute path of the workspace root, where cargo starts. */
   cwd: string;
-  /** The crate's package name; absent for a workspace project without a crate. */
   crate?: string;
-  /** The crate's manifest, relative to the repository root. */
   manifest?: string;
-  /** What the task does with the lockfile's digests after cargo (`TaskInvocation.digests`). */
   digests?: DigestStep;
-  /**
-   * On a cached `build` or `doc` whose outputs name the artifact directory:
-   * the target's metadata, against which the group's directories are
-   * checked before cargo builds.
-   */
   artifactCheck?: TargetCargoMetadata;
-  /**
-   * On a crate's `build`, `napi-build` and `wasm-build`: what graph creation
-   * reported for the records.
-   */
   records?: BuildRecordSource;
-  /** On `napi-build`: what its compile and post-processing need. */
   napi?: NapiTask;
-  /** On `wasm-build`: what its post-processing needs. */
   wasm?: WasmTask;
-  /**
-   * Whether the target's own options, which the crate's table, a
-   * `project.json` or a `targetDefaults` entry give it, set a feature set:
-   * features, all features or no default features. Such a task forms a
-   * group of one crate whatever else runs; a feature set that a configuration or the command line
-   * gives every task of a run does not count.
-   */
+  /** True when the target's own config sets a feature set, forcing a solo group. */
   ownFeatureSet?: boolean;
-  /**
-   * On `test`: the workspace's test runner, from the target's metadata
-   * (`REQ-TEST-RUNNER`); absent means `cargo`.
-   */
   testRunner?: TestRunner;
-  /**
-   * The feature-unification strategy of the task's workspace, as graph
-   * creation recorded it in the project's metadata;
-   * `workspace-build` where it recorded none, and where absent.
-   */
   featureUnification?: "hakari" | "cargo" | "workspace-build";
-  /**
-   * Under `hakari`, the triples of `platforms` that graph creation recorded:
-   * a task that builds for another triple, or on another host, forms a
-   * group of one crate.
-   */
   hakariPlatforms?: string[];
-  /**
-   * On `test` in a workspace that uses selection: the test mode, decided
-   * from the task's environment by the rule of the target's mode input, and the line that
-   * says at the top of the task's
-   * output which suite it runs and why.
-   */
-  testMode?: {
-    mode: TestMode;
-    /**
-     * Whether the task selects: it is in affected mode with a baseline and
-     * does not opt out with `affectedTests = false`.
-     */
-    selects: boolean;
-    note?: string;
-  };
-  /** Under `hakari`, the hack crate's package name. */
+  testMode?: { mode: TestMode; selects: boolean; note?: string };
   hakariPackage?: string;
-  /** The task's environment, with which its checks ran and its cargo runs. */
   env: NodeJS.ProcessEnv;
 }
 
-/**
- * The checks of a task before cargo runs, and what its command depends on,
- * apart from what a group asks cargo once for all its tasks: the crates'
- * package ID specifications and Cargo's directories ({@link groupInvocations}).
- *
- * @param env The task's environment, with `NX_RUST_LOCKED`, `NX_RUST_RUN_ID`
- *   and the record of the `nx` command ({@link recordedNxCommand}).
- * @throws {TaskError} When the target is no inferred target of this
- *   executor, when its configuration caches a target that the plugin leaves
- *   uncached in this project, when `build` or `doc` gets the profile `dev`,
- *   `test` or `bench`, or is cached while its options name no triple and
- *   the task's environment and Cargo's configuration pick a triple whose
- *   folder the plugin cannot name or other triples than its outputs name,
- *   or is cached while its `targetTriple` option is `host-tuple` or a
- *   target specification file, when `NX_RUST_LOCKED` is
- *   neither `true` nor `false`, when `args` does not split into words, when
- *   the run gives `pluginVersion` another value than the target's, when a task whose target hashes digests does not
- *   depend on its workspace's lockfile task in a run that does not exclude
- *   task dependencies, when the run holds the
- *   `build` of a crate whose `test` replaces its executables without an
- *   order between the two, or when the tool that the target
- *   runs besides cargo is not installed where `env` and the workspace root
- *   say, or when `NX_RUST_TEST_MODE` has another value
- *   than `full` or `affected` for a `test` in a workspace that uses
- *   selection. The checks of what reaches the task's key, the
- *   cache guard, `pluginVersion` and the lockfile dependency, and the check
- *   of the order of `test` and `build` all run before the check for the tool.
- */
+// Runs pre-cargo guards (key integrity, cache, build order, lockfile/hakari deps, tools, probes).
+// Cache/key and ordering guards run before optional tool checks.
 // @mara implements REQ-CACHE-OUTPUTS
 // @mara implements REQ-METADATA-OVERRIDES
 // @mara implements REQ-DIAGNOSTICS
@@ -360,14 +209,14 @@ export function prepareTask(
       `${task}: ${executor.name} runs only the targets that @convesoft/nx-rust infers for a crate or a Cargo workspace, and ${task} is not one of them. To run another cargo command, define a target with a "command" under a name of its own.`,
     );
   }
-  // What the plugin decided for this project's target; a graph from before
-  // that decision was recorded falls back to the target's default name.
+  const cached = context.target?.cache === true;
+  const isBuildOrDoc = metadata.target === "build" || metadata.target === "doc";
   const uncached =
     metadata.uncached ??
     (cachedTargets.has(metadata.target)
       ? undefined
       : (uncachedByDesign[metadata.target] ?? "the plugin does not cache this target"));
-  if (context.target?.cache === true && uncached !== undefined) {
+  if (cached && uncached !== undefined) {
     throw new TaskError(
       [
         `${task}: the configuration of this target sets "cache": true, but @convesoft/nx-rust leaves \`${metadata.target}\` uncached in this project, because ${uncached}. The task does not run, so that Nx stores no result for it.`,
@@ -375,28 +224,19 @@ export function prepareTask(
       ].join("\n"),
     );
   }
-  // A file of this task that another project's target writes too, where
-  // graph creation did not see that project: only a task that Nx caches can store it.
-  const shared =
-    context.target?.cache === true &&
+  if (
+    cached &&
     (metadata.target === "build" ||
       metadata.target === "doc" ||
       (metadata.target === "test" && metadata.waitsForBuild === true))
-      ? sharedArtifact(context.projectsConfigurations?.projects ?? {}, {
-          task,
-          project: projectName,
-          target: metadata.target,
-        })
-      : undefined;
-  if (shared !== undefined) {
-    throw new TaskError(
-      sharedArtifactMessage(
-        { task, project: projectName, target: metadata.target as "build" | "doc" | "test" },
-        shared,
-      ),
-    );
+  ) {
+    const cachedTask = { task, project: projectName, target: metadata.target };
+    const shared = sharedArtifact(context.projectsConfigurations?.projects ?? {}, cachedTask);
+    if (shared !== undefined) {
+      throw new TaskError(sharedArtifactMessage(cachedTask, shared));
+    }
   }
-  if (metadata.target === "build" || metadata.target === "doc") {
+  if (isBuildOrDoc) {
     const replacement =
       options.profile === undefined ? undefined : renamedProfiles[options.profile];
     if (replacement !== undefined) {
@@ -404,19 +244,10 @@ export function prepareTask(
         `${task}: the profile ${options.profile} puts cargo's artifacts in the folder of another profile, which @convesoft/nx-rust cannot name for the cache. Build with ${replacement}.`,
       );
     }
-    // The outputs take the option's value for the triple's folder, which
-    // cargo names otherwise for some values.
-    if (context.target?.cache === true && namesTriple(options)) {
+    if (cached && namesTriple(options)) {
       checkOptionTriple(task, metadata.target, options.targetTriple as string, context, env);
     }
-    // The outputs name the folder of the triple in the option, and else of
-    // what the configuration and the graph's environment picked, unless
-    // the plugin cannot name that.
-    if (
-      context.target?.cache === true &&
-      !namesTriple(options) &&
-      metadata.tripleProblem !== undefined
-    ) {
+    if (cached && !namesTriple(options) && metadata.tripleProblem !== undefined) {
       throw new TaskError(
         `${task}: ${metadata.tripleProblem}, and this run of the cached ${metadata.target} names no triple in the targetTriple option. Run it with the triple that the target's options give, and remove what clears the option for this run, such as a configuration, a project.json, a targetDefaults entry or a value on the command line; \`nx show target ${task} --json\` shows where each option comes from. The task does not run, so that Nx stores no result for it.`,
       );
@@ -445,11 +276,9 @@ export function prepareTask(
       workspaceRoot: context.root,
     });
   } catch (error) {
+    // Convert OptionError into TaskError so single/batch runners report a clean failure.
     throw error instanceof OptionError ? new TaskError(error.message) : error;
   }
-  // Graph creation has checked the target's own value; a value for this run
-  // alone comes from the command line or from a task that forwards its
-  // options. Words after `--` that `run` passes to its binary are no option.
   const given = examined.options.pluginVersion;
   if (given !== undefined && !isDeepStrictEqual(given, configured[pluginVersionOption])) {
     throw new TaskError(
@@ -457,31 +286,19 @@ export function prepareTask(
     );
   }
   if (metadata.target === "test") {
-    // The crates whose `build` the test waits for; a graph from before the
-    // list was recorded names the crate's own `build` alone.
-    const project = context.projectsConfigurations?.projects?.[projectName];
     const roots =
       metadata.waitsForBuilds ??
       (metadata.waitsForBuild === true && project !== undefined ? [project.root] : []);
-    if (roots.length > 0) {
-      checkBuildOrder(task, context, roots);
-    }
+    if (roots.length > 0) checkBuildOrder(task, context, roots);
   }
-  // Whether the key holds the lockfile task's digests, which the task then
-  // checks after cargo's call; a key without them fails the task here.
   const workspaceRoot = dirname(cargo.workspaceManifest);
   const cwd = join(context.root, workspaceRoot);
-  if (
-    (metadata.target === "build" || metadata.target === "doc") &&
-    context.target?.cache === true &&
-    !namesTriple(options)
-  ) {
+  if (isBuildOrDoc && cached && !namesTriple(options)) {
     checkPickedTriples(task, metadata, cwd, context.root, env);
   }
   const lockfile = join(cwd, "Cargo.lock");
   const folder = join(context.root, digestFolder(workspaceRoot));
-  // The private copies of this nx command's lockfile tasks.
-  const commandId = (env[commandIdVariable] ?? "").replace(/[^A-Za-z0-9-]/g, "");
+  const commandId = commandIdOf(env);
   const commandFolder =
     commandId === ""
       ? undefined
@@ -502,14 +319,12 @@ export function prepareTask(
           `${task}: the cache key of this task holds the digests of every member of its Cargo workspace, ${workspaceRoot === "." ? "at the repository root" : `in ${workspaceRoot}`}, but the metadata of the lockfile task ${lockfileTask.id} names no member, so nx-rust cannot check them after cargo's call. The task does not run, so that Nx stores no result for it. Run \`nx reset\` so that Nx creates the project graph again.`,
         );
       }
-      // Under `hakari`, a task that shares its command compares every
-      // member's digest, although its key holds its own: its result rests
-      // on the drift check, which judged the whole lockfile.
-      const shared =
+      // Under `hakari`, shared commands verify every workspace member's digest after cargo.
+      const sharedMembers =
         strategy === "hakari"
           ? heldMembers(metadata.digests, true, lockfileTask.members)
           : undefined;
-      if (strategy === "hakari" && shared === undefined) {
+      if (strategy === "hakari" && sharedMembers === undefined) {
         throw new TaskError(
           `${task}: this task compares the digests of every member of its Cargo workspace, ${workspaceRoot === "." ? "at the repository root" : `in ${workspaceRoot}`}, after a cargo command that it shares with other crates, but the metadata of the lockfile task ${lockfileTask.id} names no member, so nx-rust cannot check them after cargo's call. The task does not run, so that Nx stores no result for it. Run \`nx reset\` so that Nx creates the project graph again.`,
         );
@@ -524,32 +339,25 @@ export function prepareTask(
         folder,
         commandFolder,
         members,
-        ...(shared === undefined ? {} : { sharedMembers: shared }),
+        ...(sharedMembers === undefined ? {} : { sharedMembers }),
         workspace: workspaceRoot,
       };
     }
   }
-  // The test mode, by the rule of the mode input that the key holds, from
-  // the task's own environment; a task run on its own and one in a batch
-  // get the same.
   let testModeDecision: PreparedTask["testMode"];
-  if (metadata.target === "test" && metadata.affectedTests !== true) {
-    // Graph creation refuses the option set to true in stored configuration,
-    // so a value here comes from the command line or a forwarding task.
-    if (examined.options.affectedTests === true) {
-      throw new TaskError(
-        `${task}: this run sets "affectedTests" to true, as --affectedTests=true on the command line does, but the Cargo workspace in ${cargo.workspaceManifest} does not use the selection of affected tests, so the option can only turn it off. Remove it, or turn selection on with affectedTests = true under [workspace.metadata.nx] in ${cargo.workspaceManifest}. The task does not run, so that Nx stores no result for it.`,
-      );
-    }
+  if (
+    metadata.target === "test" &&
+    metadata.affectedTests !== true &&
+    examined.options.affectedTests === true
+  ) {
+    throw new TaskError(
+      `${task}: this run sets "affectedTests" to true, as --affectedTests=true on the command line does, but the Cargo workspace in ${cargo.workspaceManifest} does not use the selection of affected tests, so the option can only turn it off. Remove it, or turn selection on with affectedTests = true under [workspace.metadata.nx] in ${cargo.workspaceManifest}. The task does not run, so that Nx stores no result for it.`,
+    );
   }
   if (metadata.target === "test" && metadata.affectedTests === true) {
     const mode = testMode(env, cwd);
-    if (mode.kind === "invalid") {
-      throw new TaskError(invalidTestModeMessage(task, mode.value));
-    }
+    if (mode.kind === "invalid") throw new TaskError(invalidTestModeMessage(task, mode.value));
     const optedOut = examined.options.affectedTests === false;
-    // A task that runs one test target never selects: what it runs is all
-    // that its key, which holds the option, promises.
     const selectedTarget = selectedTestTarget("test", examined.options);
     const selects = mode.kind === "affected" && !optedOut && selectedTarget === undefined;
     const neededBy = `the selection of affected tests of the ${targetName} target of ${cargo.packageName ?? projectName}, whose Cargo workspace in ${describeFolder(workspaceRoot)} turns it on (affectedTests), in test mode ${testModeText(mode)}`;
@@ -562,15 +370,8 @@ export function prepareTask(
         folder: cwd,
       });
     } catch (error) {
-      if (!(error instanceof MissingToolError)) {
-        throw error;
-      }
-      // In affected mode the task cannot select without it; in mode full it
-      // runs the full suite, and the missing tool would show only in a run
-      // that selects.
-      if (selects) {
-        throw new TaskError(`${task}: ${error.message}`);
-      }
+      if (!(error instanceof MissingToolError)) throw error;
+      if (selects) throw new TaskError(`${task}: ${error.message}`);
       missing =
         selectedTarget === undefined
           ? `${task}: warning: cargo-affected is not installed, which the selection of affected tests in this workspace needs in test mode affected; this run is in test mode ${testModeText(mode)} and runs the full suite without it. ${error.tool.install}`
@@ -581,8 +382,6 @@ export function prepareTask(
       .join("\n");
     testModeDecision = { mode, selects, ...(note === "" ? {} : { note }) };
   }
-  // The checks of `napi-build` before cargo, after those of
-  // what reaches the task's key.
   let napi: NapiTask | undefined;
   if (metadata.target === "napi-build" && cargo.packageName !== undefined) {
     try {
@@ -593,15 +392,13 @@ export function prepareTask(
         join(context.root, project?.root ?? ""),
         cwd,
         env,
-        context.target?.cache === true,
+        cached,
         context.root,
       );
     } catch (error) {
       throw error instanceof NapiTaskError ? new TaskError(error.message) : error;
     }
   }
-  // The checks of `wasm-build` before cargo, after those of
-  // what reaches the task's key.
   let wasm: WasmTask | undefined;
   if (metadata.target === "wasm-build" && cargo.packageName !== undefined) {
     try {
@@ -637,11 +434,7 @@ export function prepareTask(
       throw error instanceof MissingToolError ? new TaskError(`${task}: ${error.message}`) : error;
     }
   }
-  if (
-    context.target?.cache === true &&
-    env.NX_SKIP_NX_CACHE !== "true" &&
-    incompleteProbe(context, commandId)
-  ) {
+  if (cached && env.NX_SKIP_NX_CACHE !== "true" && incompleteProbe(context, commandId)) {
     throw new TaskError(
       `${task}: a runtime input did not finish while Nx computed the cache key. Check that sh can run and write to .nx/workspace-data, or retry with --skip-nx-cache.`,
     );
@@ -651,7 +444,7 @@ export function prepareTask(
     target: metadata.target,
     options: examined.options,
     binaryArguments: examined.binaryArguments,
-    // Last, once every check that fails the task has passed.
+    // Computed last so probe warnings only run once all failing guards pass.
     warnings: [
       ...examined.warnings,
       ...failedInputWarnings(task, context.target?.inputs, context.root, env),
@@ -663,9 +456,7 @@ export function prepareTask(
       ? {}
       : { crate: cargo.packageName, manifest: cargo.manifest }),
     ...(digests === undefined ? {} : { digests }),
-    ...((metadata.target === "build" || metadata.target === "doc") &&
-    context.target?.cache === true &&
-    metadata.artifactDirectory !== undefined
+    ...(isBuildOrDoc && cached && metadata.artifactDirectory !== undefined
       ? { artifactCheck: metadata }
       : {}),
     ...((metadata.target === "build" ||
@@ -686,14 +477,8 @@ export function prepareTask(
   };
 }
 
-/**
- * Whether options set a feature set other than the default features:
- * features, all features or no default features.
- */
 function setsFeatureSet(options: Record<string, unknown> | undefined): boolean {
-  if (options === undefined) {
-    return false;
-  }
+  if (options === undefined) return false;
   const { features, allFeatures, noDefaultFeatures } = options;
   return (
     (Array.isArray(features) && features.length > 0) ||

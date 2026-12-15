@@ -4,12 +4,6 @@ import { batchRunsVerbosely, printCommand, taskRunsVerbosely } from "../cargo-in
 import { prepareEnvironment, singleTask, taskEnvironments } from "../task-dotenv";
 import { TaskEnvironmentError } from "../task-env";
 
-/**
- * The executor of `nx-release-publish`, `@convesoft/nx-rust:release-publish`,
- * for a task that Nx runs on its own, as with `NX_BATCH_MODE=false`: the task
- * runs the same checks as in a batch and one `cargo publish --locked -p
- * <crate>` for its own crate, with its target registry, after the dotenv check of the cargo executors.
- */
 // @mara implements REQ-RELEASE
 export default async function releasePublish(
   options: Record<string, unknown>,
@@ -20,9 +14,7 @@ export default async function releasePublish(
   try {
     environment = prepareEnvironment(context, task);
   } catch (error) {
-    if (!(error instanceof TaskEnvironmentError)) {
-      throw error;
-    }
+    if (!(error instanceof TaskEnvironmentError)) throw error;
     environment = {
       failure: `${task.target.project}:${task.target.target}: @convesoft/nx-rust cannot check the dotenv files of this task, because ${error.message}. Nothing was published. Use an Nx version that @convesoft/nx-rust supports.`,
     };
@@ -41,15 +33,6 @@ export default async function releasePublish(
   return { success };
 }
 
-/**
- * The batch implementation of `@convesoft/nx-rust:release-publish`, which
- * receives the runnable `nx-release-publish` tasks of one release group and publishes the
- * crates of each Cargo
- * workspace and registry with one `cargo publish` (`ADR-BATCHED-PUBLISH`). Each task gets
- * the environment that it gets when
- * it runs on its own, checked as there, and a result of its own, also where its environment cannot
- * be rebuilt.
- */
 // @mara implements REQ-BATCHING
 export async function* batch(
   taskGraph: TaskGraph,
@@ -79,16 +62,11 @@ export async function* batch(
     }
     return { id, task, options: inputs[id] ?? {}, environment };
   });
-  // Decided once for the batch, from the batch process's own environment.
   const verbose = batchRunsVerbosely(process.env);
   yield* publishTasks(publishInputs, { context, ...(verbose ? { announce: printCommand } : {}) });
 }
 
-// Why the environment cannot be rebuilt: the reason of the plugin's own
-// error, or the whole error of an unexpected one.
 function reason(error: unknown): string {
-  if (error instanceof TaskEnvironmentError) {
-    return error.message;
-  }
+  if (error instanceof TaskEnvironmentError) return error.message;
   return error instanceof Error ? (error.stack ?? error.message) : String(error);
 }
