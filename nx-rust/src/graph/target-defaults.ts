@@ -1,4 +1,10 @@
-import type { NxJsonConfiguration, ProjectConfiguration, TargetConfiguration } from "@nx/devkit";
+import type {
+  CreateDependenciesContext,
+  RawProjectGraphDependency,
+  NxJsonConfiguration,
+  ProjectConfiguration,
+  TargetConfiguration,
+} from "@nx/devkit";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { compareText, formatList, isRecord, pushMap } from "../common";
@@ -8,6 +14,7 @@ import type {
   NxRootMapProject,
 } from "../compatibility/nx-bridge";
 import type { TargetWarning } from "./collisions";
+import { excludedOutputs, missingInputs } from "./target-coverage";
 import type { CargoGraph, CargoProject } from "./projects";
 import {
   type AppliedEntry,
@@ -37,6 +44,8 @@ const listFields = ["inputs", "outputs", "dependsOn"] as const;
 type ListField = (typeof listFields)[number];
 
 type TargetDefaultChange =
+  | "narrows-inputs"
+  | "narrows-outputs"
   | "adds-dependencies"
   | "replaces-dependsOn"
   | "replaces-inputs"
@@ -53,6 +62,7 @@ type TargetDefaultFinding = {
   project: string;
   manifest: string;
   added?: unknown[];
+  missing?: string[];
 };
 type UnattributedChange = { target: string; project: string; manifest: string; fields: string[] };
 type OtherLayerLoss = {
@@ -62,6 +72,7 @@ type OtherLayerLoss = {
   root: string;
   lost: Partial<Record<ListField, unknown[]>>;
   leavesOut?: Partial<Record<"inputs" | "outputs", unknown[]>>;
+  missing?: string[];
   namedInputs?: { name: string; definition: unknown; lost: unknown[]; leavesOut: unknown[] }[];
 };
 export interface PlacedWarning extends TargetWarning {
@@ -82,9 +93,10 @@ const defaultInputs: unknown[] = [{ input: "default" }, { dependencies: true, in
 // @mara implements REQ-TARGET-DEFAULT-GUARD
 export async function findTargetDefaultChanges(
   graph: CargoGraph,
-  context: TargetDefaultsContext,
+  context: CreateDependenciesContext,
   plugin: string | undefined,
   internals: () => TargetDefaultsInternals,
+  edges: readonly RawProjectGraphDependency[],
 ) {
   const nxJson = context.nxJsonConfiguration ?? {};
   // Run even with empty `targetDefaults`: another plugin layer can narrow lists.
@@ -99,7 +111,30 @@ export async function findTargetDefaultChanges(
   };
   const declared = nxNames(graph.projects, context.projects, byRoot);
   let nx: TargetDefaultsInternals | undefined;
+  // A changed definition can affect a consumer even if its own inputs are unchanged.
+  const changedNames = graph.projects.filter((project) => {
+    const merged = byRoot.get(project.root);
+    return (
+      merged &&
+      Object.keys(project.namedInputs).some(
+        (key) => canonical(merged.namedInputs?.[key]) !== canonical(project.namedInputs[key]),
+      )
+    );
+  });
+  const consumers = new Set<string>();
+  if (changedNames.length > 0) {
+    const dependents = new Map<string, string[]>();
+    for (const { source, target } of edges) pushMap(dependents, target, source);
+    for (const { root } of changedNames) {
+      const name = byRoot.get(root)?.name;
+      if (name) consumers.add(name);
+    }
+    for (const dependency of consumers) {
+      for (const consumer of dependents.get(dependency) ?? []) consumers.add(consumer);
+    }
+  }
   const pending: {
+    inspect: boolean;
     project: CargoProject;
     merged: ProjectConfiguration;
     name: string;
@@ -111,6 +146,7 @@ export async function findTargetDefaultChanges(
   for (const project of graph.projects) {
     const merged = byRoot.get(project.root);
     if (merged?.name === undefined) continue;
+    const consumesChangedInput = consumers.has(merged.name);
     const mergedNamed = namedInputsOf(nxJson, merged.namedInputs);
     const declaredNamed = namedInputsOf(nxJson, project.namedInputs);
     for (const [name, inferredTarget] of Object.entries(project.targets)) {
@@ -118,14 +154,23 @@ export async function findTargetDefaultChanges(
       if (!target || !isInferred(inferredTarget) || target.executor !== inferredTarget.executor)
         continue;
       const inferred = declared(project, inferredTarget);
-      const narrows = listFields.some((f) => {
-        const w = weakening(
-          f,
-          { target, named: mergedNamed },
-          { target: inferred, named: declaredNamed },
-        );
-        return w.lost.length > 0 || w.leavesOut.length > 0;
-      });
+      const actual = { target, named: mergedNamed };
+      const expected = { target: inferred, named: declaredNamed };
+      const inputChange = weakening("inputs", actual, expected);
+      const inspect =
+        inputChange.leavesOut.length > 0 ||
+        (changedNames.length > 0 &&
+          (inputChange.lost.length > 0 ||
+            target.inputs?.some((input) =>
+              typeof input === "string"
+                ? input.startsWith("^") && consumesChangedInput
+                : "projects" in input ||
+                  ("dependencies" in input && input.dependencies && consumesChangedInput),
+            ) === true));
+      const narrows =
+        inspect ||
+        inputChange.lost.length > 0 ||
+        weakening("outputs", actual, expected).leavesOut.length > 0;
       const lostEntries = {
         dependsOn: lostFrom(inferred.dependsOn, target.dependsOn),
         inputs: lostFrom(inferred.inputs, target.inputs),
@@ -145,13 +190,13 @@ export async function findTargetDefaultChanges(
         ),
       );
       if (!cacheOn && !narrows && !hasLost && added.length === 0) continue;
-      pending.push({ project, merged, name, target, cacheOn, lostEntries, added });
+      pending.push({ inspect, project, merged, name, target, cacheOn, lostEntries, added });
     }
   }
   if (pending.length === 0 || nx === undefined) {
     return { findings: [] as TargetDefaultFinding[], unattributed: [] as UnattributedChange[] };
   }
-  const projects = [...new Set(pending.map(({ project }) => project))];
+  const projects = [...new Set([...pending.map(({ project }) => project), ...changedNames])];
   const { layers, rebuildFor } = await rebuildProjects(
     nx,
     projects,
@@ -163,10 +208,30 @@ export async function findTargetDefaultChanges(
       asMerged: byRoot,
     },
   );
+  const baseline = new Map(projects.map(({ root }) => [root, rebuildFor(root).without]));
+  // A deliberate named input override in project.json or package.json is part of both plans.
+  const changedByPlugin = changedNames.some(
+    ({ root }) =>
+      canonical(baseline.get(root)?.namedInputs) !== canonical(byRoot.get(root)?.namedInputs),
+  );
+  const losses = await missingInputs(
+    context,
+    edges,
+    pending.filter(({ inspect, merged, name, target }) => {
+      if (!inspect) return false;
+      if (changedNames.length === 0 || changedByPlugin) return true;
+      const original = baseline.get(merged.root);
+      return (
+        canonical(original?.targets?.[name]?.inputs) !== canonical(target.inputs) ||
+        canonical(original?.namedInputs) !== canonical(merged.namedInputs)
+      );
+    }),
+    baseline,
+  );
   const findings: TargetDefaultFinding[] = [];
   const unattributedList: UnattributedChange[] = [];
   const otherLayers: OtherLayerLoss[] = [];
-  for (const { project, merged, name, target, cacheOn, lostEntries, added } of pending) {
+  for (const { inspect, project, merged, name, target, cacheOn, lostEntries, added } of pending) {
     const { without: withoutProject, sources: rebuiltSources } = rebuildFor(project.root);
     const without = withoutProject.targets?.[name] ?? {};
     const sources = rebuiltSources.map(({ rebuilt, byTarget }) => ({
@@ -231,6 +296,45 @@ export async function findTargetDefaultChanges(
     const loss: Omit<OtherLayerLoss, "target" | "project" | "manifest" | "root"> = { lost: {} };
     for (const field of listFields) {
       if (blamed.has(field)) continue;
+      const checkExclusions =
+        field === "outputs" &&
+        target.outputs?.some((o) => o.startsWith("!")) &&
+        !lostFrom(without.outputs, target.outputs).length;
+      if ((field === "inputs" && inspect) || checkExclusions) {
+        const missing =
+          field === "inputs"
+            ? losses.get(`${merged.name}:${name}`)
+            : excludedOutputs(context.workspaceRoot, merged, name, without, target);
+        if (!missing?.length) continue;
+
+        // Only blame defaults for exclusions they introduce beyond the project's own files.
+        const before = {
+          target: without,
+          named: namedInputsOf(nxJson, withoutProject.namedInputs),
+        };
+        const addedExclusions = weakening(field, { target, named: mergedNamed }, before).leavesOut;
+        const entries = byKey(
+          sources.flatMap(({ entry, rebuilt }) => {
+            if (!entry || !addedExclusions.length) return [];
+            const after = {
+              target: rebuilt.targets?.[name] ?? {},
+              named: namedInputsOf(nxJson, rebuilt.namedInputs),
+            };
+            const exclusions = weakening(field, after, before).leavesOut;
+            return addedExclusions.every((e) => includes(exclusions, e)) ? [entry] : [];
+          }),
+        );
+        if (entries.length > 0) {
+          for (const entry of entries) {
+            addFinding(field === "inputs" ? "narrows-inputs" : "narrows-outputs", entry, {
+              added: lostFrom(target[field], without[field]),
+              missing: missing.slice(0, 3),
+            });
+          }
+          continue;
+        }
+        loss.missing = [...(loss.missing ?? []), ...missing];
+      }
       const options = sources.map(({ rebuilt }) => {
         const expected = {
           target: rebuilt.targets?.[name] ?? {},
@@ -279,6 +383,7 @@ export async function findTargetDefaultChanges(
       }
     }
     if (
+      loss.missing !== undefined ||
       Object.keys(loss.lost).length > 0 ||
       Object.keys(loss.leavesOut ?? {}).length > 0 ||
       (loss.namedInputs ?? []).length > 0
@@ -310,8 +415,9 @@ export async function findTargetDefaultChanges(
 
 export async function failOnTargetDefaults(
   graph: CargoGraph,
-  context: TargetDefaultsContext,
+  context: CreateDependenciesContext,
   plugin: unknown,
+  edges: readonly RawProjectGraphDependency[],
 ): Promise<PlacedWarning[]> {
   let internals: TargetDefaultsInternals | undefined;
   const changes = await findTargetDefaultChanges(
@@ -319,6 +425,7 @@ export async function failOnTargetDefaults(
     context,
     pluginEntryName(plugin),
     () => (internals ??= loadTargetDefaultsInternals(context.workspaceRoot)),
+    edges,
   );
   const report = describeTargetDefaultChanges(changes.findings, changes.unattributed, changes);
   for (const warning of report.warnings) console.warn(warning);
@@ -601,7 +708,7 @@ function expandInputs(
         ? input
         : isRecord(input) &&
             typeof input.input === "string" &&
-            input.dependencies === undefined &&
+            (input.dependencies === undefined || input.dependencies === false) &&
             input.projects === undefined &&
             input.fileset === undefined
           ? input.input
@@ -821,8 +928,9 @@ function otherLayersParagraph(losses: readonly OtherLayerLoss[], later: string[]
     return formatList(more > 0 ? [...shown, `${more} more`] : shown);
   };
   const lines: string[] = [];
-  for (const { target, project, manifest, lost, leavesOut: excl, namedInputs } of sorted) {
+  for (const { target, project, manifest, lost, leavesOut: excl, namedInputs, missing } of sorted) {
     const subject = `"${target}" of ${project} (${manifest})`;
+    if (missing) lines.push(`  - ${subject} no longer covers ${some(missing)}.`);
     for (const field of listFields) {
       const entries = lost[field] ?? [];
       if (entries.length > 0) {
@@ -911,12 +1019,16 @@ const changeOrder: readonly TargetDefaultChange[] = [
   "turns-on-cache",
   "replaces-inputs",
   "replaces-outputs",
+  "narrows-inputs",
+  "narrows-outputs",
   "replaces-dependsOn",
   "adds-dependencies",
 ];
 const fieldOf: Record<TargetDefaultChange, string> = {
   "adds-dependencies": "dependsOn",
   "replaces-dependsOn": "dependsOn",
+  "narrows-inputs": "inputs",
+  "narrows-outputs": "outputs",
   "replaces-inputs": "inputs",
   "replaces-outputs": "outputs",
   "turns-on-cache": "cache",
@@ -924,6 +1036,10 @@ const fieldOf: Record<TargetDefaultChange, string> = {
 const changeDescription: Record<TargetDefaultChange, (targets: string, added: string) => string> = {
   "turns-on-cache": (t) =>
     `It turns on caching for ${t}, which nx-rust leaves uncached: Nx could restore a result where running the task would give another one.`,
+  "narrows-inputs": (t, patterns) =>
+    `Adding ${patterns} to the inputs of ${t} removes files from the cache key.`,
+  "narrows-outputs": (t, patterns) =>
+    `Adding ${patterns} to the outputs of ${t} prevents a cache hit from restoring declared files.`,
   "replaces-inputs": (t) =>
     `It replaces the inputs that nx-rust declares for ${t}, so that the cache key and nx affected miss files or settings that the task depends on.`,
   "replaces-outputs": (t) =>
@@ -962,8 +1078,12 @@ function paragraph(findings: TargetDefaultFinding[]): string {
           group.flat().flatMap(({ added }) => (added ?? []).map((v) => JSON.stringify(v))),
         ),
       ];
+      const missing = [...new Set(group.flat().flatMap((f) => f.missing ?? []))];
+      const examples = missing.length
+        ? ` Affected files include ${formatList(missing.slice(0, 3).map((file) => JSON.stringify(file)))}.`
+        : "";
       lines.push(
-        `  - ${changeDescription[change](formatList(targets), formatList(added))} In ${formatList(projects)}.`,
+        `  - ${changeDescription[change](formatList(targets), formatList(added))}${examples} In ${formatList(projects)}.`,
       );
     }
   }
@@ -981,6 +1101,11 @@ function paragraph(findings: TargetDefaultFinding[]): string {
           `Give the entry a "filter" that leaves these projects out, which needs the entry written as a list: "${key}": [{ "filter": { "projects": ["!tag:lang:rust"] }, ... }] where the crates carry the tag lang:rust, or a filter on the "executor" of the targets the entry is meant for.`,
           `Add an empty entry keyed by the executor of these targets, ${formatList(executors.map((e) => `"${e}": {}`))}. Nx chooses an entry keyed by a target's executor before one keyed by its name.`,
         ];
+  if ([...changes].some((c) => c.startsWith("narrows-"))) {
+    fixes.push(
+      'Remove the exclusion, including any in a named input. Keeping the original entries with "..." still applies the exclusion.',
+    );
+  }
   if (replaced.length > 0) {
     fixes.push(
       `Keep what nx-rust declares by putting "..." into the entry's ${formatList(replaced.map((f) => `"${f}"`))} list, as in ["...", <your entries>].`,

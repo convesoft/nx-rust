@@ -830,7 +830,9 @@ Cargo 1.91 can upload a dirty workspace in a repository subdirectory even withou
 | Kind      | operational                                                            |
 | Threatens | [REQ-TARGET-DEFAULT-GUARD](targets.mara.md#01M78FHG7FV5M1E44R30RRAB5P) |
 
-Nx's native hash plan can differ from the input lists the plugin compares. A redefined named input on a dependency can remove sources from a consumer's key. The check can also reject harmless exclusions.
+The guard checks files that exist when Nx builds the graph and follows the Cargo edges nx-rust supplies. Other plugins add their own edges independently. A named input read only through one of those edges can still narrow a task's key. Nx Cloud's observed inputs can also differ from the declared plan.
+
+The output check resolves declared paths for target options and named configurations. Command-line overrides can select other paths. Keep exclusions away from Cargo output folders.
 
 ---
 

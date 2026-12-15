@@ -887,21 +887,162 @@ exports.createNodes = [
 // The same decision applied to what a list means: a negated pattern or a named input defined anew takes
 // files out of the key while every inferred entry stays.
 describe("another layer that narrows what a list of the plugin means", () => {
-  /** A plugin, listed after nx-rust, whose node for api's folder is `node`. */
-  const apiPlugin = (node: object): FileChanges => ({
+  /** A plugin, listed after nx-rust, that contributes a node to one crate. */
+  const cratePlugin = (crate: keyof typeof crates, node: object): FileChanges => ({
     "other.cjs": `exports.name = "other";
 exports.createNodes = [
   "**/Cargo.toml",
   async (files) =>
     files
-      .filter((file) => file === "rust/crates/api/Cargo.toml")
-      .map((file) => [file, { projects: { "rust/crates/api": ${JSON.stringify(node)} } }]),
+      .filter((file) => file === "${crates[crate]}")
+      .map((file) => [file, { projects: { "rust/crates/${crate}": ${JSON.stringify(node)} } }]),
 ];
 `,
     "nx.json": (nxJson) => {
       const config = JSON.parse(nxJson ?? "{}");
       return JSON.stringify({ ...config, plugins: [...config.plugins, "./other.cjs"] });
     },
+  });
+
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
+  describe.each(pluginModes)("inferred target coverage %s", (_mode, env) => {
+    const excludeSources = "!{projectRoot}/src/**/*";
+    const namedInputs = (inputs: object): FileChanges => ({
+      "nx.json": (json) => JSON.stringify({ ...JSON.parse(json ?? "{}"), namedInputs: inputs }),
+    });
+
+    async function rejected(...files: FileChanges[]): Promise<string> {
+      const { status, output, workspace } = await showProjectsWith(env, ...files);
+      workspace.remove();
+      expectStatus({ status, output }, "nonzero");
+      return output;
+    }
+
+    it.each([excludeSources, "production"])(
+      "rejects a check default that excludes sources through %s",
+      async (input) => {
+        const output = await rejected(
+          targetDefaults({ check: { inputs: ["...", input] } }),
+          namedInputs({ production: ["default", excludeSources] }),
+        );
+        expect(output).toContain('targetDefaults entry "check" in nx.json');
+        expect(output).toContain(input);
+        expect(output).toContain(`api (${crates.api})`);
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it.each(["!{workspaceRoot}/rust/target/debug/api", "!{workspaceRoot}/debug/!(other)"])(
+      "rejects a build default that excludes api's executable with %s",
+      async (binary) => {
+        const output = await rejected(targetDefaults({ build: { outputs: ["...", binary] } }), {
+          "rust/crates/api/src/main.rs": "fn main() {}\n",
+        });
+        expect(output).toContain('targetDefaults entry "build" in nx.json');
+        expect(output).toContain(binary);
+        expect(output).toContain(`api (${crates.api})`);
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it(
+      "rejects an executor default that drops Cargo.lock from audit and update",
+      async () => {
+        const output = await rejected(
+          targetDefaults({ [cargoExecutor]: { inputs: ["...", "production"] } }),
+          namedInputs({ production: ["default"] }),
+        );
+        expect(output).toContain(`targetDefaults entry "${cargoExecutor}" in nx.json`);
+        expect(output).toContain('"audit"');
+        expect(output).toContain('"update"');
+        expect(output).toContain("rust/Cargo.lock");
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it(
+      "rejects a later plugin's self exclusion with dependencies: false",
+      async () => {
+        const output = await rejected(
+          cratePlugin("api", {
+            namedInputs: { narrow: [excludeSources] },
+            targets: { check: { inputs: ["...", { input: "narrow", dependencies: false }] } },
+          }),
+        );
+        expect(output).toContain(`"check" of api (${crates.api})`);
+        expect(output).toContain("./other.cjs");
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it(
+      "rejects a later plugin that narrows the ^default api reads from model",
+      async () => {
+        // Only consumers read model's default. Its own targets still cover the sources.
+        const targets = ["build", "check", "lint", "test", "fmt-check", "fmt"];
+        const output = await rejected(
+          {
+            "rust/crates/model/project.json": JSON.stringify({
+              namedInputs: { selfFiles: ["{projectRoot}/**/*", "{workspaceRoot}/rust/Cargo.toml"] },
+              targets: Object.fromEntries(
+                targets.map((name) => [name, { inputs: ["selfFiles", "^default"] }]),
+              ),
+            }),
+          },
+          cratePlugin("model", { namedInputs: { default: ["{projectRoot}/Cargo.toml"] } }),
+        );
+        expect(output).toContain(`"check" of api (${crates.api})`);
+        expect(output).toContain("rust/crates/model/src/lib.rs");
+        expect(output).not.toContain(`of model (${crates.model})`);
+        expect(output).toContain("./other.cjs");
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it(
+      "respects a dependency's own named input override",
+      async () => {
+        const { status, output, workspace } = await showProjectsWith(env, {
+          "rust/crates/model/project.json": JSON.stringify({
+            namedInputs: { default: ["{projectRoot}/Cargo.toml"] },
+          }),
+        });
+        workspace.remove();
+        expectStatus({ status, output }, 0);
+        expect(output).not.toContain("nx-rust");
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    it(
+      "allows workspace and dependency exclusions Nx ignores and a default matching no files",
+      async () => {
+        const { status, output, workspace } = await showProjectsWith(
+          env,
+          targetDefaults({
+            lint: { inputs: ["...", "!{projectRoot}/**/*.spec.ts"] },
+            build: {
+              outputs: [
+                "...",
+                "!{workspaceRoot}/unrelated/**",
+                "!{workspaceRoot}/debug/!(api|api.wasm)",
+              ],
+            },
+          }),
+          { "rust/crates/api/src/main.rs": "fn main() {}\n" },
+          cratePlugin("api", {
+            targets: {
+              check: { inputs: ["...", "!{workspaceRoot}/rust/crates/api/src/**/*"] },
+              test: { inputs: ["...", { fileset: excludeSources, dependencies: true }] },
+            },
+          }),
+        );
+        workspace.remove();
+        expectStatus({ status, output }, 0);
+        expect(output).not.toContain("nx-rust");
+      },
+      HARNESS_TIMEOUT,
+    );
   });
 
   /** A node that narrows api's check, with the line of the error about it. */
@@ -926,7 +1067,11 @@ exports.createNodes = [
   )(
     "%s: %s by a plugin after nx-rust fails graph creation, so that no task runs",
     async (_mode, _node, change, line, env) => {
-      const workspace = FixtureWorkspace.create("subfolder-workspace", web, apiPlugin(change));
+      const workspace = FixtureWorkspace.create(
+        "subfolder-workspace",
+        web,
+        cratePlugin("api", change),
+      );
       try {
         const shown = await workspace.nx(["show", "projects"], env);
         const output = withoutColours(shown.output);
@@ -989,7 +1134,7 @@ exports.createNodes = [
   )(
     "%s: %s by a plugin after nx-rust only widens: the graph is created and nothing is printed",
     async (_mode, _change, node, env) => {
-      const { status, output, workspace } = await showProjectsWith(env, apiPlugin(node));
+      const { status, output, workspace } = await showProjectsWith(env, cratePlugin("api", node));
       workspace.remove();
 
       expectStatus({ status, output }, 0);
@@ -1166,6 +1311,36 @@ describe("an Nx without the parts that the check runs", () => {
   /** What the message says to do. */
   const remedy =
     "Use a supported Nx version, or a version of @convesoft/nx-rust that supports the installed one.";
+
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
+  it(
+    "needs Nx's hash inspector only when checking possible input losses",
+    async () => {
+      const workspace = FixtureWorkspace.create("subfolder-workspace");
+      try {
+        workspace.useNx(nxVersion);
+        const inspector = realpathSync(
+          join(workspace.root, "node_modules/nx/dist/src/hasher/hash-plan-inspector.js"),
+        );
+        // Break only the fixture's hard link.
+        rmSync(inspector);
+        writeFileSync(inspector, "module.exports = {};\n");
+        expectStatus(await workspace.nx(["show", "projects"]), 0);
+        const file = join(workspace.root, "nx.json");
+        const config = JSON.parse(readFileSync(file, "utf8"));
+        config.targetDefaults = { check: { inputs: ["...", "!{projectRoot}/src/**/*"] } };
+        writeFileSync(file, JSON.stringify(config));
+        const result = await workspace.nx(["show", "projects"]);
+        expectStatus(result, "nonzero");
+        expect(withoutColours(result.output)).toContain(
+          "cannot check inferred Rust inputs with HashPlanInspector",
+        );
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   it("fails graph creation where an entry changes a Rust target, naming the installed Nx", async () => {
     const workspace = FixtureWorkspace.create(

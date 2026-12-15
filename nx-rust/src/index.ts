@@ -42,7 +42,7 @@ function createDependencies(
   failOnReplacedWorkspaceChecks(graph, context.projects);
   const edges = projectEdges(graph, context.projects);
   return failOnPluginVersionOption(graph, context, this)
-    .then(() => failOnTargetDefaults(graph, context, this))
+    .then(() => failOnTargetDefaults(graph, context, this, edges))
     .then((warnings) => {
       failOnCachedPublish(graph, context.projects);
       registration.recordTargetWarnings(context.workspaceRoot, warnings);

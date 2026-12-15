@@ -343,7 +343,29 @@ export function loadNxNative(
   };
 }
 
+export function loadTargetOutputs(
+  workspaceRoot: string,
+): (
+  target: Task["target"],
+  overrides: Record<string, unknown>,
+  node: ProjectGraphProjectNode,
+) => string[] {
+  return loadExport(
+    "nx/src/tasks-runner/utils",
+    workspaceRoot,
+    "getOutputsForTargetAndConfiguration",
+  );
+}
+
 export interface NxHashPlanInspector {
+  inspectHashPlan(
+    projects: string[],
+    targets: string[],
+    configuration: undefined,
+    overrides: object,
+    dependencies: object,
+    excludeTaskDependencies: boolean,
+  ): Record<string, string[]>;
   init(): Promise<void>;
   inspectTaskInputs(
     target: { project: string; target: string; configuration?: string },
