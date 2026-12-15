@@ -13,6 +13,7 @@ const names = {
 };
 type Tool = keyof typeof names;
 type RealPath = (path: string) => string;
+type PackagesByFolder = ReadonlyMap<string, CargoPackage>;
 type ClippyConsumers = Map<CargoPackage, { pkg: CargoPackage; dev: boolean }[]>;
 
 export interface LinkedToolConfig {
@@ -151,23 +152,17 @@ function cratesHashingFile(file: string, dependents: Map<string, string[]>): Set
   return covered;
 }
 
-// Cargo runs clippy-driver only for members of the current workspace.
-function clippyConsumers(workspaces: CargoWorkspace[], real: RealPath): ClippyConsumers {
+function clippyConsumers(packages: PackagesByFolder, real: RealPath): ClippyConsumers {
   const consumers: ClippyConsumers = new Map();
-  for (const workspace of workspaces) {
-    const members = new Map(
-      workspace.report.packages.map((pkg) => [real(dirname(pkg.manifest_path)), pkg]),
-    );
-    for (const pkg of members.values()) {
-      const buildScript = pkg.targets.some((target) => target.kind.includes("custom-build"));
-      for (const dependency of pkg.dependencies) {
-        if (dependency.path === undefined || (dependency.kind === "build" && !buildScript)) {
-          continue;
-        }
-        const member = members.get(real(dependency.path));
-        if (member !== undefined) {
-          pushMap(consumers, member, { pkg, dev: dependency.kind === "dev" });
-        }
+  for (const pkg of packages.values()) {
+    const buildScript = pkg.targets.some((target) => target.kind.includes("custom-build"));
+    for (const dependency of pkg.dependencies) {
+      if (dependency.path === undefined || (dependency.kind === "build" && !buildScript)) {
+        continue;
+      }
+      const target = packages.get(real(dependency.path));
+      if (target !== undefined) {
+        pushMap(consumers, target, { pkg, dev: dependency.kind === "dev" });
       }
     }
   }
@@ -179,29 +174,38 @@ function recordClippyWarning(
   consumers: ClippyConsumers,
   message: string,
 ): void {
-  // Follow normal and build edges to any depth; stop at each dev edge (--all-targets only).
-  const devOnly = new Map<CargoPackage, CargoWorkspace>();
-  for (const [member, workspace] of crates) {
-    for (const { pkg, dev } of consumers.get(member) ?? []) {
-      (dev ? devOnly : crates).set(pkg, workspace);
+  // Cargo runs clippy-driver only for members of the current workspace.
+  // A path between two members can still pass through a nonmember.
+  for (const workspace of new Set(crates.values())) {
+    const always = new Set(workspace.members.filter((pkg) => crates.has(pkg)));
+    const devOnly = new Set<CargoPackage>();
+    // Follow normal and build edges to any depth; stop at each dev edge (--all-targets only).
+    for (const member of always) {
+      for (const { pkg, dev } of consumers.get(member) ?? []) {
+        (dev ? devOnly : always).add(pkg);
+      }
     }
-  }
-  for (const [pkg, workspace] of new Map([...devOnly, ...crates])) {
-    const warnings = workspace.lintWarnings.get(pkg.manifest_path) ?? {
-      always: [],
-      allTargets: [],
-    };
-    (crates.has(pkg) ? warnings.always : warnings.allTargets).push(message);
-    workspace.lintWarnings.set(pkg.manifest_path, warnings);
+    for (const pkg of workspace.members) {
+      if (!always.has(pkg) && !devOnly.has(pkg)) {
+        continue;
+      }
+      const warnings = workspace.lintWarnings.get(pkg.manifest_path) ?? {
+        always: [],
+        allTargets: [],
+      };
+      (always.has(pkg) ? warnings.always : warnings.allTargets).push(message);
+      workspace.lintWarnings.set(pkg.manifest_path, warnings);
+    }
   }
 }
 
 async function collectToolConfiguration(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
-  tool: Tool,
+  config: { tool: "clippy"; packages: PackagesByFolder } | { tool: "rustfmt" },
   describe: (file: string, subject: string, reason: string) => string,
 ): Promise<string[]> {
+  const { tool } = config;
   const real = memoizedRealPath();
   const root = real(repositoryRoot);
   const selected = selectedFiles(workspaces, root, tool, real);
@@ -260,7 +264,7 @@ async function collectToolConfiguration(
     const message = describe(file, describeWorkspaces(roots), reason);
     messages.push(message);
     if (tool === "clippy") {
-      recordClippyWarning(crates, (consumers ??= clippyConsumers(workspaces, real)), message);
+      recordClippyWarning(crates, (consumers ??= clippyConsumers(config.packages, real)), message);
     } else {
       for (const [pkg, workspace] of crates) {
         const previous = workspace.formattingWarnings.get(pkg.manifest_path);
@@ -279,18 +283,23 @@ async function collectToolConfiguration(
 export async function collectClippyConfiguration(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
+  packages: PackagesByFolder,
 ): Promise<string[]> {
   if (process.env.CLIPPY_CONF_DIR !== undefined) {
     return [];
   }
-  return collectToolConfiguration(workspaces, repositoryRoot, "clippy", (file, subject, reason) =>
-    [
-      `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} unless the task sets CLIPPY_CONF_DIR or Clippy finds a nearer .clippy.toml or clippy.toml.`,
-      `${reason} Without CLIPPY_CONF_DIR, Nx can restore a stale lint result for a crate or its consumers after this file changes.`,
-      isAbsolute(file)
-        ? "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change."
-        : "Remove the ignore rule, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
-    ].join("\n"),
+  return collectToolConfiguration(
+    workspaces,
+    repositoryRoot,
+    { tool: "clippy", packages },
+    (file, subject, reason) =>
+      [
+        `nx-rust: Clippy takes its configuration from ${file} for crates in ${subject} unless the task sets CLIPPY_CONF_DIR or Clippy finds a nearer .clippy.toml or clippy.toml.`,
+        `${reason} Without CLIPPY_CONF_DIR, Nx can restore a stale lint result for a crate or its consumers after this file changes.`,
+        isAbsolute(file)
+          ? "Add a clippy.toml to the repository root, set CLIPPY_CONF_DIR or run `nx reset` after each change."
+          : "Remove the ignore rule, set CLIPPY_CONF_DIR or run `nx reset` after each change.",
+      ].join("\n"),
   );
 }
 
@@ -300,13 +309,17 @@ export async function collectRustfmtConfiguration(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
 ): Promise<string[]> {
-  return collectToolConfiguration(workspaces, repositoryRoot, "rustfmt", (file, subject, reason) =>
-    [
-      `nx-rust: rustfmt takes its configuration from ${file} for source files in ${subject} with no nearer .rustfmt.toml or rustfmt.toml.`,
-      `${reason} The fmt-check key can stay the same after a change, so Nx can restore a stale result.`,
-      isAbsolute(file)
-        ? "Add a rustfmt.toml to the repository root or run `nx reset` after each change. --skip-nx-cache applies only to the current command."
-        : "Put the settings in a rustfmt.toml that Nx hashes or run `nx reset` after each change.",
-    ].join("\n"),
+  return collectToolConfiguration(
+    workspaces,
+    repositoryRoot,
+    { tool: "rustfmt" },
+    (file, subject, reason) =>
+      [
+        `nx-rust: rustfmt takes its configuration from ${file} for source files in ${subject} with no nearer .rustfmt.toml or rustfmt.toml.`,
+        `${reason} The fmt-check key can stay the same after a change, so Nx can restore a stale result.`,
+        isAbsolute(file)
+          ? "Add a rustfmt.toml to the repository root or run `nx reset` after each change. --skip-nx-cache applies only to the current command."
+          : "Put the settings in a rustfmt.toml that Nx hashes or run `nx reset` after each change.",
+      ].join("\n"),
   );
 }

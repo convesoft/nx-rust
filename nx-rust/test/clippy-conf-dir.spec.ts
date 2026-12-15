@@ -39,25 +39,30 @@ describe("CLIPPY_CONF_DIR", () => {
   // @mara verifies REQ-DIAGNOSTICS
   // @mara verifies REQ-INPUT-FILES
   it(
-    "replays the ignored model configuration warning on direct and transitive lint hits",
+    "replays the ignored model configuration warning on lint hits even through a nonmember",
     async () => {
       const file = "rust/crates/model/.clippy.toml";
       const warning = `Clippy takes its configuration from ${file}`;
       const workspace = FixtureWorkspace.create("subfolder-workspace", {
         ...client,
         ".gitignore": `target/\n${file}\n`,
+        ".nxignore": "rust/mid/Cargo.toml\n",
+        "rust/Cargo.toml": (manifest) => `${manifest}\nexclude = ["mid"]\n`,
         "rust/crates/model/src/lib.rs": threeArguments,
         "rust/crates/testkit/Cargo.toml": (manifest) =>
-          `${manifest}\n[dependencies]\nmodel = { path = "../model" }\n`,
+          `${manifest}\n[dependencies]\nmid = { path = "../../mid" }\n`,
+        "rust/mid/Cargo.toml":
+          '[package]\nname = "mid"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nmodel = { path = "../crates/model" }\n',
+        "rust/mid/src/lib.rs": "pub use model::name;\n",
         "rust/clippy.toml": threshold(5),
         [file]: threshold(5),
       });
       const env = { CLIPPY_CONF_DIR: undefined };
-      const tasks = ["api:lint", "client:lint"];
+      const tasks = ["api:lint", "client:lint", "testkit:lint"];
       const lint = () =>
         runNx(
           workspace,
-          ["run-many", "-t", "lint", "-p", "api,client,codegen", "--parallel=1"],
+          ["run-many", "-t", "lint", "-p", "api,client,testkit,codegen", "--parallel=1"],
           env,
         );
       try {
