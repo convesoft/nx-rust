@@ -165,10 +165,22 @@ it(
 );
 
 // Cargo builds parser and its dependency lexer for lib, but parser's own
-// metadata request also loads a missing member of its workspace.
-const incomplete: FileChanges = {
+// metadata request also loads the other members of parser's workspace.
+const missingMember: FileChanges = {
   "vendor/parser/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
 };
+const duplicate = '[package]\nname = "same"\nversion = "0.1.0"\nedition = "2024"\n';
+const incomplete = {
+  missing: missingMember,
+  invalid: { ...missingMember, "vendor/parser/missing/Cargo.toml": "[package\n" },
+  duplicate: {
+    "vendor/parser/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["one", "two"]\n`,
+    "vendor/parser/one/Cargo.toml": duplicate,
+    "vendor/parser/one/src/lib.rs": "",
+    "vendor/parser/two/Cargo.toml": duplicate,
+    "vendor/parser/two/src/lib.rs": "",
+  },
+} satisfies Record<string, FileChanges>;
 
 // @mara verifies REQ-INPUT-FILES
 // @mara verifies REQ-DIAGNOSTICS
@@ -177,10 +189,11 @@ describe("incomplete dependency workspace", () => {
   const files = (
     strategy: "workspace-build" | "cargo" | "hakari",
     visibility: keyof typeof hiddenMembers | "visible",
+    problem: keyof typeof incomplete,
   ) => ({
     ...workspace(strategy, "direct", visibility),
     ...(strategy === "hakari" ? hakariSetup("rust") : {}),
-    ...incomplete,
+    ...incomplete[problem],
   });
   function checkWorkspace(fixture: FixtureWorkspace) {
     execFileSync("cargo", ["check", "--offline", "--workspace"], {
@@ -190,10 +203,10 @@ describe("incomplete dependency workspace", () => {
     });
   }
 
-  it(
-    "keeps the metadata error for a visible consumer",
-    () =>
-      inFixture("vendored-crate", files("workspace-build", "visible"), async (fixture) => {
+  it.each(["missing", "invalid", "duplicate"] as const)(
+    "keeps the metadata error for a visible consumer with a %s member",
+    (problem) =>
+      inFixture("vendored-crate", files("workspace-build", "visible", problem), async (fixture) => {
         checkWorkspace(fixture);
         await expect(fixture.graph()).rejects.toThrow(
           /vendor\/parser\/Cargo.toml.*rust\/crates\/lib\/Cargo.toml/,
@@ -203,12 +216,16 @@ describe("incomplete dependency workspace", () => {
   );
 
   it.each([
-    ["workspace-build", "excluded"],
-    ["cargo", "excluded"],
+    ["workspace-build", "excluded", "missing"],
+    ["cargo", "excluded", "missing"],
+    ["workspace-build", "excluded", "invalid"],
+    ["cargo", "excluded", "duplicate"],
+    ["hakari", "ignored", "invalid"],
+    ["workspace-build", "ignored", "duplicate"],
   ] as const)(
-    "warns once and disables caching for workspace inputs under %s when lib is %s",
-    (strategy, visibility) =>
-      inFixture("vendored-crate", files(strategy, visibility), async (fixture) => {
+    "warns once and disables caching under %s when lib is %s and a member is %s",
+    (strategy, visibility, problem) =>
+      inFixture("vendored-crate", files(strategy, visibility, problem), async (fixture) => {
         checkWorkspace(fixture);
         const {
           graph: { projects },
@@ -220,7 +237,11 @@ describe("incomplete dependency workspace", () => {
         );
         const warnings: string[] = projects.rust.metadata.cargo.warnings;
         const failures = warnings.filter((message) =>
-          message.includes("failed to load manifest for workspace member"),
+          message.includes(
+            problem === "duplicate"
+              ? "two packages named"
+              : "failed to load manifest for workspace member",
+          ),
         );
         expect(failures).toHaveLength(1);
         const [warning] = failures;
