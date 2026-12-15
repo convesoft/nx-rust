@@ -119,7 +119,7 @@ export function dotenvProblem(
     if (isRunDependent(name) || !raw[name].includes("$")) {
       continue;
     }
-    const found = findUnsafeReference(raw[name], raw, env);
+    const found = findUnsafeReference(name, raw, env);
     if (found === undefined) {
       continue;
     }
@@ -197,8 +197,12 @@ function candidateValues(
   return hasOwn(raw, key) ? [raw[key], envVal] : [envVal];
 }
 
+function needsScan(value: string): boolean {
+  return value.includes("$") || value.endsWith("\\");
+}
+
 function findUnsafeReference(
-  initial: string,
+  name: string,
   raw: Record<string, string>,
   env: NodeJS.ProcessEnv,
 ): StaticFinding | undefined {
@@ -206,6 +210,8 @@ function findUnsafeReference(
   // by a substitution can capture a later match even after returning to the outer value.
   type Walk = Generator<Walk, boolean | StaticFinding, boolean>;
   const visited = new Map<string, boolean>();
+  const override = hasOwn(env, name) ? env[name] : undefined;
+  const plainOverride = override === undefined || !needsScan(override);
   const escapedSite: SiteContext = {
     followedByIdent: true,
     followedByRefStart: true,
@@ -222,7 +228,7 @@ function findUnsafeReference(
     visited.set(visitKey, true);
     let escaped = false;
     for (const candidate of candidateValues(key, raw, env)) {
-      if (typeof candidate === "string" && (candidate.includes("$") || candidate.endsWith("\\"))) {
+      if (typeof candidate === "string" && needsScan(candidate)) {
         const candidateEscapes = yield walk(candidate, true, site, viaName);
         escaped ||= candidateEscapes;
       }
@@ -292,6 +298,10 @@ function findUnsafeReference(
       if (ref.key !== "" && isRunDependent(ref.key)) {
         return { kind: "run-dependent", lookup: ref.key };
       }
+      // dotenv-expand has already seen the original value, so a direct self-reference
+      // uses its default. A nonempty command override wins over the entire definition.
+      // Keep checking overrides that can introduce escapes and all nested references.
+      const directSelf = !isSubstituted && ref.key === name && plainOverride;
       // Only static identifier names written in dotenv files may appear as `via`.
       const nextVia = !isSubstituted && identFull.test(ref.key) ? ref.key : viaName;
       if (ref.doubleDollar) {
@@ -299,12 +309,12 @@ function findUnsafeReference(
         const assembledEscapes = yield checkDoubleDollarTarget(ref.key, site, nextVia);
         escaped ||= assembledEscapes;
       }
-      if (ref.op !== ":+" && ref.op !== "+") {
+      if (!directSelf && ref.op !== ":+" && ref.op !== "+") {
         // `:+` and `+` test presence only without substituting `ref.key`.
         const keyEscapes = yield walkKey(ref.key, site, nextVia);
         escaped ||= keyEscapes;
       }
-      if (ref.rest.includes("$") || ref.rest.endsWith("\\")) {
+      if (needsScan(ref.rest)) {
         const defaultEscapes = yield walk(ref.rest, true, site, nextVia);
         escaped ||= defaultEscapes;
       }
@@ -316,7 +326,7 @@ function findUnsafeReference(
 
   const stack: Walk[] = [
     walk(
-      initial,
+      raw[name],
       false,
       { followedByIdent: false, followedByRefStart: false, afterEscapedDollar: false },
       undefined,
