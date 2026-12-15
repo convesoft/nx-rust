@@ -21,7 +21,7 @@ export function recordedInput(root: string, target: InferredTargetName, command:
   return `${recordPrefix}${key}"; ${command}${recordSuffix}`;
 }
 
-/** Recover the shared command for diagnostics and baseline comparisons, without writing another record. */
+/** Recover the shared command for diagnostics and baseline comparisons without writing a record. */
 export function recordedProbe(runtime: string): { key: string; command: string } | undefined {
   if (!runtime.startsWith(recordPrefix) || !runtime.endsWith(recordSuffix)) return undefined;
   const body = runtime.slice(recordPrefix.length, -recordSuffix.length);
@@ -29,36 +29,13 @@ export function recordedProbe(runtime: string): { key: string; command: string }
   return match ? { key: match[1], command: body.slice(match[0].length) } : undefined;
 }
 
-/**
- * The line that the command of a runtime input running one of the plugin's
- * Node scripts prints, before its random value, where the script cannot run
- * or fails. The executor looks for
- * it when it runs such a command again (`failedInputWarnings`).
- */
 export const failedInputLine = "@convesoft/nx-rust: this runtime input failed";
 
-/**
- * The variable that names the file descriptor to which the command of a
- * script input sends the script's standard error: where it is unset, as
- * when Nx hashes a task, descriptor 3, which the command opens on
- * `/dev/null`; and `2`, the command's own standard error, where the
- * executor runs the command again to say why it failed.
- */
+/** FD for script stderr: defaults to 3 (`/dev/null`) during hashing, set to `2` when re-running for diagnostics. */
 export const inputErrorsVariable = "NX_RUST_INPUT_ERRORS";
 
-/**
- * Shell text that prints a value that no other evaluation prints, for a
- * runtime input whose query failed, so that Nx never restores a result
- * stored under that key. It asks
- * `od` for 16 bytes of `/dev/urandom`, and where `od` is missing or fails,
- * as on a `PATH` that leaves it out with the tool whose failure the value
- * covers, it reads them from `/dev/urandom` with the shell's own `read` and
- * prints each as two hexadecimal digits with its own `printf`, in a
- * subshell with `LC_ALL=C`, so that it needs no program besides the shell.
- * Without the device, use the random command id from preTasksExecution.
- * Outside task execution, ask Node for a UUID. Process IDs can repeat in
- * fresh namespaces.
- */
+// Prints a unique value when a runtime probe fails so no cached result matches.
+// Falls back from od -> shell read on /dev/urandom -> command id -> Node UUID (PIDs can repeat in fresh namespaces).
 export const unrepeatableValue = [
   '{ bytes=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null) && [ "${#bytes}" -eq 48 ] && echo "$bytes" ||',
   "( LC_ALL=C; n=0; i=0;",
@@ -68,20 +45,8 @@ export const unrepeatableValue = [
   `if [ -n "$${commandIdVariable}" ]; then echo "$${commandIdVariable}"; else ${shellQuote(process.execPath)} -p 'require("node:crypto").randomUUID()' || exit 1; fi; }`,
 ].join(" ");
 
-/**
- * The command of a runtime input that runs one of the plugin's Node scripts
- * in the repository root with `argument`, a folder relative to it: the Node that creates
- * the graph, the script and the folder,
- * by paths that reach no key, since Nx keys a task on what a runtime input
- * prints and not on its command. Where the script cannot run, as for a
- * plugin that Nx loads from its TypeScript source or a Node that is gone, or
- * fails, the command prints {@link failedInputLine} on a line of its own,
- * also after output without a final line break, and then
- * {@link unrepeatableValue}, so that no result stored under the key is ever
- * restored. It always ends with status 0, as Nx keys a task on what a
- * runtime input prints whatever its status.
- * The script's standard error goes where {@link inputErrorsVariable} says.
- */
+// Runs a plugin Node script with a repo-relative argument (paths stay out of keys since Nx hashes stdout only).
+// On failure prints failedInputLine + unrepeatableValue, always exiting 0.
 // @mara implements REQ-INPUT-FILES
 export function scriptInputCommand(script: string, argument: string): string {
   return [

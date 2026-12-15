@@ -3,55 +3,20 @@ import type { PickedTriples } from "../cargo/target-triples";
 import { namedArtifacts } from "./artifact-names";
 import type { InferredTargetName } from "./targets";
 
-/**
- * Where a workspace's artifact directory lies, as far as caching cares: the
- * folder that the system reaches through the path that cargo reports, with
- * every symbolic link followed.
- */
-export type ArtifactDirectory =
-  /** Inside the repository, at `path` relative to its real path; `shared` when it is another workspace's too, or lies inside another's or holds it. */
-  | { inside: true; path: string; shared: boolean }
-  /** Outside the repository, where Nx cannot store files. */
-  | { inside: false };
+export type ArtifactDirectory = { inside: true; path: string; shared: boolean } | { inside: false };
 
-/**
- * The folders of a build's final artifacts below the artifact directory up
- * to the triple, as Nx interpolates them from the task's options: the folder of the
- * triple that the task names,
- * else of each triple that Cargo's configuration and the graph's
- * environment pick, else the artifact directory itself. Where they pick an
- * empty list, cargo builds nothing, and where they pick a triple that the
- * plugin cannot name, the target is left uncached unless every run names a
- * triple ({@link uncachedReason}); there an output without a triple keeps
- * no value, and Nx drops it. The executor fails a cached task whose
- * environment then picks other triples (`taskInvocation` in `task.ts`).
- */
+// Interpolates targetTriple or falls back to configured triples; unnamed/empty picks yield `{options.targetTriple}` (dropped if unset).
 function tripleFolders(triples: PickedTriples): string[] {
-  switch (triples.kind) {
-    case "none":
-      return ["{options.targetTriple ?? .}"];
-    case "triples":
-      return triples.triples.length === 0
-        ? ["{options.targetTriple}"]
-        : triples.triples.map((triple) => `{options.targetTriple ?? ${triple}}`);
-    case "unnamed":
-      return ["{options.targetTriple}"];
+  if (triples.kind === "none") return ["{options.targetTriple ?? .}"];
+  if (triples.kind === "triples" && triples.triples.length > 0) {
+    return triples.triples.map((triple) => `{options.targetTriple ?? ${triple}}`);
   }
+  return ["{options.targetTriple}"];
 }
 
-/**
- * The profile's folder below a triple's folder, `debug` without a profile.
- * The executor rejects the profiles `dev`, `test` and `bench` on `build` and
- * `doc`, whose folders Cargo names `debug` and `release`, which this
- * expression cannot map.
- */
+// Executor rejects `dev`, `test`, and `bench` on `build`/`doc` because Cargo maps them to `debug`/`release`.
 const profileFolder = "{options.profile ?? debug}";
 
-/**
- * Why we leave a target uncached in
- * every project, for the message of a task whose configuration caches it
- * anyway.
- */
 export const uncachedByDesign: Partial<Record<InferredTargetName, string>> = {
   fmt: "it rewrites the crate's files, which a result restored from the cache would not do",
   bench: "benchmark timings differ between runs",
@@ -70,40 +35,18 @@ export const uncachedByDesign: Partial<Record<InferredTargetName, string>> = {
     "it changes the coverage database and the record of its context in the workspace's target folder, which a result restored from the cache would not do",
 };
 
-/** What decides, beyond the target, whether the plugin can cache it in a workspace. */
 export interface CachePlace {
-  /** Where the workspace's artifact directory lies. */
   artifacts: ArtifactDirectory;
-  /**
-   * Where Cargo's configuration or the graph's environment picks a triple
-   * whose folder the plugin cannot name, what picks it and why, as in "build.target
-   * in rust/.cargo/config.toml picks the target triple "host-tuple", whose
-   * folder the plugin cannot name: …".
-   */
   tripleProblem?: string;
 }
 
-/**
- * Why the plugin leaves a target that the plugin normally caches uncached in one
- * project, or `undefined` where it caches it: `build` and
- * `doc` where the artifact directory lies outside the repository, or where
- * Cargo's configuration or the graph's environment picks a triple whose
- * folder the plugin cannot name and the target's options name none, and
- * `doc` where another workspace shares the artifact directory, as the same
- * folder or one inside the other. The plugin
- * cannot name or store the artifacts of such a task.
- *
- * @param namesTriple Whether the target's options or configurations name a triple.
- */
 // @mara implements REQ-CACHE-OUTPUTS
 export function uncachedReason(
   target: InferredTargetName,
   place: CachePlace,
   namesTriple: boolean,
 ): string | undefined {
-  if (target !== "build" && target !== "doc") {
-    return undefined;
-  }
+  if (target !== "build" && target !== "doc") return undefined;
   if (!place.artifacts.inside) {
     return "its workspace's artifact directory lies outside the repository, where Nx cannot store files";
   }
@@ -116,23 +59,7 @@ export function uncachedReason(
   return undefined;
 }
 
-/**
- * The outputs of a cached target, which name final artifacts only and never
- * a path inside Cargo's build directory:
- *
- * - `build`: the executable of each binary target, and the `cdylib` and
- *   `staticlib` files of the library, in the artifact directory's folder
- *   for each triple that the task builds for and its profile
- *   ({@link tripleFolders}). Binaries and cdylibs have native and wasm
- *   names, and Nx stores what exists.
- * - `doc`: the whole `doc` folder of the artifact directory, or of each
- *   triple's folder where the task builds for a triple.
- *
- * Other targets store their result only and have no outputs, and neither
- * do targets that are not cached. The list is empty rather than absent,
- * because Nx gives a `build` target without `outputs` folders such as
- * `{projectRoot}/build` of its own accord.
- */
+// Returns `[]` rather than omitting `outputs`, because Nx otherwise assigns `{projectRoot}/build` to `build` targets.
 // @mara implements ADR-RESULTS-ONLY-CACHE
 export function targetOutputs(
   target: InferredTargetName,
@@ -141,25 +68,19 @@ export function targetOutputs(
   cached: boolean,
   triples: PickedTriples = { kind: "none" },
 ): string[] {
-  if (!artifacts.inside || !cached) {
-    return [];
-  }
+  if (!artifacts.inside || !cached) return [];
   const folders = tripleFolders(triples).map(
     (folder) => `{workspaceRoot}/${artifacts.path}/${folder}`,
   );
-  if (target === "doc") {
-    return folders.map((folder) => `${folder}/doc`);
-  }
-  if (target !== "build" || pkg === undefined) {
-    return [];
-  }
+  if (target === "doc") return folders.map((folder) => `${folder}/doc`);
+  if (target !== "build" || pkg === undefined) return [];
   const files = finalFileNames(pkg);
   return folders.flatMap((folder) => files.map((file) => `${folder}/${profileFolder}/${file}`));
 }
 
-/** Final artifacts declared by build, including the macOS spelling of a cdylib. */
+/** Final artifacts declared by build, including the macOS `.dylib` spelling of a cdylib. */
 export function finalFileNames(pkg: CargoPackage): string[] {
   return namedArtifacts(pkg)
     .filter(({ declared }) => declared)
-    .flatMap(({ file }) => (file.endsWith(".so") ? [file, file.slice(0, -3) + ".dylib"] : [file]));
+    .flatMap(({ file }) => (file.endsWith(".so") ? [file, `${file.slice(0, -3)}.dylib`] : [file]));
 }

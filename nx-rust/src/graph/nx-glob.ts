@@ -1,28 +1,10 @@
 import { loadNxNative, type MatchGlobPaths } from "../compatibility/nx-bridge";
 
-/**
- * Whether one segment of a glob matches the name of a folder, as a folder
- * that more of the glob follows. `true` where it cannot tell, which can only
- * add files to a key or keep an error.
- */
+/** Matches one glob segment against a folder name (returns `true` if uncertain). */
 export type SegmentMatcher = (segment: string, name: string) => boolean;
 
 const matchers = new Map<string, SegmentMatcher>();
 
-/**
- * Nx's own glob matching for one segment of a fileset, as the hasher and
- * `nx affected` apply it: `matchGlobPaths` of
- * Nx's native module runs the engine that builds the globs of filesets
- * (`build_glob_set` in Nx's `native/glob.rs`), with its conversion of
- * extended groups such as `@(a|b)`, `!(a)` and `*(a)`, of classes and of
- * escapes. The segment is matched followed by one more segment, so that a
- * group gets the reading that Nx gives a segment that is not the last.
- *
- * Where the installed Nx lacks the function, the plugin's own reading
- * applies ({@link globSegmentMatches}).
- *
- * @param workspaceRoot The repository root, from which Nx is resolved as Nx resolves itself.
- */
 // @mara implements REQ-INPUT-FILES
 export function nxSegmentMatcher(workspaceRoot: string): SegmentMatcher {
   let matcher = matchers.get(workspaceRoot);
@@ -33,6 +15,7 @@ export function nxSegmentMatcher(workspaceRoot: string): SegmentMatcher {
         ? globSegmentMatches
         : (segment, name) => {
             try {
+              // Append a dummy trailing segment so Nx treats `segment` as a non-final folder segment.
               return match([`${segment}/x`], [`${name}/x`])[0] !== false;
             } catch {
               return true;
@@ -43,8 +26,6 @@ export function nxSegmentMatcher(workspaceRoot: string): SegmentMatcher {
   return matcher;
 }
 
-// `matchGlobPaths` of the Nx that resolves from the repository, as the
-// version check and the build input check resolve it; else of the plugin's.
 function nativeMatch(workspaceRoot: string): MatchGlobPaths | undefined {
   try {
     return loadNxNative(workspaceRoot).matchGlobPaths;
@@ -53,12 +34,6 @@ function nativeMatch(workspaceRoot: string): MatchGlobPaths | undefined {
   }
 }
 
-/**
- * The plugin's own reading of a segment, where Nx's is not at hand: `*` and
- * `?` stand for any characters but `/`, a `[...]` class for one of its
- * characters, and a backslash makes the next character literal. A segment
- * with a group or a brace is taken to match.
- */
 export function globSegmentMatches(segment: string, name: string): boolean {
   if (/[(){}]/.test(segment)) {
     return true;
@@ -94,13 +69,7 @@ export function globSegmentMatches(segment: string, name: string): boolean {
   }
 }
 
-/**
- * The name that a segment of a fileset stands for where Nx reads it as a
- * name and not as a pattern, its escapes resolved; `undefined` for a
- * pattern. As Nx's `literal_segment`: `*`, `?`, a class, a brace or a group
- * make a pattern, while `!`, `+` and `@` count as characters unless a `(`
- * follows.
- */
+/** Unescapes a literal fileset segment matching Nx's `literal_segment`; returns `undefined` for patterns. */
 export function literalSegment(segment: string): string | undefined {
   if (segment === "" || !/[*?[\]{}()!+@\\]/.test(segment)) {
     return segment === "" ? undefined : segment;
@@ -124,7 +93,6 @@ export function literalSegment(segment: string): string | undefined {
   return name === "." || name === ".." ? undefined : name;
 }
 
-/** The index of the `]` that closes the class opened at `open`, if any. */
 function classEnd(segment: string, open: number): number | undefined {
   let index = open + 1;
   if (segment[index] === "!" || segment[index] === "^") {

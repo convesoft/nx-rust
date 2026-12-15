@@ -6,14 +6,10 @@ import type { PluginInput } from "./inputs";
 import { napiCliPackage } from "./napi";
 import { filesNxSees } from "./visibility";
 
-/** The plugin's npm package name. */
 export const pluginPackageName = "@convesoft/nx-rust";
 
-// The folder of this package: `src/graph` is two levels below it, in the
-// source and in the published package alike.
 const packageFolder = join(__dirname, "..", "..");
 
-/** Whether an entry names this plugin or resolves to the entry point of any installed copy. */
 // @mara implements REQ-MULTI-WORKSPACE
 export function isThisPlugin(entry: PluginConfiguration, workspaceRoot: string): boolean {
   const plugin = typeof entry === "string" ? entry : entry?.plugin;
@@ -28,7 +24,6 @@ export function isThisPlugin(entry: PluginConfiguration, workspaceRoot: string):
       require.resolve(plugin, { paths: nxRequirePaths(workspaceRoot) }),
     );
     const folder = dirname(dirname(resolved));
-    // The entry point is src/index.js in the built package and src/index.ts in the source tree.
     if (resolved !== join(folder, "src/index.js") && resolved !== join(folder, "src/index.ts")) {
       return false;
     }
@@ -57,8 +52,8 @@ function rootPackageManifest(workspaceRoot: string): string | undefined {
   }
 }
 
-// Nx 24's readExecutorJson searches the root first. Graph plugins use
-// installation-first resolution, and a path or alias can select another copy.
+// Nx 24's readExecutorJson searches the root first; graph plugins use
+// installation-first resolution, so path/alias entries can select another copy.
 function pluginInput(workspaceRoot: string, listed: boolean): PluginInput {
   const unknownVersion: PluginInput = {
     kind: "uncached",
@@ -98,24 +93,6 @@ function pluginInput(workspaceRoot: string, listed: boolean): PluginInput {
   }
 }
 
-/**
- * The npm inputs for the plugin and for the CLI used by `napi-build`.
- *
- * Naming a package without an npm node in `externalDependencies` fails
- * hashing. Only name packages listed in the lockfile that Nx analyses.
- * The root npm node covers the root package. For separate copies,
- * `pluginVersion` carries both versions. The CLI always has a
- * separate runtime input for the copy that the crate resolves.
- *
- * The lockfile counts as analysed as Nx's JS plugin decides it in Nx 24: the
- * `analyzeLockfile` of `pluginsConfig["@nx/js"]` in `nx.json`, which by
- * default is on wherever the repository root has a `package.json`; the
- * lockfile of the package manager that `nx.json` names or whose lockfile is
- * in the repository root, looked for in the order bun, yarn, pnpm, npm; and
- * only where Nx sees that file. The plugin establishes a listing in
- * `pnpm-lock.yaml`, `package-lock.json` and `yarn.lock`, not in bun's
- * lockfiles.
- */
 // @mara implements REQ-INPUT-FILES
 // @mara implements REQ-ARTIFACT-CACHE
 export async function npmInputs(
@@ -138,13 +115,6 @@ export async function npmInputs(
   };
 }
 
-/**
- * Whether a JS lockfile lists `name` as an npm package with a version from a
- * registry, for which Nx creates a node of that name: not as a workspace
- * package, a link or a local file.
- *
- * @param lockfile The lockfile's name: `pnpm-lock.yaml`, `package-lock.json` or `yarn.lock`.
- */
 export function listsPackage(lockfile: string, contents: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   switch (lockfile) {
@@ -178,20 +148,15 @@ export function listsPackage(lockfile: string, contents: string, name: string): 
   }
 }
 
-// Nx's `analyzeLockfile`, as `jsPluginConfig` in Nx 24 derives it, for a
-// repository with an `nx.json`.
 function analysesLockfile(workspaceRoot: string, nxJson: NxJsonConfiguration | undefined): boolean {
   const config = (
     nxJson?.pluginsConfig as Record<string, { analyzeLockfile?: boolean }> | undefined
   )?.["@nx/js"];
-  if (config !== undefined) {
-    return config.analyzeLockfile ?? true;
-  }
-  return existsSync(join(workspaceRoot, "package.json"));
+  return config !== undefined
+    ? (config.analyzeLockfile ?? true)
+    : existsSync(join(workspaceRoot, "package.json"));
 }
 
-// The lockfile that Nx's JS plugin reads, as `detectPackageManager` and
-// `getLockFileName` in Nx 24 choose it.
 function lockfileName(
   workspaceRoot: string,
   nxJson: NxJsonConfiguration | undefined,

@@ -1,10 +1,13 @@
 import { readlinkSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 
-/**
- * The path with every symbolic link resolved, so that two spellings of one
- * folder compare equal; the absolute path as given when it does not exist.
- */
+// Linux's MAXSYMLINKS.
+const maximumLinks = 40;
+
+export function toPosix(path: string): string {
+  return path.split(sep).join(posix.sep);
+}
+
 export function realPath(path: string): string {
   try {
     return realpathSync(path);
@@ -13,29 +16,24 @@ export function realPath(path: string): string {
   }
 }
 
-/**
- * The folder that the system reaches through `path`, also before it
- * exists: every symbolic link is followed, a `..` segment leaves the folder
- * that a link before it leads to, and the folders that do not exist yet are
- * added, as written, to the real path of the deepest one that does. A link
- * that leads to a missing folder is followed as well. Links beyond the 40
- * that Linux follows in one path stay as written. No `..` is taken as text
- * before the links in front of it are followed: Node's JavaScript
- * `realpathSync` and `resolve` do that, so the system's `realpath` resolves
- * the folders that exist.
- */
+export function memoizedRealPath(): (path: string) => string {
+  const cache = new Map<string, string>();
+  return (path) => {
+    let resolved = cache.get(path);
+    if (resolved === undefined) {
+      resolved = realPath(path);
+      cache.set(path, resolved);
+    }
+    return resolved;
+  };
+}
+
+// Follows symlinks even for missing targets without collapsing `..` before links
+// (unlike Node's JS `realpathSync` / `resolve`).
 export function physicalPath(path: string): string {
   return reachedPath(isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`, { links: 0 });
 }
 
-/**
- * A Cargo directory as the outputs and the plugin's messages name it: the folder that the
- * system reaches through `directory`
- * ({@link physicalPath}), relative to the real path of `repositoryRoot`
- * where it lies inside the repository, and absolute where it lies outside.
- * Graph creation and the executor both name a directory with it, so that
- * they agree on the same folder.
- */
 export function repositoryFolder(
   directory: string,
   repositoryRoot: string,
@@ -47,19 +45,6 @@ export function repositoryFolder(
     : { inside: true, path };
 }
 
-/**
- * One of Cargo's directories as the messages about a directory inside the
- * repository name it, or `undefined` where it lies outside the repository.
- *
- * `path` is the folder that the system reaches through `directory`
- * ({@link physicalPath}), relative to the real path of `repositoryRoot`, and
- * `.` for the root itself. Where symbolic links make that folder differ from
- * the one that `directory` names as text, with `.` and `..` taken as text,
- * `written` gives `directory` exactly as cargo reports it, so that a message
- * can show the path through which the folder is reached. It is not
- * normalised: a `..` after a link leaves the folder that the link leads to,
- * so taking it as text could name a path that does not exist.
- */
 export function folderInside(
   directory: string,
   repositoryRoot: string,
@@ -77,13 +62,53 @@ export function folderInside(
   return named === path ? { path } : { path, written: directory };
 }
 
-/** Whether a normalized relative path leaves its folder. The folder itself stays inside. */
 export function leavesFolder(path: string): boolean {
   return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
 }
 
-// Linux's MAXSYMLINKS.
-const maximumLinks = 40;
+/** `path` relative to `folder` when inside (`""` for `folder` itself); else `undefined`. */
+export function relativeInside(folder: string, path: string): string | undefined {
+  const rel = relative(folder, path);
+  return leavesFolder(rel) ? undefined : rel;
+}
+
+/** Resolves `segments` from real folder `start`, collecting every symlink traversed (up to MAXSYMLINKS). */
+export function resolveSegments(
+  start: string,
+  segments: readonly string[],
+): { real: string; links: string[] } {
+  const links: string[] = [];
+  const visit = (folder: string, parts: readonly string[]): string => {
+    let current = folder;
+    for (const part of parts) {
+      if (part === "" || part === ".") {
+        continue;
+      }
+      if (part === "..") {
+        current = dirname(current);
+        continue;
+      }
+      const next = join(current, part);
+      const target = links.length < maximumLinks ? readLinkTarget(next) : undefined;
+      if (target === undefined) {
+        current = next;
+        continue;
+      }
+      links.push(next);
+      current = visit(isAbsolute(target) ? sep : current, target.split(sep));
+    }
+    return current;
+  };
+  return { real: visit(start, segments), links };
+}
+
+function readLinkTarget(path: string): string | undefined {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined;
+  }
+}
 
 function reachedPath(path: string, followed: { links: number }): string {
   try {
@@ -96,16 +121,13 @@ function reachedPath(path: string, followed: { links: number }): string {
     return path;
   }
   const folder = reachedPath(parent, followed);
-  // `folder` has its links followed, so its `..` is its parent and joining
-  // as text is right here.
+  // `folder` has its links followed, so joining as text is safe here.
   const reached = join(folder, basename(path));
   if (followed.links >= maximumLinks) {
     return reached;
   }
-  let target: string;
-  try {
-    target = readlinkSync(reached);
-  } catch {
+  const target = readLinkTarget(reached);
+  if (target === undefined) {
     return reached;
   }
   followed.links += 1;

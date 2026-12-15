@@ -1,161 +1,91 @@
 import { existsSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
+import { pushMap } from "../common";
 import type { CargoDependency, CargoPackage } from "../cargo/metadata";
 import type { Redirection } from "../cargo/redirections";
 import { satisfies } from "../cargo/version-req";
 import type { CargoWorkspace } from "./discovery";
 import type { CargoGraph } from "./projects";
-import { knownPackages, projectsBehindDependency, projectsReachedByPath } from "./reached-projects";
-import { realPath as resolveRealPath } from "./real-path";
+import { projectsBehindDependency, projectsReachedByPath } from "./reached-projects";
+import { discoveryReports, indexPackages, type PackageIndex } from "./workspace-index";
 
-/**
- * A crate that a member of a workspace uses, or may use, because a
- * `[patch]`, `[replace]` or `paths` entry of the workspace puts it in place
- * of a registry or git dependency, or because it is a crate with a project
- * behind such a crate without a project, which cargo builds with it.
- *
- * This is the one place that says which members get an edge to such a
- * crate and which get its files as an input instead.
- */
 export interface RedirectedUse {
-  /** The member, which has a project. */
   member: CargoPackage;
-  /** The workspace whose entry redirects. */
   workspace: CargoWorkspace;
-  /** The real path of the crate's folder, symbolic links resolved. */
   folder: string;
-  /** The root of the crate's Nx project, as Nx lists it; absent without a project. */
   projectRoot?: string;
-  /**
-   * Whether a `cargo metadata` report describes the crate. Without one, the
-   * path dependencies behind it are unknown.
-   */
   reported: boolean;
-  /**
-   * `direct` where cargo resolves a dependency of the member to the crate:
-   * the member, or a crate it reaches without passing another member of
-   * the workspace, declares a dependency of the crate's name whose source
-   * the entry redirects and whose version requirement the crate's version
-   * satisfies. `possible` where the member only has a registry or git
-   * dependency that may lead there. `assumed` where the member has none that
-   * a report shows, but reaches a path crate that no report describes, whose
-   * dependencies may lead there. A crate with a project behind a redirected
-   * crate without one has the kind of the member's use of that crate, and
-   * the strongest of them where several lead there or the crate is
-   * redirected itself.
-   */
   kind: "direct" | "possible" | "assumed";
-  /**
-   * Whether the member gets an edge to the crate's project. Otherwise its
-   * targets get the crate's folder as an input, and for a crate with a
-   * project those of the crates behind it ({@link RedirectedUse.brings}):
-   * where the crate has no project, where a possible or assumed use would close a cycle with real
-   * dependencies, where two crates may only possibly use each other, and
-   * where an assumed use meets another edge in the opposite direction.
-   */
   edge: boolean;
-  /**
-   * For a crate with a project whose edge is left out: the real paths of the
-   * folders whose files the member's targets get in place of the edge
-   * ({@link broughtFolders}), the crate's own first.
-   */
   brings?: string[];
 }
 
 export interface RedirectedUses {
-  /** Only members with projects can contribute edges or per-project inputs. */
   projects: RedirectedUse[];
-  /** All possible replacement folders, even if only a member without a project uses them. */
   workspaceFolders: Map<CargoWorkspace, string[]>;
 }
 
-/**
- * The crates that the members of each workspace use, or may use, through the
- * workspace's redirections.
- *
- * - Behind a redirected crate without a project, the member uses each crate
- *   with a project that cargo builds with it, through its normal and build
- *   path dependencies and any number of crates without a project
- *   ({@link projectsBehindDependency}), with the kind of its use of the
- *   redirected crate. Each such use weighs as a use of that kind of a
- *   redirected crate with a project, below.
- * - A direct use is always an edge, cycles included, as for a path
- *   dependency.
- * - A member with a registry or git dependency, of its own or of a path
- *   crate it reaches through normal or build dependencies, may use every
- *   other redirected crate. Its edge is left out where that crate already
- *   reaches the member through real dependencies of kind normal or build:
- *   path dependencies and direct redirections. Cargo would reject such a
- *   use as a cycle.
- * - Two redirected crates that may only possibly use each other get no edge
- *   either way: cargo can have at most one of them, and which one is not
- *   known.
- * - A member that has no such dependency that a report shows, but reaches
- *   a path crate without a report, may use every other redirected crate as
- *   well: an assumed use, the weakest kind, which never removes or weakens
- *   another edge. Its own edge is left out where the redirected crate
- *   reaches the member through real dependencies of kind normal or build,
- *   and where any other edge between the two projects points the opposite
- *   way: a path dependency, also one through crates without a project
- *   ({@link projectsReachedByPath}), a direct, possible or other assumed
- *   use.
- *
- * A use of a crate with a project whose edge is left out brings, in
- * {@link RedirectedUse.brings}, what the edge would have brought: the crate
- * and every crate that cargo builds with it ({@link broughtFolders}).
- *
- * A requirement that the plugin cannot evaluate, or a source it cannot
- * match to the entry, makes a declaration possible, not direct.
- *
- * @param projectRoots The roots of the projects that Nx knows, relative to
- *   the repository root.
- */
+type Resolver = (dependency: CargoDependency) => CargoPackage[];
+
+interface Target {
+  folder: string;
+  projectRoot?: string;
+  pkg?: CargoPackage;
+  redirections: Redirection[];
+}
+
+const strength: Record<RedirectedUse["kind"], number> = { assumed: 0, possible: 1, direct: 2 };
+const cratesIo = "https://github.com/rust-lang/crates.io-index";
+const pair = (from: string, to: string) => JSON.stringify([from, to]);
+
+// Resolves `[patch]`/`[replace]`/`paths` uses and eliminates false cycles:
+// - Direct uses always keep edges (including real cycles).
+// - Possible/assumed uses drop edges that would close a cycle with real normal/build deps.
+// - Mutual possible uses drop both edges (Cargo can have at most one direction).
+// - Assumed uses (weakest, from unreported path crates) yield to any opposite edge.
+// - Left-out edges to projects carry `brings` (their normal/build closure stopping at member).
 // @mara implements REQ-DEPENDENCY-EDGES
 // @mara implements REQ-INPUT-FILES
 export function redirectedUses(graph: CargoGraph, projectRoots: readonly string[]): RedirectedUses {
-  realPaths = new Map();
   const { workspaceRoot } = graph.discovery;
-  const known = knownPackages(graph, realPath);
-  // The root folders whose report shows a virtual manifest: no crate lies
-  // there, although a workspace project may.
+  const reports = discoveryReports(graph.discovery);
+  const index = indexPackages(reports);
+  const { packages: known, real, folderOf } = index;
+  // Virtual workspace roots hold no crate even when they have a workspace project.
   const virtualRoots = new Set(
-    [
-      ...graph.discovery.workspaces.map((workspace) => workspace.report),
-      ...graph.discovery.pathDependencyReports.map((entry) => entry.report),
-    ]
-      .map((report) => realPath(report.workspace_root))
-      .filter((folder) => !known.has(folder)),
+    reports.map((report) => real(report.workspace_root)).filter((folder) => !known.has(folder)),
   );
   const rootByFolder = new Map<string, string>();
   for (const root of projectRoots) {
-    const folder = realPath(join(workspaceRoot, root));
+    const folder = real(join(workspaceRoot, root));
     if (!rootByFolder.has(folder)) {
       rootByFolder.set(folder, root);
     }
   }
   const uses: RedirectedUse[] = [];
   const workspaceFolders = new Map<CargoWorkspace, string[]>();
-  // How cargo resolves a dependency in each workspace that redirects.
   const resolvers = new Map<CargoWorkspace, Resolver>();
   for (const workspace of graph.discovery.workspaces) {
     if (workspace.redirections.length > 0) {
-      const found = workspaceUses(workspace, known, rootByFolder, virtualRoots);
+      const found = workspaceUses(workspace, index, rootByFolder, virtualRoots);
       uses.push(...found.uses);
       workspaceFolders.set(workspace, found.folders);
       resolvers.set(workspace, found.resolved);
     }
   }
-  // An assumed use gives way to every other edge in the opposite direction.
+  // An assumed use yields to every other edge in the opposite direction.
   const edges = new Set(
     uses.filter((use) => use.edge).map((use) => pair(folderOf(use.member), use.folder)),
   );
   const hasProject = (folder: string) => rootByFolder.has(folder);
   for (const use of uses) {
+    const pkg = known.get(use.folder);
     if (
       use.kind === "assumed" &&
       use.edge &&
       (edges.has(pair(use.folder, folderOf(use.member))) ||
-        reachesByPath(known.get(use.folder), folderOf(use.member), hasProject, known))
+        (pkg !== undefined &&
+          projectsReachedByPath(pkg, hasProject, known, real).includes(folderOf(use.member))))
     ) {
       use.edge = false;
     }
@@ -165,36 +95,20 @@ export function redirectedUses(graph: CargoGraph, projectRoots: readonly string[
       use.brings = broughtFolders(
         use.folder,
         folderOf(use.member),
-        known,
-        resolvers.get(use.workspace),
+        index,
+        resolvers.get(use.workspace) as Resolver,
       );
     }
   }
   return { projects: uses, workspaceFolders };
 }
 
-/**
- * The crates whose files a member's targets get in place of a left-out edge
- * to the crate with a project in `folder`:
- * what the edge would have brought through `^` inputs, by the real paths of
- * their folders. That is the crate itself and every crate that it reaches
- * through dependencies of kind normal or build, to any depth, with or
- * without a project: path dependencies, matched by real folder, and the
- * dependencies that a redirection of the member's workspace resolves
- * directly, since cargo builds the crate for the member in that workspace.
- * Cargo builds the dev-dependencies of none of them for the member.
- *
- * The walk ends at the member, which is never among them, so that it stops
- * where a cycle would lead back to the member and on to the crates that
- * depend on it; at a crate it has met before; and at a crate that no report
- * describes, whose folder counts alone because what it depends on is not
- * known. Registry and git crates that a crate on the way depends on are no
- * folders: the member's lockfile digest covers them.
- */
+// Normal/build closure of `folder` in place of a left-out edge, stopping at `member`
+// so a cycle cannot pull in crates that depend on `member`.
 function broughtFolders(
   folder: string,
   member: string,
-  known: Map<string, CargoPackage>,
+  { packages: known, real, folderOf }: PackageIndex,
   resolved: Resolver,
 ): string[] {
   const folders = [folder];
@@ -202,15 +116,15 @@ function broughtFolders(
   const start = known.get(folder);
   const queue = start === undefined ? [] : [start];
   while (queue.length > 0) {
-    const pkg = queue.shift();
+    const pkg = queue.shift() as CargoPackage;
     for (const dependency of pkg.dependencies) {
       if (dependency.kind === "dev") {
         continue;
       }
       const next =
         typeof dependency.path === "string"
-          ? [realPath(dependency.path)]
-          : resolved(dependency).map((target) => folderOf(target));
+          ? [real(dependency.path)]
+          : resolved(dependency).map(folderOf);
       for (const reached of next) {
         if (visited.has(reached)) {
           continue;
@@ -227,77 +141,42 @@ function broughtFolders(
   return folders;
 }
 
-/** The crates that cargo resolves a dependency to in a workspace. */
-type Resolver = (dependency: CargoDependency) => CargoPackage[];
-
-// Whether `pkg` has an edge to the crate in `folder`, which has a project,
-// through its path dependencies: directly, or through crates without a
-// project.
-function reachesByPath(
-  pkg: CargoPackage | undefined,
-  folder: string,
-  hasProject: (folder: string) => boolean,
-  known: Map<string, CargoPackage>,
-): boolean {
-  return (
-    pkg !== undefined && projectsReachedByPath(pkg, hasProject, known, realPath).includes(folder)
-  );
-}
-
-function pair(from: string, to: string): string {
-  return JSON.stringify([from, to]);
-}
-
-// How strong each kind of use is: a member that uses a crate in two ways
-// uses it in the stronger.
-const strength: Record<RedirectedUse["kind"], number> = { assumed: 0, possible: 1, direct: 2 };
-
-/** A crate that a workspace's entries redirect to. */
-interface Target {
-  folder: string;
-  projectRoot?: string;
-  pkg?: CargoPackage;
-  redirections: Redirection[];
-}
-
 function workspaceUses(
   workspace: CargoWorkspace,
-  known: Map<string, CargoPackage>,
+  index: PackageIndex,
   rootByFolder: Map<string, string>,
   virtualRoots: ReadonlySet<string>,
 ): { uses: RedirectedUse[]; resolved: Resolver; folders: string[] } {
-  const targets = redirectedCrates(workspace, known, rootByFolder, virtualRoots);
+  const { packages: known, real, folderOf } = index;
+  const targets = redirectedCrates(workspace, index, rootByFolder, virtualRoots);
   const byName = new Map<string, Target[]>();
   for (const target of targets.values()) {
     if (target.pkg) {
-      byName.set(target.pkg.name, [...(byName.get(target.pkg.name) ?? []), target]);
+      pushMap(byName, target.pkg.name, target);
     }
   }
-  // The crates that cargo resolves a dependency to, in this workspace.
   const resolved: Resolver = (dependency) => {
     if (typeof dependency.path === "string") {
-      const pkg = known.get(realPath(dependency.path));
+      const pkg = known.get(real(dependency.path));
       return pkg ? [pkg] : [];
     }
     return (byName.get(dependency.name) ?? [])
       .filter((target) => redirects(target, dependency))
-      .map((target) => target.pkg);
+      .map((target) => target.pkg as CargoPackage);
   };
-  // The crates with a project behind each redirected crate without one, by
-  // the redirected crate's folder.
   const hasProject = (folder: string) => rootByFolder.has(folder);
   const behind = new Map<string, string[]>();
   for (const target of targets.values()) {
     if (target.projectRoot === undefined && target.pkg !== undefined) {
-      behind.set(target.folder, projectsBehindDependency(target.pkg, hasProject, known, realPath));
+      behind.set(target.folder, projectsBehindDependency(target.pkg, hasProject, known, real));
     }
   }
-  const projectMembers = new Set(workspace.members.map((pkg) => folderOf(pkg)));
+  const projectMembers = new Set(workspace.members.map(folderOf));
   const uses: RedirectedUse[] = [];
   let mayRedirect = false;
   for (const member of workspace.report.packages) {
     const own = folderOf(member);
-    const external = reachesExternal(member, known);
+    const external = reachesExternal(member, index);
     if (external === undefined) {
       continue;
     }
@@ -305,8 +184,14 @@ function workspaceUses(
     if (!projectMembers.has(own)) {
       continue;
     }
-    const direct = directTargets(member, own, projectMembers, targets, resolved);
-    // The member's strongest use of each crate, by its folder.
+    const direct = new Set<string>();
+    // Direct redirected crates reached without crossing another workspace member.
+    walkResolved(member, true, resolved, folderOf, (folder, redirected) => {
+      if (redirected && targets.has(folder)) {
+        direct.add(folder);
+      }
+      return !projectMembers.has(folder);
+    });
     const used = new Map<string, Omit<RedirectedUse, "edge">>();
     const use = (folder: string, kind: RedirectedUse["kind"], projectRoot: string | undefined) => {
       const earlier = used.get(folder);
@@ -322,10 +207,10 @@ function workspaceUses(
       }
     };
     for (const target of targets.values()) {
-      const kind = direct.has(target.folder) ? "direct" : external;
       if (target.folder === own) {
         continue;
       }
+      const kind = direct.has(target.folder) ? "direct" : external;
       use(target.folder, kind, target.projectRoot);
       for (const folder of behind.get(target.folder) ?? []) {
         use(folder, kind, rootByFolder.get(folder));
@@ -333,21 +218,26 @@ function workspaceUses(
     }
     for (const found of used.values()) {
       const pkg = known.get(found.folder);
-      const cycle = found.kind !== "direct" && pkg !== undefined && reaches(pkg, own, resolved);
+      let cycle = false;
+      if (found.kind !== "direct" && pkg !== undefined) {
+        walkResolved(pkg, false, resolved, folderOf, (folder) =>
+          folder === own ? ((cycle = true), "stop") : true,
+        );
+      }
       uses.push({ ...found, edge: found.projectRoot !== undefined && !cycle });
     }
   }
-  // Two crates that may only possibly use each other.
+  // Drop both edges for two crates that only possibly use each other.
   const possible = new Set(
     uses
       .filter((use) => use.kind === "possible" && use.edge)
-      .map((use) => JSON.stringify([folderOf(use.member), use.folder])),
+      .map((use) => pair(folderOf(use.member), use.folder)),
   );
   for (const use of uses) {
     if (
       use.kind === "possible" &&
       use.edge &&
-      possible.has(JSON.stringify([use.folder, folderOf(use.member)]))
+      possible.has(pair(use.folder, folderOf(use.member)))
     ) {
       use.edge = false;
     }
@@ -355,18 +245,9 @@ function workspaceUses(
   return { uses, resolved, folders: mayRedirect ? [...targets.keys()] : [] };
 }
 
-// The crates that the workspace's entries name, by real folder: the crate
-// of a `[patch]` or `[replace]` entry; for a `paths` entry, every crate at
-// or below its folder that a report describes or that has a project, but
-// no folder whose report shows a virtual manifest (`virtualRoots`), whose
-// project is a workspace project, and every crate that discovery says the
-// entry can redirect to (`CargoWorkspace.pathsCrates`): those that cargo
-// finds below the folder and their path dependencies of every kind, inside
-// or outside the folder, with or without a report; or that folder itself
-// where it holds none.
 function redirectedCrates(
   workspace: CargoWorkspace,
-  known: Map<string, CargoPackage>,
+  { packages: known, real }: PackageIndex,
   rootByFolder: Map<string, string>,
   virtualRoots: ReadonlySet<string>,
 ): Map<string, Target> {
@@ -382,7 +263,7 @@ function redirectedCrates(
     targets.set(folder, target);
   };
   for (const redirection of workspace.redirections) {
-    const folder = realPath(redirection.folder);
+    const folder = real(redirection.folder);
     if (redirection.table !== "paths") {
       if (existsSync(join(folder, "Cargo.toml"))) {
         add(folder, redirection);
@@ -410,23 +291,15 @@ function redirectedCrates(
   return targets;
 }
 
-// Whether the entries of `target` redirect `dependency` to it: the name is
-// the crate's, the entry applies to the dependency's source, and the crate's
-// version satisfies the requirement.
 function redirects(target: Target, dependency: CargoDependency): boolean {
-  if (target.pkg === undefined || dependency.name !== target.pkg.name) {
-    return false;
-  }
   return (
+    target.pkg !== undefined &&
+    dependency.name === target.pkg.name &&
     target.redirections.some((redirection) => appliesTo(redirection, dependency)) &&
     satisfies(dependency.req, target.pkg.version) === true
   );
 }
 
-const cratesIo = "https://github.com/rust-lang/crates.io-index";
-
-// Whether an entry applies to a dependency's source, as far as the plugin
-// can tell without reading the configuration of registries.
 function appliesTo(redirection: Redirection, dependency: CargoDependency): boolean {
   const source = dependency.source;
   if (source === null) {
@@ -435,119 +308,68 @@ function appliesTo(redirection: Redirection, dependency: CargoDependency): boole
   if (redirection.table === "paths") {
     return true;
   }
-  let url: string | undefined;
-  if (redirection.table === "patch") {
-    url =
-      redirection.key === "crates-io"
+  const url =
+    redirection.table === "patch"
+      ? redirection.key === "crates-io"
         ? cratesIo
         : redirection.key?.includes("://")
           ? redirection.key
-          : undefined;
-  } else {
-    // A package id specification: `name:version`, `name@version` or
-    // `url#name@version`; without a URL, the package is from crates.io.
-    const spec = redirection.key ?? "";
-    url = spec.includes("#") ? spec.slice(0, spec.indexOf("#")) : cratesIo;
+          : undefined
+      : (redirection.key ?? "").includes("#")
+        ? (redirection.key ?? "").slice(0, (redirection.key ?? "").indexOf("#"))
+        : cratesIo;
+  if (url === undefined) {
+    return false;
   }
-  return url !== undefined && sameSource(sourceUrl(source), url);
-}
-
-// The URL of a source as the report writes it, without its kind, query and fragment.
-function sourceUrl(source: string): string {
-  const url = source.replace(/^(git|registry|sparse)\+/, "");
-  const end = url.search(/[?#]/);
-  return end === -1 ? url : url.slice(0, end);
-}
-
-function sameSource(a: string, b: string): boolean {
-  const normal = (url: string) =>
-    url === "https://index.crates.io/" || url === "https://index.crates.io"
+  const stripped = source.replace(/^(git|registry|sparse)\+/, "").replace(/[?#].*$/, "");
+  const normal = (value: string) =>
+    value === "https://index.crates.io/" || value === "https://index.crates.io"
       ? cratesIo
-      : url.replace(/\/+$/, "").replace(/\.git$/, "");
-  return normal(a) === normal(b);
+      : value.replace(/\/+$/, "").replace(/\.git$/, "");
+  return normal(stripped) === normal(url);
 }
 
-// The redirected crates that cargo resolves the member's dependencies to:
-// its own, of every kind, and those of the crates it reaches through normal
-// and build dependencies, without passing another member of the workspace,
-// whose own edges carry on from there.
-function directTargets(
-  member: CargoPackage,
-  own: string,
-  members: Set<string>,
-  targets: Map<string, Target>,
-  resolved: (dependency: CargoDependency) => CargoPackage[],
-): Set<string> {
-  const direct = new Set<string>();
-  const visited = new Set<string>([own]);
-  const queue = [member];
+function walkResolved(
+  start: CargoPackage,
+  ownDev: boolean,
+  resolved: Resolver,
+  folderOf: (pkg: CargoPackage) => string,
+  onEdge: (folder: string, redirected: boolean) => boolean | "stop",
+): void {
+  const visited = new Set<string>([folderOf(start)]);
+  const queue = [start];
   while (queue.length > 0) {
-    const pkg = queue.shift();
+    const pkg = queue.shift() as CargoPackage;
     for (const dependency of pkg.dependencies) {
-      if (pkg !== member && dependency.kind === "dev") {
+      if (dependency.kind === "dev" && !(ownDev && pkg === start)) {
         continue;
       }
       const redirected = typeof dependency.path !== "string";
       for (const next of resolved(dependency)) {
         const folder = folderOf(next);
-        if (redirected && targets.has(folder)) {
-          direct.add(folder);
+        const action = onEdge(folder, redirected);
+        if (action === "stop") {
+          return;
         }
-        if (!visited.has(folder) && !members.has(folder)) {
+        if (action && !visited.has(folder)) {
           visited.add(folder);
           queue.push(next);
         }
       }
     }
   }
-  return direct;
 }
 
-// Whether `from` reaches the crate in `to` through real dependencies of kind
-// normal or build: path dependencies and direct redirections.
-function reaches(
-  from: CargoPackage,
-  to: string,
-  resolved: (dependency: CargoDependency) => CargoPackage[],
-): boolean {
-  const visited = new Set<string>([folderOf(from)]);
-  const queue = [from];
-  while (queue.length > 0) {
-    const pkg = queue.shift();
-    for (const dependency of pkg.dependencies) {
-      if (dependency.kind === "dev") {
-        continue;
-      }
-      for (const next of resolved(dependency)) {
-        const folder = folderOf(next);
-        if (folder === to) {
-          return true;
-        }
-        if (!visited.has(folder)) {
-          visited.add(folder);
-          queue.push(next);
-        }
-      }
-    }
-  }
-  return false;
-}
-
-// `possible` where the member, or a path crate that it reaches through its
-// own dependencies and then through normal and build dependencies, has a
-// registry or git dependency. Cargo builds no dev-dependency of a crate
-// other than the one it builds or tests. Otherwise `assumed` where such a
-// path crate has no report, so that what it depends on is not known, and
-// `undefined` where the member reaches no registry or git crate.
+// `possible` if a registry/git dep is reached, `assumed` if an unreported path crate is reached.
 function reachesExternal(
   member: CargoPackage,
-  known: Map<string, CargoPackage>,
+  { packages: known, real, folderOf }: PackageIndex,
 ): "possible" | "assumed" | undefined {
   const visited = new Set<string>([folderOf(member)]);
   const queue = [member];
   let unreported = false;
   while (queue.length > 0) {
-    const pkg = queue.shift();
+    const pkg = queue.shift() as CargoPackage;
     for (const dependency of pkg.dependencies) {
       if (pkg !== member && dependency.kind === "dev") {
         continue;
@@ -555,7 +377,7 @@ function reachesExternal(
       if (typeof dependency.path !== "string") {
         return "possible";
       }
-      const next = known.get(realPath(dependency.path));
+      const next = known.get(real(dependency.path));
       if (next === undefined) {
         unreported = true;
       } else if (!visited.has(folderOf(next))) {
@@ -565,21 +387,4 @@ function reachesExternal(
     }
   }
   return unreported ? "assumed" : undefined;
-}
-
-// The real path of a package's folder.
-function folderOf(pkg: CargoPackage): string {
-  return realPath(dirname(pkg.manifest_path));
-}
-
-// The real paths that one call of redirectedUses has looked up.
-let realPaths = new Map<string, string>();
-
-function realPath(path: string): string {
-  let real = realPaths.get(path);
-  if (real === undefined) {
-    real = resolveRealPath(path);
-    realPaths.set(path, real);
-  }
-  return real;
 }
