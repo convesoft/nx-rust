@@ -256,9 +256,10 @@ workspace project. Under `workspace-build` and `cargo`, group these warnings
 by workspace and missing manifest or dependency folder during graph creation.
 Give a remedy that covers all affected keys.
 
-If Cargo cannot load a workspace member while reporting a path dependency
-reached only through ignored or excluded members, warn the same projects
-once per workspace and dependency folder. Include Cargo's error, the cache
+If only ignored or excluded members reach a path dependency, Cargo can
+fail to report it because its own workspace has a missing or invalid
+member manifest or duplicate package names. Warn the same projects once
+per workspace and dependency folder. Include Cargo's error, the cache
 impact, and how to retry. Keep the error fatal if a project reaches the
 dependency by path or Nx supplies the broken manifest itself.
 

@@ -521,7 +521,7 @@ async function requestWorkspace<T>(
 }
 
 // Cargo 1.91+ rejects these on direct `cargo metadata` calls even though it builds
-// the crate as a dependency. Only top-level `error:` lines match the last two so
+// the crate as a dependency. Only match top-level `error:` lines below so
 // secondary causes of genuine manifest errors stay fatal.
 function isUnreportedPathDependency(
   error: CargoError,
@@ -532,12 +532,17 @@ function isUnreportedPathDependency(
   if (stderr.includes("current package believes it's in a workspace when it's not")) {
     return true;
   }
-  const failure = /^error: (.*)$/m.exec(stderr)?.[1].trim() ?? "";
+  // Cargo can print a TOML error before the workspace member error.
   if (
-    (scope === "workspace" &&
-      failure.startsWith("failed to load manifest for workspace member ")) ||
-    failure.startsWith("root of a workspace inferred but wasn't a root: ")
+    scope === "workspace" &&
+    /^error: (?:failed to load manifest for workspace member |two packages named `[^`]+` in this workspace:)/m.test(
+      stderr,
+    )
   ) {
+    return true;
+  }
+  const failure = /^error: (.*)$/m.exec(stderr)?.[1].trim() ?? "";
+  if (failure.startsWith("root of a workspace inferred but wasn't a root: ")) {
     return true;
   }
   const unread = /^failed to read `(.+)`$/.exec(failure)?.[1];
