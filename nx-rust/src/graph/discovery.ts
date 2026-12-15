@@ -114,7 +114,7 @@ export async function discoverWorkspaces(
   }
   const unreportedPathDependencies: CargoDiscovery["unreportedPathDependencies"] = new Map();
   const pathsFolders = pathsFolderCrates(workspaces);
-  const { pathDependencyReports, candidates } = await readPathDependencies(
+  const { pathDependencyReports, candidates, packages } = await readPathDependencies(
     workspaces,
     workspaceRoot,
     reports,
@@ -132,7 +132,7 @@ export async function discoverWorkspaces(
   }
   warnings.push(
     ...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)),
-    ...(await collectClippyConfiguration(workspaces, workspaceRoot)),
+    ...(await collectClippyConfiguration(workspaces, workspaceRoot, packages)),
     ...(await collectRustfmtConfiguration(workspaces, workspaceRoot)),
   );
   return {
@@ -345,6 +345,7 @@ async function readPathDependencies(
 ): Promise<{
   pathDependencyReports: PathDependencyReport[];
   candidates: Map<string, string[]>;
+  packages: ReadonlyMap<string, CargoPackage>;
 }> {
   const real = memoizedRealPath();
   const { packages: known, folderOf } = indexPackages(
@@ -474,7 +475,7 @@ async function readPathDependencies(
       walkPathFolders(found, known, real).filter((crate) => !noCrate.has(crate)),
     ]),
   );
-  return { pathDependencyReports, candidates };
+  return { pathDependencyReports, candidates, packages: known };
 }
 
 function isDirectorySourcePackage(manifest: string): boolean {
