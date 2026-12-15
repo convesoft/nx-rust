@@ -1,31 +1,10 @@
 import { type Dirent, existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { compareText } from "../common";
 
 /**
- * The folders that hold the crates which cargo finds below the folder of a
- * `paths` entry, walked as cargo walks it, by
- * their real paths, in the order of the walk: the folder first, each folder
- * before what lies in it, and the entries of a folder sorted by name.
- *
- * As cargo does, the walk goes to any depth, follows a symbolic link given
- * as `folder` but none below it, and takes every folder that holds a
- * `Cargo.toml`, going on below it: under a crate and under a nested
- * workspace alike. Below `folder` itself it skips the folders whose names
- * start with `.` and those that hold `.git`, and at every level a folder
- * named `target` beside a `Cargo.toml`. A folder it cannot read is skipped,
- * as cargo skips it. It skips nothing else, so it also enters
- * `node_modules` and Cargo's artifact and build directories, where cargo
- * finds crates as well.
- *
- * It also takes a folder whose manifest is a virtual one or one that cargo
- * cannot parse, and every crate of a name that two crates share, where cargo
- * takes one: each such folder only adds a crate that cargo may use. The path dependencies
- * that cargo also takes from
- * each crate it finds are not walked here (`pathsCandidates` in
- * `discovery.ts`).
- *
- * @param folder The folder of the entry, an absolute path.
- * @returns No folder where `folder` does not exist.
+ * Walks a `paths` override folder as Cargo does: follows a symlink on `folder` itself
+ * (not below), skips dotfiles/`.git` below `folder` and `target` next to `Cargo.toml`.
  */
 // @mara implements REQ-DEPENDENCY-EDGES
 export function cratesBelowPathsFolder(folder: string): string[] {
@@ -55,7 +34,7 @@ export function cratesBelowPathsFolder(folder: string): string[] {
     }
     for (const entry of entries
       .filter((entry) => entry.isDirectory())
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      .sort((a, b) => compareText(a.name, b.name))) {
       visit(join(current, entry.name));
     }
   };

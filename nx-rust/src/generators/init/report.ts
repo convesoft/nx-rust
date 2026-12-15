@@ -9,13 +9,11 @@ import {
 } from "../../tools/optional-tools";
 import type { GraphCheck } from "./graph-check";
 
-/** What `init` prints after the check, by severity. */
 export interface InitReport {
   warnings: string[];
   info: string[];
 }
 
-/** The `build.build-dir` setting that the caching guidance suggests. */
 export const suggestedBuildDirSetting = [
   "[build]",
   'build-dir = "{cargo-cache-home}/build/{workspace-path-hash}"',
@@ -24,15 +22,6 @@ export const suggestedBuildDirSetting = [
 const cachingGuide =
   "https://github.com/convesoft/nx-rust/blob/main/nx-rust/docs/caching.mara.md#cargos-two-directories";
 
-/**
- * The report of step 3 of `init`: the tools of the table that are missing,
- * as warnings where the configuration needs them and on one line otherwise,
- * the workspaces whose build directory lies inside the repository, and how
- * to create a crate where there is none. The warnings that graph creation
- * gives are printed by the check itself.
- *
- * @param env The environment whose `PATH` and `CARGO_HOME` say where tools are installed.
- */
 // @mara implements REQ-INIT
 export function initReport(
   check: GraphCheck,
@@ -49,7 +38,6 @@ export function initReport(
       const featureUnification = check.strategies?.get(workspace.root);
       return {
         root: workspace.root,
-        // Which crates have an artifact target, for the rows of their tools.
         members: workspace.members,
         ...(featureUnification === undefined ? {} : { featureUnification }),
         ...(nextest.has(workspace.root) ? { testRunner: "nextest" as const } : {}),
@@ -104,10 +92,6 @@ export function initReport(
   return report;
 }
 
-// The build directory, if the folder that cargo writes to lies inside the
-// repository: that folder relative to the repository root, with the path that
-// cargo reports where symbolic links make the two differ (`folderInside`).
-// Cargo reports it from 1.91 on.
 function buildDirectoryInside(
   workspace: CargoWorkspace,
   workspaceRoot: string,

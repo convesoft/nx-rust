@@ -7,7 +7,8 @@ import {
   writeJson,
   type NxJsonConfiguration,
 } from "@nx/devkit";
-import { targetDefaultsGuide } from "../../graph/target-defaults-report";
+import { formatList } from "../../common";
+import { targetDefaultsGuide } from "../../graph/target-defaults";
 import {
   cargoExecutor,
   cargoOutputsExecutor,
@@ -24,13 +25,8 @@ import {
 } from "./graph-check";
 import { initReport } from "./report";
 
-/** The options of `init`, which has none of its own. */
 export type InitGeneratorSchema = Record<string, never>;
 
-/**
- * The executors of the plugin's targets, each of which gets an empty
- * `targetDefaults` entry where `nx.json` has none for it.
- */
 export const shieldedExecutors = [
   cargoExecutor,
   cargoOutputsExecutor,
@@ -39,17 +35,6 @@ export const shieldedExecutors = [
   releasePublishExecutor,
 ];
 
-/**
- * The generator that `nx add @convesoft/nx-rust` runs once Nx has installed
- * the package. It checks the repository the way graph creation will once
- * the plugin is registered, registers the plugin in `nx.json`, adds an empty
- * `targetDefaults` entry for each of {@link shieldedExecutors} that is
- * missing, and reports. These are its only changes; an entry that is there
- * already, a plugin entry with its options included, stays as it is.
- *
- * @throws {Error} When graph creation would fail with the plugin, before
- *   anything is written.
- */
 // @mara implements REQ-INIT
 export async function initGenerator(tree: Tree, _options: InitGeneratorSchema): Promise<void> {
   const nxJson: NxJsonConfiguration = readNxJson(tree) ?? {};
@@ -115,25 +100,14 @@ export async function initGenerator(tree: Tree, _options: InitGeneratorSchema): 
   }
 }
 
-/** What `init` says about the `targetDefaults` entries it added. */
 export function addedEntriesMessage(executors: string[]): string {
-  const names = list(executors.map((executor) => `"${executor}": {}`));
+  const names = formatList(executors.map((executor) => `"${executor}": {}`));
   return [
     `Added ${names} to targetDefaults in nx.json, keyed by the executors of the targets that nx-rust infers.`,
     `Nx chooses an entry keyed by a target's executor before one keyed by the target's name or a glob, so entries such as "build" or "test" apply to your other projects and not to Rust targets, whose inputs, outputs, caching and dependencies nx-rust declares itself (${targetDefaultsGuide}).`,
   ].join("\n");
 }
 
-// "a", "a and b", "a, b and c"
-function list(items: readonly string[]): string {
-  return items.length <= 1
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
-// Writes `changes` into nx.json, leaving its other keys as they are. Where
-// nx.json extends another file and only that file has a key, the combined
-// value goes into nx.json, which is what Nx reads then.
 function write(tree: Tree, changes: NxJsonConfiguration): void {
   if (!tree.exists("nx.json")) {
     writeJson(tree, "nx.json", changes);

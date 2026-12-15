@@ -3,20 +3,13 @@ import { join, relative } from "node:path";
 import { GeneratorCallback, joinPathFragments, logger, normalizePath, Tree } from "@nx/devkit";
 import { enclosingWorkspace, excludingEntry } from "./enclosing-workspace";
 
-/** The options of `library` and `binary`. */
 export interface CrateGeneratorSchema {
-  /** The crate's folder, relative to the folder `nx` runs in. */
   directory: string;
-  /** The package name; cargo takes the folder's name without it. */
   name?: string;
-  /**
-   * The Rust edition; cargo chooses without it. A number when the command
-   * line gives it, as in `--edition 2024`, which Nx does not turn into text.
-   */
+  // Nx CLI may pass `--edition 2024` as a number rather than a string.
   edition?: string | number;
 }
 
-/** Creates a library crate with `cargo new --lib`. */
 // @mara implements REQ-CRATE-GENERATORS
 export function libraryGenerator(
   tree: Tree,
@@ -25,7 +18,6 @@ export function libraryGenerator(
   return crateGenerator(tree, options, "lib");
 }
 
-/** Creates a binary crate with `cargo new --bin`. */
 // @mara implements REQ-CRATE-GENERATORS
 export function binaryGenerator(
   tree: Tree,
@@ -34,15 +26,7 @@ export function binaryGenerator(
   return crateGenerator(tree, options, "bin");
 }
 
-/**
- * Creates one crate with `cargo new --vcs none`, which cargo adds to the
- * members of the enclosing workspace. The generator writes nothing through
- * Nx's file tree: the callback it returns runs cargo, and Nx runs that
- * callback only without `--dry-run`.
- *
- * @throws {Error} When the enclosing workspace's `exclude` leaves the folder
- *   out, before cargo runs.
- */
+// Writes nothing through Tree; Nx runs the returned callback only without --dry-run.
 async function crateGenerator(
   tree: Tree,
   options: CrateGeneratorSchema,
@@ -84,12 +68,7 @@ async function crateGenerator(
   return () => runCargoNew(args, command, tree.root);
 }
 
-/**
- * Resolves `directory` as Nx's own generators resolve it: against the
- * folder `nx` runs in, unless it already starts with that folder.
- *
- * @returns The path relative to the repository root, with `/` separators.
- */
+/** Resolves `directory` against `INIT_CWD`/`cwd` unless already prefixed with it. */
 export function resolveDirectory(workspaceRoot: string, directory: string): string {
   const initCwd = process.env.INIT_CWD;
   const cwd = initCwd?.startsWith(workspaceRoot) ? initCwd : process.cwd();

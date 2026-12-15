@@ -5,6 +5,7 @@ import type {
   ProjectConfiguration,
 } from "@nx/devkit";
 import { basename } from "node:path";
+import { isRecord, messageOf } from "../../common";
 import {
   loadDevkitInternals,
   loadGetPlugins,
@@ -18,55 +19,26 @@ import type { FeatureUnification } from "../../graph/settings";
 import { registrationOf } from "../../graph/registration";
 import plugin = require("../../index");
 
-/** The name under which `nx.json` lists the plugin. */
 export const pluginName = "@convesoft/nx-rust";
 
-/** What graph creation found with the plugin's entries in `nx.json`. */
 export interface GraphCheck {
-  /**
-   * The `Cargo.toml` files that Nx sees in the repository, relative to its
-   * root, before the entries' `include` and `exclude` apply.
-   */
   manifests: string[];
-  /** The Cargo workspaces the entries found, each once, in the order they were found. */
   workspaces: CargoWorkspace[];
-  /**
-   * The roots of the workspaces whose settings choose the nextest runner
-   * (`testRunner`), relative to the repository root.
-   */
   nextestWorkspaces?: string[];
-  /**
-   * The roots of the workspaces whose settings turn on the selection of
-   * affected tests (`affectedTests`), relative to the repository root.
-   */
   affectedTestsWorkspaces?: string[];
-  /**
-   * The feature-unification strategy that graph creation chose for each of
-   * them, by the workspace's root folder.
-   */
   strategies?: ReadonlyMap<string, FeatureUnification>;
 }
 
-/** Graph creation would fail with the plugin's entries in `nx.json`. */
 export class GraphCheckError extends Error {
-  constructor(
-    /** The errors that Nx reports for graph creation, each as Nx words it. */
-    readonly errors: string[],
-  ) {
+  constructor(readonly errors: string[]) {
     super(errors.join("\n\n"));
     this.name = "GraphCheckError";
   }
 }
 
-/**
- * The installed Nx lacks the internal parts of Nx through which the check
- * runs graph creation, or they work differently from what the check expects.
- */
 export class UnsupportedNxError extends Error {
   constructor(
-    /** The version of the installed Nx, if it could be read. */
     readonly nxVersion: string | undefined,
-    /** What is missing or different. */
     readonly detail: string,
   ) {
     const nx = nxVersion === undefined ? "the installed Nx" : `the installed Nx ${nxVersion}`;
@@ -81,36 +53,11 @@ export class UnsupportedNxError extends Error {
   }
 }
 
-/** Whether a `plugins` entry of `nx.json` is one of this plugin. */
 export function isPluginEntry(entry: PluginConfiguration): boolean {
   return (typeof entry === "string" ? entry : entry.plugin) === pluginName;
 }
 
-/**
- * Creates the project graph as Nx would with `nxJson`, as far as the
- * plugin's checks need it, without writing anything, and returns what the
- * plugin found.
- *
- * First it checks the installed Nx as the plugin does when it loads. Then
- * each entry of the plugin in `nxJson.plugins` runs the plugin's own
- * `createNodes` through Nx's project-configuration step, together with the
- * other plugins that `nxJson` lists and Nx's default plugins, in the order
- * graph creation runs them. Nx hands each entry the `Cargo.toml` files of
- * its workspace context that the entry's `include` and `exclude` let
- * through, and merges the projects of all plugins, as graph creation does.
- * Each entry's `createDependencies` then runs on the merged projects and
- * the repository's files. Every check that graph creation makes in the
- * plugin therefore runs here too, and the warnings it prints are printed
- * again. Nx's project-configuration step and plugin loader are not part of
- * its public API: the end-to-end suite checks them on each supported Nx
- * major (`REQ-COMPATIBILITY`).
- *
- * @param nxJson `nx.json` as it would be, with the plugin's entries.
- * @param workspaceRoot The absolute path of the repository root.
- * @throws {GraphCheckError} When graph creation would fail.
- * @throws {UnsupportedNxError} When the installed Nx lacks those internal
- *   parts, or they return something the check cannot read.
- */
+/** Runs Nx project configuration and dependency creation in-memory with `nxJson` before `init` writes anything. */
 // @mara implements REQ-INIT
 // @mara implements REQ-DIAGNOSTICS
 export async function checkGraphCreation(
@@ -121,17 +68,14 @@ export async function checkGraphCreation(
   try {
     verdict = nxVerdictFor(workspaceRoot, process.env);
   } catch (error) {
-    // The version of the installed Nx cannot be read: loading the plugin
-    // fails with this message as well.
-    throw new GraphCheckError([error instanceof Error ? error.message : String(error)]);
+    throw new GraphCheckError([messageOf(error)]);
   }
   if (verdict.kind === "error") {
     throw new GraphCheckError([verdict.message]);
   }
   const nx = nxInternals(workspaceRoot);
   const plugins = nxJson.plugins ?? [];
-  // Nx copies the plugin module once per entry, so that each entry gets a
-  // registration of its own (index.ts); the copies here do the same.
+  // Copy the plugin module per entry so each gets its own registration, matching Nx's plugin loader.
   const entries = plugins.flatMap((entry, index) =>
     isPluginEntry(entry) ? [{ entry, index, copy: { ...plugin, name: pluginName } }] : [],
   );
@@ -160,7 +104,7 @@ export async function checkGraphCreation(
       throw error;
     }
   });
-  const configurations = readConfigurations(result, workspaceRoot);
+  const configurations = readConfigurations(result, nx.version);
   const context = await dependenciesContext(nx, configurations, nxJson, workspaceRoot);
   for (const [, loadedEntry] of [...loaded].sort(([a], [b]) => a - b)) {
     try {
@@ -210,67 +154,18 @@ export async function checkGraphCreation(
   };
 }
 
-/** A plugin as Nx's loader returns it, as far as the check uses it. */
-interface NxPlugin {
-  createNodes?: unknown;
-  createDependencies?(context: CreateDependenciesContext): Promise<unknown>;
-}
-
-/** The plugins that Nx loads for `nx.json`, split as graph creation runs them. */
-interface SeparatedPlugins {
-  specifiedPlugins: NxPlugin[];
-  defaultPlugins: NxPlugin[];
-}
-
-/** The internal parts of Nx that the check uses, as far as it uses them. */
-interface NxInternals {
-  version: string | undefined;
-  LoadedNxPlugin: new (plugin: object, entry: PluginConfiguration, index: number) => NxPlugin;
-  retrieveProjectConfigurations(
-    plugins: { specifiedPlugins: unknown[]; defaultPlugins: unknown[] },
-    workspaceRoot: string,
-    nxJson: NxJsonConfiguration,
-  ): Promise<unknown>;
-  isProjectConfigurationsError(
-    error: unknown,
-  ): error is { errors?: unknown; message?: unknown; partialProjectConfigurationsResult?: unknown };
-  ProcessDependenciesError?: new (pluginName: string, options: { cause: unknown }) => Error;
-  getPluginsSeparated(nxJson: NxJsonConfiguration, root: string): Promise<unknown>;
-  retrieveWorkspaceFiles(
-    workspaceRoot: string,
-    projectRootMap: Record<string, string>,
-  ): Promise<unknown>;
-}
-
-/**
- * Nx's internals from the Nx installed in the repository, which is the Nx
- * that runs the generator, after checking that each part the check uses is
- * there and is what the check calls: a constructor or a function.
- *
- * @throws {UnsupportedNxError} When a part is missing or of another kind.
- */
-function nxInternals(workspaceRoot: string): NxInternals {
+function nxInternals(workspaceRoot: string) {
   const version = readNxPackageVersion(workspaceRoot);
   try {
-    const devkit = loadDevkitInternals(
-      workspaceRoot,
-      ["LoadedNxPlugin", "retrieveProjectConfigurations", "isProjectConfigurationsError"],
-      { optional: ["ProcessDependenciesError"] },
-    );
-    const { getPluginsSeparated } = loadGetPlugins(workspaceRoot);
-    const { retrieveWorkspaceFiles } = loadRetrieveWorkspaceFiles(workspaceRoot, [
-      "retrieveWorkspaceFiles",
-    ]);
     return {
       version,
-      LoadedNxPlugin: devkit.LoadedNxPlugin,
-      retrieveProjectConfigurations: devkit.retrieveProjectConfigurations,
-      isProjectConfigurationsError: devkit.isProjectConfigurationsError,
-      ...(devkit.ProcessDependenciesError === undefined
-        ? {}
-        : { ProcessDependenciesError: devkit.ProcessDependenciesError }),
-      getPluginsSeparated,
-      retrieveWorkspaceFiles,
+      ...loadDevkitInternals(
+        workspaceRoot,
+        ["LoadedNxPlugin", "retrieveProjectConfigurations", "isProjectConfigurationsError"],
+        { optional: ["ProcessDependenciesError"] },
+      ),
+      ...loadGetPlugins(workspaceRoot),
+      ...loadRetrieveWorkspaceFiles(workspaceRoot, ["retrieveWorkspaceFiles"]),
     };
   } catch (error) {
     if (error instanceof NxBridgeError) {
@@ -284,9 +179,13 @@ function nxInternals(workspaceRoot: string): NxInternals {
   }
 }
 
-// The plugins of `nx.json` other than this one's entries, and Nx's default
-// plugins, loaded the way graph creation loads them. A plugin that fails to
-// load fails graph creation as well.
+type NxInternals = ReturnType<typeof nxInternals>;
+
+interface SeparatedPlugins {
+  specifiedPlugins: unknown[];
+  defaultPlugins: unknown[];
+}
+
 async function loadOtherPlugins(
   nx: NxInternals,
   nxJson: NxJsonConfiguration,
@@ -297,7 +196,7 @@ async function loadOtherPlugins(
   try {
     separated = await nx.getPluginsSeparated({ ...nxJson, plugins: otherEntries }, workspaceRoot);
   } catch (error) {
-    throw new GraphCheckError([error instanceof Error ? error.message : String(error)]);
+    throw new GraphCheckError([messageOf(error)]);
   }
   const { specifiedPlugins, defaultPlugins } = (separated ?? {}) as Partial<SeparatedPlugins>;
   if (
@@ -313,46 +212,38 @@ async function loadOtherPlugins(
   return { specifiedPlugins, defaultPlugins };
 }
 
-/** What Nx's project-configuration step returns, as far as the check reads it. */
 interface Configurations {
-  /** The merged projects, by root. */
   projects: Record<string, ProjectConfiguration>;
-  /** The name of the project at each root. */
   projectRootMap: Record<string, string>;
   externalNodes: CreateDependenciesContext["externalNodes"];
-  /** The files that the plugins' patterns matched. */
   matchingProjectFiles: string[];
 }
 
-function readConfigurations(result: unknown, workspaceRoot: string): Configurations {
+function readConfigurations(result: unknown, nxVersion: string | undefined): Configurations {
   const value = (result ?? {}) as Partial<Configurations>;
-  const isRecord = (x: unknown) => typeof x === "object" && x !== null && !Array.isArray(x);
   if (
     !Array.isArray(value.matchingProjectFiles) ||
     !value.matchingProjectFiles.every((file) => typeof file === "string")
   ) {
     throw new UnsupportedNxError(
-      readNxPackageVersion(workspaceRoot),
+      nxVersion,
       "the result of retrieveProjectConfigurations from nx/src/devkit-internals has no matchingProjectFiles list of file paths",
     );
   }
   if (!isRecord(value.projects) || !isRecord(value.projectRootMap)) {
     throw new UnsupportedNxError(
-      readNxPackageVersion(workspaceRoot),
+      nxVersion,
       "the result of retrieveProjectConfigurations from nx/src/devkit-internals has no projects and projectRootMap by project root",
     );
   }
   return {
-    projects: value.projects,
-    projectRootMap: value.projectRootMap,
+    projects: value.projects as Record<string, ProjectConfiguration>,
+    projectRootMap: value.projectRootMap as Record<string, string>,
     externalNodes: value.externalNodes ?? {},
     matchingProjectFiles: value.matchingProjectFiles,
   };
 }
 
-// What graph creation hands `createDependencies`: the merged projects by
-// name, which keeps the last of several projects that share one, and the
-// files of the repository by project.
 async function dependenciesContext(
   nx: NxInternals,
   configurations: Configurations,
@@ -367,11 +258,7 @@ async function dependenciesContext(
     fileMap?: CreateDependenciesContext["fileMap"];
   } | null;
   const fileMap = files?.fileMap;
-  if (
-    typeof fileMap?.projectFileMap !== "object" ||
-    fileMap.projectFileMap === null ||
-    !Array.isArray(fileMap.nonProjectFiles)
-  ) {
+  if (!fileMap || !isRecord(fileMap.projectFileMap) || !Array.isArray(fileMap.nonProjectFiles)) {
     throw new UnsupportedNxError(
       nx.version,
       "the result of retrieveWorkspaceFiles from nx/src/project-graph/utils/retrieve-workspace-files has no fileMap with projectFileMap and nonProjectFiles",
@@ -387,8 +274,6 @@ async function dependenciesContext(
   };
 }
 
-// Runs `create` as graph creation runs plugins, with the flag that Nx sets
-// while it creates the graph.
 async function whileCreatingGraph<T>(create: () => Promise<T>): Promise<T> {
   const graphCreation = globalThis as { NX_GRAPH_CREATION?: boolean };
   const wasCreating = graphCreation.NX_GRAPH_CREATION;
@@ -404,8 +289,6 @@ async function whileCreatingGraph<T>(create: () => Promise<T>): Promise<T> {
   }
 }
 
-// The messages of the errors that Nx collected for graph creation, or the
-// message of the error itself where it holds no list of them.
 function errorMessages(error: { errors?: unknown; message?: unknown }): string[] {
   const messages = Array.isArray(error.errors)
     ? error.errors.map((e: { message?: unknown } | null) => e?.message)
@@ -415,8 +298,6 @@ function errorMessages(error: { errors?: unknown; message?: unknown }): string[]
     : [String(error.message ?? error)];
 }
 
-// The message with which graph creation reports an error of
-// `createDependencies`.
 function dependenciesErrorMessage(nx: NxInternals, name: string, cause: unknown): string {
   const error = cause instanceof Error ? cause : new Error(String(cause));
   return nx.ProcessDependenciesError === undefined

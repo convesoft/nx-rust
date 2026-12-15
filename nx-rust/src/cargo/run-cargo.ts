@@ -1,12 +1,23 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 
-/** Cargo gave no result: it could not be started, or it failed. */
+const forwardedSignals: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
+export function forwardSignals(child: Pick<ChildProcess, "kill">): () => void {
+  const forward = (signal: NodeJS.Signals) => child.kill(signal);
+  for (const signal of forwardedSignals) {
+    process.on(signal, forward);
+  }
+  return () => {
+    for (const signal of forwardedSignals) {
+      process.off(signal, forward);
+    }
+  };
+}
+
 export class CargoError extends Error {
   constructor(
     message: string,
-    /** True when cargo could not be started at all, such as when it is not on `PATH`. */
     readonly notStarted: boolean,
-    /** What cargo wrote to standard error. */
     readonly stderr: string,
     readonly subcommand: string,
   ) {
@@ -15,24 +26,7 @@ export class CargoError extends Error {
   }
 }
 
-/**
- * Runs cargo for the creation of the project graph and returns what it wrote
- * to standard output.
- *
- * Every cargo call that graph creation makes starts here, so that a setting
- * that applies to graph creation only, and not to tasks, has one place.
- *
- * Cargo runs with `RUSTUP_AUTO_INSTALL=0`, set for this child only: where
- * cargo is a rustup proxy, a toolchain that is pinned for `cwd` and not
- * installed fails the call with rustup's message, which names the toolchain,
- * instead of being downloaded. A cargo that is no rustup proxy ignores the
- * variable. Tasks run cargo elsewhere and keep rustup's default.
- *
- * @param args The arguments after `cargo`.
- * @param cwd The folder cargo starts in, which decides the toolchain that
- *   rustup picks and the configuration files that Cargo reads.
- * @throws {CargoError} When cargo cannot be started or exits unsuccessfully.
- */
+/** Runs cargo during graph creation with `RUSTUP_AUTO_INSTALL=0` so rustup never downloads toolchains. */
 // @mara implements ADR-GRAPH-NO-TOOLCHAIN-INSTALL
 export function runCargoForGraph(args: readonly string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {

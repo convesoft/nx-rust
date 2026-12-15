@@ -3,87 +3,31 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse } from "smol-toml";
+import { errorCode, isRecord, messageOf } from "../common";
 
-/**
- * A crate folder that cargo may build in place of a registry or git
- * dependency when it builds a workspace, as one of its tables says.
- *
- * The tables cannot say whether cargo uses the crate: that depends on the
- * versions the dependencies ask for and on `Cargo.lock`. A redirection is
- * therefore only a crate that cargo may use.
- */
 export interface Redirection {
-  /**
-   * The table it comes from: `[patch]` or `[replace]` in the workspace's
-   * root manifest, or `[patch]` or `paths` in a configuration file.
-   */
   table: "patch" | "replace" | "paths";
-  /**
-   * The absolute path of the folder. For `[patch]` and `[replace]` it is the
-   * crate's own folder; for `paths`, cargo takes every crate at or below it.
-   */
   folder: string;
-  /** The absolute path of the manifest or configuration file that holds it. */
   file: string;
-  /**
-   * The key of the entry's table: the source of a `[patch.<source>]` entry,
-   * such as `crates-io`, a registry's name or a URL, or the package id
-   * specification of a `[replace]` entry. Absent for `paths`.
-   */
   key?: string;
 }
 
-/** A configuration file that cargo reads for a workspace. */
 export interface ConfigFile {
-  /** Its absolute path. */
   file: string;
-  /** The keys of its top level, such as `build`, `patch` or `paths`, in the file's order. */
   keys: string[];
 }
 
-/** What {@link readRedirections} found. */
 export interface WorkspaceRedirections {
   redirections: Redirection[];
-  /**
-   * The files that `include` adds to the configuration that cargo reads,
-   * which change a build as the files that include them do.
-   */
   includedFiles: string[];
-  /**
-   * Every configuration file that cargo reads for the workspace and that
-   * exists, those that `include` adds among them, each once, with the keys
-   * it sets.
-   */
   configFiles: ConfigFile[];
-  /** One message for each included file that the plugin skipped. */
   warnings: string[];
 }
 
 /**
- * Reads the redirections that cargo applies when it builds the workspace
- * whose root manifest is in `workspaceRoot`, without running cargo:
- *
- * - every `[patch.<source>]` and `[replace]` entry with a `path` in the root
- *   manifest, resolved against the manifest's folder; cargo ignores these
- *   tables in other manifests;
- * - every `[patch.<source>]` entry with a `path`, and every `paths` entry, in
- *   the configuration of `workspaceRoot`, of every folder above it and of the
- *   Cargo home, following `include`. In each of these folders cargo reads
- *   `.cargo/config` where it exists, and `.cargo/config.toml` otherwise; in
- *   the Cargo home, `config` or `config.toml` in the same way. It resolves a
- *   path in such a file against the folder above the one that holds the file.
- *
- * The plugin's cargo commands start in the workspace root, so cargo reads
- * these configuration files for them. An `include` is followed whatever the
- * Cargo version: Cargo 1.91 ignores it, and a redirection that cargo does
- * not apply only adds edges. For the same reason, an included file that
- * cannot be read or parsed is skipped with a warning instead of failing.
- * A file that does not exist is skipped.
- *
- * @param env Where `CARGO_HOME` is read from; without it, the Cargo home is
- *   `~/.cargo`.
- * @throws {Error} When the root manifest or a configuration file that cargo
- *   reads in any version is no valid TOML, naming the file.
+ * Reads `[patch]`, `[replace]`, and `paths` redirections from the root manifest
+ * and Cargo config files (following `include`, with warnings on unreadable includes
+ * because Cargo 1.91 ignores `include`).
  */
 // @mara implements REQ-DEPENDENCY-EDGES
 export async function readRedirections(
@@ -119,16 +63,14 @@ export async function readRedirections(
   return found;
 }
 
-/**
- * The configuration files cargo reads for a command started in `folder`, in
- * descending precedence, as pairs of the older and the current name, of
- * which cargo reads the older where it exists: those of the folder and each
- * one above it, then those of the Cargo home, which cargo reads once where
- * it is also one of the folders. The Cargo home is the folder that
- * `CARGO_HOME` in `env` names, or else `.cargo` in the home folder that
- * `HOME` in `env` names, as cargo started with `env` finds it, or else in
- * this process's home folder.
- */
+export function cargoHome(
+  folder: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string {
+  return env.CARGO_HOME ? resolve(folder, env.CARGO_HOME) : join(env.HOME || homedir(), ".cargo");
+}
+
+/** `[legacy, current]` config file pairs in descending precedence from `folder` up, plus Cargo home. */
 export function configFiles(
   folder: string,
   env: Readonly<Record<string, string | undefined>>,
@@ -143,16 +85,25 @@ export function configFiles(
     }
     current = parent;
   }
-  const cargoHome = env.CARGO_HOME
-    ? resolve(folder, env.CARGO_HOME)
-    : join(env.HOME || homedir(), ".cargo");
-  files.push([join(cargoHome, "config"), join(cargoHome, "config.toml")]);
+  const home = cargoHome(folder, env);
+  files.push([join(home, "config"), join(home, "config.toml")]);
   return files;
 }
 
-// Adds the redirections of a configuration file and of the files it
-// includes, reading each file once. An included file that cannot be read or
-// parsed adds a warning instead.
+/** Resolved paths referenced by `table.include` relative to `file`'s directory, in written order. */
+export function includedPaths(table: Record<string, unknown>, file: string): string[] {
+  const includes = Array.isArray(table.include) ? table.include : [table.include];
+  const base = dirname(file);
+  const paths: string[] = [];
+  for (const include of includes) {
+    const path = typeof include === "string" ? include : asTable(include).path;
+    if (typeof path === "string") {
+      paths.push(resolve(base, path));
+    }
+  }
+  return paths;
+}
+
 async function readConfig(
   file: string,
   read: Set<string>,
@@ -187,6 +138,7 @@ async function readConfig(
     found.includedFiles.push(file);
   }
   found.configFiles.push({ file, keys: Object.keys(table) });
+  // Cargo resolves config paths relative to the parent of the directory holding the config file.
   const base = dirname(dirname(file));
   found.redirections.push(...patchEntries(table.patch, base, file));
   if (Array.isArray(table.paths)) {
@@ -196,16 +148,11 @@ async function readConfig(
       }
     }
   }
-  const includes = Array.isArray(table.include) ? table.include : [table.include];
-  for (const include of includes) {
-    const path = typeof include === "string" ? include : asTable(include).path;
-    if (typeof path === "string") {
-      await readConfig(resolve(dirname(file), path), read, found, file);
-    }
+  for (const next of includedPaths(table, file)) {
+    await readConfig(next, read, found, file);
   }
 }
 
-// The `[patch.<source>]` entries with a path, resolved against `base`.
 function patchEntries(patch: unknown, base: string, file: string): Redirection[] {
   const redirections: Redirection[] = [];
   for (const [key, source] of Object.entries(asTable(patch))) {
@@ -219,11 +166,9 @@ function patchEntries(patch: unknown, base: string, file: string): Redirection[]
   return redirections;
 }
 
-/** A file that exists but is no valid TOML. */
 class TomlError extends Error {
   constructor(
     file: string,
-    /** The parser's message. */
     readonly reason: string,
   ) {
     super(
@@ -237,13 +182,12 @@ class TomlError extends Error {
   }
 }
 
-// The parsed file, or undefined when it does not exist.
 async function readToml(file: string): Promise<Record<string, unknown> | undefined> {
   let text: string;
   try {
     text = await readFile(file, "utf8");
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     if (code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR") {
       return undefined;
     }
@@ -252,12 +196,10 @@ async function readToml(file: string): Promise<Record<string, unknown> | undefin
   try {
     return parse(text) as Record<string, unknown>;
   } catch (error) {
-    throw new TomlError(file, error instanceof Error ? error.message : String(error));
+    throw new TomlError(file, messageOf(error));
   }
 }
 
 function asTable(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return isRecord(value) ? value : {};
 }
