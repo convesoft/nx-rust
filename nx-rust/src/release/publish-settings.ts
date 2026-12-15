@@ -1,19 +1,7 @@
-/**
- * Cargo's settings in a task's environment, as the publish executor compares
- * them between the task of a crate and the task of a crate that it depends
- * on.
- */
-
-/** Credentials, which say how cargo authenticates to a registry, not which registry a name stands for. */
+// Credentials authenticate to a registry without choosing which registry a name stands for.
 const credential =
   /^CARGO_(REGISTRY|REGISTRIES_[A-Za-z0-9_]+)_(TOKEN|CREDENTIAL_PROVIDER)$|^CARGO_REGISTRY_GLOBAL_CREDENTIAL_PROVIDERS$/;
 
-/**
- * Whether a variable is one of Cargo's settings: a name that starts with
- * `CARGO` or `RUSTUP_`, which cargo and rustup read, or `HOME` and `PATH`,
- * which locate Cargo's home and choose the cargo that runs; credentials
- * apart.
- */
 // @mara implements REQ-RELEASE
 export function isCargoSetting(name: string): boolean {
   return (
@@ -26,10 +14,6 @@ export function isCargoSetting(name: string): boolean {
   );
 }
 
-/**
- * The names of Cargo's settings whose values differ between two
- * environments, in a fixed order, apart from those in `ignored`.
- */
 export function settingDifferences(
   a: NodeJS.ProcessEnv,
   b: NodeJS.ProcessEnv,
@@ -40,12 +24,7 @@ export function settingDifferences(
     .sort();
 }
 
-/**
- * What a task's dotenv files say about Cargo's settings, from the values as
- * dotenv reads them before Nx expands references: the Cargo settings that
- * they define, or every variable that they define where one of those values
- * refers to another variable, whose value then counts as well.
- */
+// Keep every raw variable when any Cargo setting references another variable with `$`.
 export function dotenvSettings(raw: Readonly<Record<string, string>>): Record<string, string> {
   const settings = Object.entries(raw).filter(([name]) => isCargoSetting(name));
   return Object.fromEntries(
@@ -53,7 +32,6 @@ export function dotenvSettings(raw: Readonly<Record<string, string>>): Record<st
   );
 }
 
-/** The names whose values differ between two maps of {@link dotenvSettings}, in a fixed order. */
 export function dotenvDifferences(
   a: Readonly<Record<string, string>>,
   b: Readonly<Record<string, string>>,

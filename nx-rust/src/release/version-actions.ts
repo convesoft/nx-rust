@@ -1,7 +1,12 @@
 import { readCachedProjectGraph } from "@nx/devkit";
 import type { ProjectGraph, ProjectGraphDependency, Tree } from "@nx/devkit";
+import { accessSync, constants } from "node:fs";
 import { join } from "node:path";
 import { VersionActions } from "nx/release";
+import type { CargoDependency } from "../cargo/metadata";
+import { formatList, pushMap } from "../common";
+import { cargoMetadataOf } from "../graph/collisions";
+import { realPath } from "../graph/real-path";
 import {
   crateVersion,
   packageVersionPath,
@@ -21,104 +26,37 @@ import {
   requirementsOn,
   treePath,
 } from "./places";
-import {
-  cargoMetadataOf,
-  type ReleaseCrate,
-  releaseRepository,
-  type ReleaseRepository,
-} from "./repository";
+import { type ReleaseCrate, releaseRepository, type ReleaseRepository } from "./repository";
 import { requirementChange } from "./requirements";
-import type { StringEdit } from "./toml-edit";
-import {
-  checkDependentsVersioned,
-  checkVersionedTogether,
-  editedFile,
-  graphBumpLines,
-  inheritingCrates,
-  isOn,
-  type Rewrite,
-  sentenceList,
-  writable,
-  writesRequirement,
-} from "./version-checks";
+import { replaceStrings, type StringEdit, TomlEditError } from "./toml-edit";
 import { type LockfileRun, staleLockfiles, updateVersionedLockfiles } from "./version-lockfiles";
 
-/**
- * The version actions of every project configured for release, by project
- * name: Nx constructs them for each such project before it versions any.
- */
-const configured = new Map<string, CargoVersionActions>();
+interface Rewrite {
+  requirement: Requirement;
+  crate: ReleaseCrate;
+  to: string;
+}
 
-/** What the version actions record about one `nx release version`. */
 interface Run extends LockfileRun {
-  /** The projects of the run, which are those that Nx validates. */
   projects: Set<string>;
-  /** The projects whose new version the run writes. */
   versioned: Set<string>;
-  /** The requirements of normal and build dependencies that the run rewrites. */
   rewrites: Rewrite[];
-  /** The projects whose bump through the project graph the output has named. */
   named: Set<string>;
-  /** Whether the dependents have been checked, once every version is decided. */
   dependentsChecked: boolean;
 }
 
-/** The runs, by the tree that Nx hands to each method that writes. */
+const configured = new Map<string, CargoVersionActions>();
 const runs = new WeakMap<Tree, Run>();
-
-/**
- * The latest run, for `calculateNewVersion`, which gets no tree. Nx calls
- * `validate` with the run's tree before it works out any version.
- */
 let latestRun: Run | undefined;
-
-/**
- * The project graph of the run, which Nx hands to `readDependencies` before
- * it versions anything; the methods that get none use it.
- */
 let runGraph: ProjectGraph | undefined;
-
-/** The repository of the run, once a method has read it. */
 let runRepository: ReleaseRepository | undefined;
 
-/**
- * The version actions that `nx release version` runs for each crate's
- * project: Nx works out the bumps, walks the dependents,
- * writes the changelogs and makes the commit and tag, and these actions
- * read and write the crates' `Cargo.toml`.
- *
- * - The current version comes from the crate's manifest, following
- *   `[workspace.package].version` where the crate inherits it; `registry`
- *   is not supported, and a crate without a version fails when Nx loads
- *   the actions, because Nx would replace a later error with its own.
- * - The dependencies, which decide the dependents and the order of the
- *   release groups, come from the workspaces' `cargo metadata --no-deps`
- *   reports: normal and build dependencies that name a crate with a project
- *   by path and carry a version requirement (`ADR-RELEASE-DEPENDENTS`).
- * - A new version is written once per crate, an inherited one once to
- *   `[workspace.package]`, and every requirement on the crate that names it
- *   by path is updated at the same time, as {@link requirementChange} says,
- *   wherever cargo reads one ({@link requirementsOn}). Only the version
- *   strings change (`replaceStrings`).
- * - Every check runs before Nx writes any file: Nx keeps the changes in its
- *   tree until every release group is processed, and writes nothing when an
- *   action throws.
- * - Where Nx bumps a fixed group through an edge of the project graph, the
- *   output names the edge; where a crate of the release would get a new
- *   requirement on a bumped crate without a bump of its own, the run stops
- *   (nxr-5a9w1y).
- */
 // @mara implements REQ-RELEASE
 // @mara implements ADR-RELEASE-DEPENDENTS
 export default class CargoVersionActions extends VersionActions {
   validManifestFilenames = ["Cargo.toml"];
-  /**
-   * Nx's formatter leaves alone the manifests in {@link manifestsToUpdate},
-   * which lists every file that the actions change.
-   */
   excludeManifestsFromFormatting = true;
 
-  /** Lines that `calculateNewVersion` found for the next `updateProjectVersion` to print. */
   private pendingLines: string[] = [];
 
   constructor(...args: ConstructorParameters<typeof VersionActions>) {
@@ -126,12 +64,6 @@ export default class CargoVersionActions extends VersionActions {
     configured.set(this.projectGraphNode.name, this);
   }
 
-  /**
-   * Checks what Nx would otherwise report in its own words or not at all,
-   * for every project configured for release: that the project is a crate,
-   * that its manifest gives it a version, and that its current version is
-   * not to come from a registry.
-   */
   async init(tree: Tree): Promise<void> {
     const crate = this.crate();
     if (this.finalConfigForProject.currentVersionResolver === "registry") {
@@ -149,10 +81,6 @@ export default class CargoVersionActions extends VersionActions {
     ];
   }
 
-  /**
-   * Records the project as one of the run's and checks that the crates that
-   * share its inherited version are in its release group, which is fixed.
-   */
   async validate(tree: Tree): Promise<void> {
     runOf(tree).projects.add(this.projectGraphNode.name);
     const repository = this.repository(tree);
@@ -174,22 +102,22 @@ export default class CargoVersionActions extends VersionActions {
       } else if (otherGroup === undefined) {
         reasons.push(`${other.name} is in no release group`);
       } else {
-        byGroup.set(otherGroup, [...(byGroup.get(otherGroup) ?? []), other.name]);
+        pushMap(byGroup, otherGroup, other.name);
       }
     }
     if (byGroup.size > 1) {
       reasons.push(
-        sentenceList(
+        formatList(
           [...byGroup].map(
             ([name, crates]) =>
-              `${sentenceList(crates)} ${crates.length === 1 ? "is" : "are"} in the release group "${name}"`,
+              `${formatList(crates)} ${crates.length === 1 ? "is" : "are"} in the release group "${name}"`,
           ),
         ),
       );
     }
     if (reasons.length > 0) {
       throw new ReleaseError(
-        `The crates ${sentenceList(sharing.map((other) => other.name))} of the Cargo workspace ${crate.workspace.rootManifest} inherit version.workspace = true, so they share the one version in [workspace.package], and nx release version has to version them together, but ${sentenceList(reasons)}. Put all of them into one release group with "projectsRelationship": "fixed" in nx.json.`,
+        `The crates ${formatList(sharing.map((other) => other.name))} of the Cargo workspace ${crate.workspace.rootManifest} inherit version.workspace = true, so they share the one version in [workspace.package], and nx release version has to version them together, but ${formatList(reasons)}. Put all of them into one release group with "projectsRelationship": "fixed" in nx.json.`,
       );
     }
   }
@@ -200,18 +128,10 @@ export default class CargoVersionActions extends VersionActions {
     return this.currentVersion(tree);
   }
 
-  /** nx-rust reads no version from a registry; `init` has failed already where one is asked for. */
   async readCurrentVersionFromRegistry(): Promise<null> {
     return null;
   }
 
-  /**
-   * The crates with a project that the crate depends on through a normal or
-   * build dependency with a version requirement, matched by the real path
-   * of their folders, in any of the repository's workspaces. A requirement
-   * of `*` in the report is looked up in the manifest, because cargo gives
-   * it also where the entry has no version.
-   */
   async readDependencies(
     tree: Tree,
     projectGraph: ProjectGraph,
@@ -228,6 +148,7 @@ export default class CargoVersionActions extends VersionActions {
       if (target?.project === undefined || target === crate || targets.has(target.project)) {
         continue;
       }
+      // Cargo reports `*` even when an entry writes no version; inspect the manifest to tell.
       if (dependency.req !== "*" || writesRequirement(tree, repository, crate, dependency)) {
         targets.add(target.project);
       }
@@ -239,12 +160,6 @@ export default class CargoVersionActions extends VersionActions {
     }));
   }
 
-  /**
-   * The crate's requirement on the crate of `dependencyProjectName`, as its
-   * manifest or the `[workspace.dependencies]` entry it inherits writes it,
-   * for Nx's record of the run; `null` where it has none of kind normal or
-   * build.
-   */
   async readCurrentVersionOfDependency(
     tree: Tree,
     projectGraph: ProjectGraph,
@@ -268,12 +183,6 @@ export default class CargoVersionActions extends VersionActions {
     return { currentVersion: null, dependencyCollection: null };
   }
 
-  /**
-   * Names the edges through which Nx bumps a fixed group that has no bump of
-   * its own (nxr-5a9w1y, part 1), which Nx reports with the reason
-   * `DEPENDENCY_ACROSS_GROUPS_WAS_BUMPED` for each project of the group with
-   * such an edge; the lines come out with the project's version.
-   */
   async calculateNewVersion(
     currentVersion: string | null,
     newVersionInput: string,
@@ -302,43 +211,32 @@ export default class CargoVersionActions extends VersionActions {
         run.versioned,
         runGraph,
         runRepository,
-        groupOf,
       );
     }
     return result;
   }
 
-  /**
-   * Writes the new version, and updates every requirement on the crate
-   * wherever cargo reads one. Nothing is written when a check fails.
-   *
-   * @returns The lines that Nx prints for the crate.
-   */
   async updateProjectVersion(tree: Tree, newVersion: string): Promise<string[]> {
     const run = runOf(tree);
     const repository = this.repository(tree);
     const crate = this.releaseCrate(repository);
     const edits = new Map<string, StringEdit[]>();
-    const addEdit = (file: string, edit: StringEdit) =>
-      edits.set(file, [...(edits.get(file) ?? []), edit]);
     const lines: string[] = this.pendingLines;
     this.pendingLines = [];
     if (crateVersion(readDocument(tree, repository, crate.manifest)).kind === "inherited") {
       const rootManifest = crate.workspace.rootManifest;
-      const sharing = inheritingCrates(tree, repository, crate);
-      checkVersionedTogether(run.projects, crate, sharing);
-      // Nx may bump a crate twice in a run; the
-      // last version stays, as for a version of the crate's own.
+      checkVersionedTogether(run.projects, crate, inheritingCrates(tree, repository, crate));
+      // Nx may bump a crate twice in a run; the last version wins.
       if (workspaceVersion(readDocument(tree, repository, rootManifest)) === newVersion) {
         lines.push(`✍️  New version ${newVersion} is in [workspace.package] in ${rootManifest}`);
       } else {
-        addEdit(rootManifest, { path: workspaceVersionPath, value: newVersion });
+        pushMap(edits, rootManifest, { path: workspaceVersionPath, value: newVersion });
         lines.push(
           `✍️  New version ${newVersion} written to [workspace.package] in ${rootManifest}`,
         );
       }
     } else {
-      addEdit(crate.manifest, { path: packageVersionPath, value: newVersion });
+      pushMap(edits, crate.manifest, { path: packageVersionPath, value: newVersion });
       lines.push(`✍️  New version ${newVersion} written to manifest: ${crate.manifest}`);
     }
 
@@ -356,7 +254,10 @@ export default class CargoVersionActions extends VersionActions {
           `- "${requirement.requirement}" in ${place}, which lies outside the repository, where nx release version writes nothing; it has to become "${change.requirement}"`,
         );
       } else if (change.kind === "rewrite") {
-        addEdit(requirement.file, { path: requirement.versionPath, value: change.requirement });
+        pushMap(edits, requirement.file, {
+          path: requirement.versionPath,
+          value: change.requirement,
+        });
         rewrites.push({ requirement, crate, to: change.requirement });
         lines.push(
           `✍️  Updated the requirement on ${crate.name} in ${place} from "${requirement.requirement}" to "${change.requirement}"`,
@@ -372,14 +273,10 @@ export default class CargoVersionActions extends VersionActions {
       }
     }
     const blocking = blockers(tree, repository, crate, newVersion);
-    // The lockfiles that cargo will rewrite after Nx has written the files
-    // (`afterAllProjectsVersioned`), checked now with them.
     const { lockfiles, unreadable } = staleLockfiles(tree, repository, run, crate, [
       ...edits.keys(),
     ]);
     const files = [...new Set([...edits.keys(), ...lockfiles.keys()])];
-    // A file inside the repository by its path can lead outside it through
-    // a symbolic link, of its own or of a folder on the way.
     const outside = files.flatMap((file) => {
       const destination = outsideDestination(tree.root, file);
       return destination === undefined ? [] : [`- ${file} leads to ${destination}`];
@@ -389,53 +286,42 @@ export default class CargoVersionActions extends VersionActions {
         outsideDestination(tree.root, file) === undefined && !writable(join(tree.root, file)),
     );
     const sections: string[] = [];
-    if (failures.length > 0) {
-      sections.push(
-        [
-          `The new version ${newVersion} of ${crate.name} leaves ${failures.length === 1 ? "a requirement" : "requirements"} on it that nx release version cannot rewrite, because only a bare, ^, ~ or = requirement inside the repository can be rewritten without inventing bounds:`,
-          ...failures,
-          `Change ${failures.length === 1 ? "it" : "each of them"} so that it accepts ${newVersion}, or into a bare, ^, ~ or = requirement, and run nx release version again.`,
-        ].join("\n"),
-      );
-    }
-    if (blocking.length > 0) {
-      sections.push(
-        [
-          `nx release version cannot give ${crate.name} the new version ${newVersion} while:`,
-          ...blocking,
-        ].join("\n"),
-      );
-    }
-    if (outside.length > 0) {
-      sections.push(
-        [
-          `The new version ${newVersion} of ${crate.name} changes files that symbolic links lead outside the repository, where nx release version writes nothing:`,
-          ...outside,
-          "Change the versions there by hand, or put the files themselves into the repository, and run nx release version again.",
-        ].join("\n"),
-      );
-    }
-    if (unreadable.length > 0) {
-      const one = unreadable.length === 1;
-      sections.push(
-        [
-          `nx release version cannot read the Cargo.lock of ${one ? "a Cargo workspace" : "Cargo workspaces"}, which it needs to tell whether the new version ${newVersion} of ${crate.name} makes ${one ? "it" : "them"} stale and to bring ${one ? "it" : "them"} up to date:`,
-          ...unreadable,
-          `Make ${one ? "it" : "them"} readable and valid, and run the command again.`,
-        ].join("\n"),
-      );
-    }
+    const addSection = (items: readonly string[], head: string, tail?: string) => {
+      if (items.length > 0) {
+        sections.push([head, ...items, ...(tail === undefined ? [] : [tail])].join("\n"));
+      }
+    };
+    const oneFailure = failures.length === 1;
+    addSection(
+      failures,
+      `The new version ${newVersion} of ${crate.name} leaves ${oneFailure ? "a requirement" : "requirements"} on it that nx release version cannot rewrite, because only a bare, ^, ~ or = requirement inside the repository can be rewritten without inventing bounds:`,
+      `Change ${oneFailure ? "it" : "each of them"} so that it accepts ${newVersion}, or into a bare, ^, ~ or = requirement, and run nx release version again.`,
+    );
+    addSection(
+      blocking,
+      `nx release version cannot give ${crate.name} the new version ${newVersion} while:`,
+    );
+    addSection(
+      outside,
+      `The new version ${newVersion} of ${crate.name} changes files that symbolic links lead outside the repository, where nx release version writes nothing:`,
+      "Change the versions there by hand, or put the files themselves into the repository, and run nx release version again.",
+    );
+    const oneUnreadable = unreadable.length === 1;
+    addSection(
+      unreadable,
+      `nx release version cannot read the Cargo.lock of ${oneUnreadable ? "a Cargo workspace" : "Cargo workspaces"}, which it needs to tell whether the new version ${newVersion} of ${crate.name} makes ${oneUnreadable ? "it" : "them"} stale and to bring ${oneUnreadable ? "it" : "them"} up to date:`,
+      `Make ${oneUnreadable ? "it" : "them"} readable and valid, and run the command again.`,
+    );
     if (unwritable.length > 0) {
       sections.push(
-        `nx release version cannot write ${sentenceList(unwritable)}, which the new version ${newVersion} of ${crate.name} changes: make ${unwritable.length === 1 ? "it" : "them"} writable and run the command again.`,
+        `nx release version cannot write ${formatList(unwritable)}, which the new version ${newVersion} of ${crate.name} changes: make ${unwritable.length === 1 ? "it" : "them"} writable and run the command again.`,
       );
     }
     if (sections.length > 0) {
       throw new ReleaseError([...sections, "No file has been changed."].join("\n\n"));
     }
 
-    // Written at the path of what a symbolic link leads to, which Nx then
-    // stages and its formatter leaves alone.
+    // Write at the symlink target's path so Nx stages and skips formatting the real file.
     for (const [file, fileEdits] of edits) {
       const path = treePath(tree.root, file);
       tree.write(path, editedFile(tree, file, fileEdits));
@@ -456,25 +342,17 @@ export default class CargoVersionActions extends VersionActions {
     return lines;
   }
 
-  /**
-   * Nx calls it, for each crate whose version a run writes, only once it has
-   * decided every version of the run, before it writes any file. The first
-   * call checks that no crate of the release gets a rewritten requirement on
-   * a bumped crate without a new version of its own (nxr-5a9w1y, part 2).
-   * The requirements themselves were updated with the versions.
-   */
   async updateProjectDependencies(tree: Tree): Promise<string[]> {
     const run = runOf(tree);
     if (!run.dependentsChecked) {
       run.dependentsChecked = true;
-      checkDependentsVersioned(tree, this.repository(tree), run.rewrites, run.versioned, groupOf);
+      checkDependentsVersioned(tree, this.repository(tree), run.rewrites, run.versioned);
     }
     return [];
   }
 
-  // What the plugin recorded in the project's metadata about its crate.
   private crate(): { manifest: string; workspaceManifest: string; packageName: string } {
-    const cargo = cargoMetadataOf(this.projectGraphNode.data.metadata);
+    const cargo = cargoMetadataOf(this.projectGraphNode.data);
     if (cargo?.packageName === undefined) {
       throw new ReleaseError(
         `The project "${this.projectGraphNode.name}" uses nx-rust's version actions, but it is no crate: ${
@@ -491,11 +369,9 @@ export default class CargoVersionActions extends VersionActions {
     };
   }
 
-  // The current version and the manifest that holds it.
   private currentVersion(tree: Tree): { currentVersion: string; manifestPath: string } {
     const crate = this.crate();
-    const read = (path: string) => readTreeText(tree, path);
-    const version = crateVersion(parseManifest(read(crate.manifest), crate.manifest));
+    const version = crateVersion(parseManifest(readTreeText(tree, crate.manifest), crate.manifest));
     if (version.kind === "own") {
       return { currentVersion: version.version, manifestPath: crate.manifest };
     }
@@ -505,7 +381,7 @@ export default class CargoVersionActions extends VersionActions {
       );
     }
     const inherited = workspaceVersion(
-      parseManifest(read(crate.workspaceManifest), crate.workspaceManifest),
+      parseManifest(readTreeText(tree, crate.workspaceManifest), crate.workspaceManifest),
     );
     if (inherited === undefined) {
       throw new ReleaseError(
@@ -531,22 +407,24 @@ export default class CargoVersionActions extends VersionActions {
     return crate;
   }
 
-  // Whether Nx's `preserveMatchingDependencyRanges` is on for a
-  // requirement: that of the crate whose manifest holds it where that crate
-  // is configured for release, and otherwise, as in
-  // `[workspace.dependencies]` and `[patch]`, that of the crate whose
-  // version changes.
   private preservesMatchingRequirements(requirement: Requirement): boolean {
     const holder = requirement.holder?.project;
     const setting =
       holder === undefined
         ? undefined
         : configured.get(holder)?.finalConfigForProject.preserveMatchingDependencyRanges;
-    return isOn(setting ?? this.finalConfigForProject.preserveMatchingDependencyRanges ?? true);
+    const value = setting ?? this.finalConfigForProject.preserveMatchingDependencyRanges ?? true;
+    return Array.isArray(value) ? value.length > 0 : value === true;
   }
 }
 
-/** The run of `tree`, which becomes the latest. */
+export async function afterAllProjectsVersioned(
+  cwd: string,
+  options: { dryRun?: boolean },
+): Promise<{ changedFiles: string[]; deletedFiles: string[] }> {
+  return updateVersionedLockfiles(latestRun, cwd, options);
+}
+
 function runOf(tree: Tree): Run {
   let run = runs.get(tree);
   if (run === undefined) {
@@ -566,34 +444,177 @@ function runOf(tree: Tree): Run {
   return run;
 }
 
-/** The release group of a project configured for release. */
 function groupOf(project: string | undefined): string | undefined {
   return project === undefined ? undefined : configured.get(project)?.releaseGroup.name;
 }
 
-/**
- * Brings the `Cargo.lock` of each Cargo workspace that the run changed up to
- * date. Nx calls it once, after it has written
- * the files of the run and before it stages and commits them; in a dry run it does nothing, because Nx has
- * written nothing.
- *
- * For each lockfile that `updateProjectVersion` recorded, in the order of
- * their paths, it runs `cargo update --workspace` in the workspace's root
- * folder, with the environment of the run and never with `--locked` or
- * `--offline`, whatever the plugin's `locked` option says, because the
- * lockfile has to change. It goes on after a workspace whose cargo fails,
- * so that the message names every failure, and then throws.
- *
- * @returns The lockfiles that cargo changed and that git does not ignore,
- *   for Nx to stage and commit, each by its {@link treePath}: where it lies
- *   once symbolic links are followed, relative to the repository root.
- * @throws {ReleaseError} When cargo fails in a workspace, or a lockfile
- *   cannot be read, naming the workspace, with cargo's message and the
- *   commands that go back or on.
- */
-export async function afterAllProjectsVersioned(
-  cwd: string,
-  options: { dryRun?: boolean },
-): Promise<{ changedFiles: string[]; deletedFiles: string[] }> {
-  return updateVersionedLockfiles(latestRun, cwd, options);
+function checkVersionedTogether(
+  projects: ReadonlySet<string>,
+  crate: ReleaseCrate,
+  sharing: readonly ReleaseCrate[],
+): void {
+  const left = sharing.filter(
+    (other) => other.project === undefined || !projects.has(other.project),
+  );
+  if (left.length > 0) {
+    const versioned = sharing.filter((other) => !left.includes(other));
+    throw new ReleaseError(
+      `nx release version would version ${formatList(versioned.map((other) => other.name))} but not ${formatList(left.map((other) => other.name))}, although they inherit version.workspace = true from ${crate.workspace.rootManifest} and share one version. Nx adds a crate to a run as a dependent of a crate in another release group without the rest of its group: run the command for their whole release group as well, such as with --groups naming it, or without --projects and --groups.`,
+    );
+  }
+}
+
+function graphBumpLines(
+  project: string,
+  group: string,
+  versioned: ReadonlySet<string>,
+  graph: ProjectGraph,
+  repository: ReleaseRepository | undefined,
+): string[] {
+  const bumpedGroups = new Set([...versioned].map(groupOf));
+  const edges = (graph.dependencies[project] ?? []).filter((edge) => {
+    const target = groupOf(edge.target);
+    return target !== undefined && target !== group && bumpedGroups.has(target);
+  });
+  if (edges.length === 0) {
+    return [
+      `⚠️  Nx bumps the fixed release group "${group}" as a whole, because ${project} has an edge in the project graph to a project of a release group that it bumped before; nx-rust's guide lists this as a known limit of Nx release.`,
+    ];
+  }
+  return [...new Set(edges.map((edge) => edge.target))].map(
+    (target) =>
+      `⚠️  Nx bumps the fixed release group "${group}" as a whole, because the project graph has an edge from ${project} to ${target}, whose release group "${groupOf(target)}" it bumped before. ${edgeInCargo(repository, project, target)} nx-rust's guide lists this as a known limit of Nx release.`,
+  );
+}
+
+function edgeInCargo(
+  repository: ReleaseRepository | undefined,
+  source: string,
+  target: string,
+): string {
+  const from = repository?.crateOfProject(source);
+  const to = repository?.crateOfProject(target);
+  if (from === undefined || to === undefined) {
+    return "";
+  }
+  const uses = from.dependencies.filter(
+    (dependency) => dependency.path !== undefined && realPath(dependency.path) === to.folder,
+  );
+  if (uses.length === 0) {
+    return `In Cargo, ${from.name} names ${to.name} in no dependency: nx-rust adds the edge for the cache key, as through a crate without a project or a [patch].`;
+  }
+  const kinds = [
+    ...new Set(
+      uses.map((dependency) =>
+        dependency.kind === "dev"
+          ? "a dev-dependency"
+          : `a ${dependency.kind === "build" ? "build" : "normal"} dependency`,
+      ),
+    ),
+  ];
+  return `In Cargo, ${from.name} depends on ${to.name} through ${formatList(kinds)}.`;
+}
+
+function checkDependentsVersioned(
+  tree: Tree,
+  repository: ReleaseRepository,
+  rewrites: readonly Rewrite[],
+  versioned: ReadonlySet<string>,
+): void {
+  const lines = new Set<string>();
+  for (const { requirement, crate, to } of rewrites) {
+    if (
+      requirement.kind !== "normal" &&
+      requirement.kind !== "build" &&
+      requirement.kind !== "workspace"
+    ) {
+      continue;
+    }
+    const holders =
+      requirement.kind === "workspace"
+        ? requirement.workspace.crates.filter((member) =>
+            memberEntries(tree, repository, member).some(
+              (entry) =>
+                (entry.kind === "normal" || entry.kind === "build") &&
+                entry.entry.workspace === true &&
+                entry.key === requirement.key,
+            ),
+          )
+        : requirement.holder === undefined
+          ? []
+          : [requirement.holder];
+    for (const holder of holders) {
+      const group = groupOf(holder.project);
+      if (holder.project === undefined || group === undefined || versioned.has(holder.project)) {
+        continue;
+      }
+      lines.add(
+        `- ${holder.name}, in the release group "${group}": its requirement on ${crate.name} in ${requirement.file} [${requirement.table}] becomes "${to}", but Nx gives ${holder.name} no new version`,
+      );
+    }
+  }
+  if (lines.size > 0) {
+    throw new ReleaseError(
+      [
+        "nx release version would rewrite requirements of crates in the release on crates that it bumps, without bumping those crates:",
+        ...lines,
+        "Release each of them in the same run: give it a bump of its own, through a version plan or a conventional commit, or name a version on the command line, which applies to every crate of the run. Nx bumps no crate of an independent group for a dependency in a fixed group. No file has been changed.",
+      ].join("\n"),
+    );
+  }
+}
+
+function writesRequirement(
+  tree: Tree,
+  repository: ReleaseRepository,
+  crate: ReleaseCrate,
+  dependency: CargoDependency,
+): boolean {
+  const kind = dependency.kind === "build" ? "build" : "normal";
+  const key = dependency.rename ?? dependency.name;
+  const folder = realPath(dependency.path ?? "");
+  const entries = memberEntries(tree, repository, crate).filter(
+    (entry) => entry.kind === kind && entry.key === key && entry.folder === folder,
+  );
+  if (entries.length === 0) {
+    throw new ReleaseError(
+      `cargo reports that ${crate.name} depends on the crate in ${dependency.path} as ${key}, but nx release version finds no such entry in ${crate.manifest} to tell whether it writes a version requirement. Run nx reset and the command again; if this stays, report the manifest to nx-rust.`,
+    );
+  }
+  return entries.some((entry) => entry.requirement !== undefined);
+}
+
+function inheritingCrates(
+  tree: Tree,
+  repository: ReleaseRepository,
+  crate: ReleaseCrate,
+): ReleaseCrate[] {
+  return crate.workspace.crates.filter(
+    (other) =>
+      other === crate ||
+      crateVersion(readDocument(tree, repository, other.manifest)).kind === "inherited",
+  );
+}
+
+function writable(path: string): boolean {
+  try {
+    accessSync(path, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function editedFile(tree: Tree, file: string, edits: readonly StringEdit[]): string {
+  const text = readTreeText(tree, file);
+  try {
+    return replaceStrings(text, edits);
+  } catch (error) {
+    if (!(error instanceof TomlEditError)) {
+      throw error;
+    }
+    throw new ReleaseError(
+      `nx release version could not change the version strings in ${file} without changing anything else of it: ${error.message}. No file has been changed; change the versions by hand, and report the file to nx-rust.`,
+    );
+  }
 }
