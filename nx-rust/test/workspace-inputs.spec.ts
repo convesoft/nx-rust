@@ -215,6 +215,68 @@ describe("incomplete dependency workspace", () => {
     HARNESS_TIMEOUT,
   );
 
+  const visiblePatch: FileChanges = {
+    "rust/crates/other/Cargo.toml":
+      '[package]\nname = "other"\nversion = "0.1.0"\nedition = "2024"\n[dependencies]\nparser = "0.1"\n',
+  };
+  const brokenLexer: FileChanges = {
+    ...workspace("workspace-build", "[patch]", "excluded"),
+    "vendor/lexer/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
+  };
+
+  it.each(["none", "lexer", "parser"] as const)(
+    "keeps the path error behind a visible patch when an excluded member depends on %s",
+    (dependency) =>
+      inFixture(
+        "vendored-crate",
+        {
+          ...brokenLexer,
+          ...visiblePatch,
+          [memberManifest]: (text) =>
+            text.replace(
+              /parser = .*/,
+              dependency === "none"
+                ? ""
+                : `${dependency} = { path = "../../../vendor/${dependency}" }`,
+            ),
+          "rust/crates/lib/src/lib.rs": "",
+        },
+        async (fixture) => {
+          checkWorkspace(fixture);
+          await expect(fixture.graph()).rejects.toThrow(
+            /vendor\/lexer\/Cargo.toml.*vendor\/parser\/Cargo.toml/,
+          );
+        },
+      ),
+    HARNESS_TIMEOUT,
+  );
+
+  it.each([
+    ["lexer", brokenLexer],
+    [
+      "parser",
+      {
+        ...files("workspace-build", "excluded", "missing"),
+        ...visiblePatch,
+        "rust/Cargo.toml": (text) => text + routes["[patch]"],
+      } satisfies FileChanges,
+    ],
+  ] as const)(
+    "leaves targets uncached when only an excluded member reaches %s by path alongside a patch",
+    (crate, changes) =>
+      inFixture("vendored-crate", changes, async (fixture) => {
+        checkWorkspace(fixture);
+        const { projects } = await fixture.graph();
+        expect(projects.app.targets.check.cache).toBe(false);
+        expect(projects.other.targets.build.cache).toBe(false);
+        expect(projects.rust.targets.doc.cache).toBe(false);
+        expect(projects.rust.targets.doc.metadata.cargo.uncached).toContain(`vendor/${crate}`);
+        expect(projects.rust.metadata.cargo.warnings).toHaveLength(1);
+        expect(projects.rust.metadata.cargo.warnings[0]).toContain("uncached");
+      }),
+    HARNESS_TIMEOUT,
+  );
+
   it.each([
     ["workspace-build", "excluded", "missing"],
     ["cargo", "excluded", "missing"],

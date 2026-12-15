@@ -260,8 +260,12 @@ If only ignored or excluded members reach a path dependency, Cargo can
 fail to report it because its own workspace has a missing or invalid
 member manifest or duplicate package names. Warn the same projects once
 per workspace and dependency folder. Include Cargo's error, the cache
-impact, and how to retry. Keep the error fatal if a project reaches the
-dependency by path or Nx supplies the broken manifest itself.
+impact, and how to retry. Keep the error fatal if Nx supplies the broken
+manifest or a project reaches the dependency by path. This includes paths
+from a crate that `[patch]`, `[replace]` or `paths` can select for a project,
+even if a hidden member also reaches that crate or dependency. If only
+hidden members can use the replacement, apply the workspace warning
+and cache policy to its path dependencies.
 
 ---
 

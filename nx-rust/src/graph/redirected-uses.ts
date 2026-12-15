@@ -361,7 +361,7 @@ function walkResolved(
 }
 
 // `possible` if a registry/git dep is reached, `assumed` if an unreported path crate is reached.
-function reachesExternal(
+export function reachesExternal(
   member: CargoPackage,
   { packages: known, real, folderOf }: PackageIndex,
 ): "possible" | "assumed" | undefined {
