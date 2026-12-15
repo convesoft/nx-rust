@@ -164,6 +164,12 @@ Where they might not, the task fails, and the message says what to change:
 | A value holds a dynamic or ambiguous `$` form from which the static check cannot tell which variables Nx looks up (such as `${X${Y}}`, `$${NAME}`, `$&` in a referenced value, or an unbraced reference that can join adjacent text) | Use plain `$NAME` or `${NAME}` references with static variable names, brace unbraced references before following text, or escape literal `$` as `\$`                           |
 | The installed Nx lacks or has changed a part that the dotenv check reads                                                                                                                                                             | Use an Nx version that `@convesoft/nx-rust` supports                                                                                                                           |
 
+If you use dotenv vaults, unset `DOTENV_KEY` **before starting Nx**.
+For example, run `env -u DOTENV_KEY nx run-many -t test`. Nx can load
+raw vault variables into its own process before nx-rust refuses the task.
+Later tasks and batches can inherit those variables. Refusing the task
+does not undo changes to the parent environment.
+
 A command override such as `\$ $A` keeps the first dollar literal. In
 `\$AEXECUTOR $A`, however, Nx can replace the first `$A` even though you
 escaped it. With `A=x$NX_FORKED_TASK_`, the replacement forms a reference
