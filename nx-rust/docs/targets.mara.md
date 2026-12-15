@@ -211,6 +211,13 @@ Nx prefers a `targetDefaults` entry keyed by executor over a name or glob.
 Defaults replace `dependsOn`, `inputs`, `outputs`, and `cache` on matching
 targets. Use `"..."` in a list to keep inferred entries.
 
+An exclusion can still remove a file. For example, `["...", "!{projectRoot}/src/**/*"]`
+keeps the original patterns but lets a Rust source edit reuse a passing check.
+Graph creation fails in that case. Remove the exclusion or limit the entry
+to the projects that need it. Check named inputs too. On the workspace
+project, adding `production` can pull in `default` and exclude `Cargo.lock`
+from `audit` and `update`.
+
 [`nx add`](setup.mara.md#adding-the-plugin) adds empty entries for missing
 executors. If an older setup lacks the `cargo-outputs` entry, run
 `nx g @convesoft/nx-rust:init` or add `"@convesoft/nx-rust:cargo-outputs": {}`.
@@ -301,9 +308,13 @@ target, the task fails before Cargo runs.
 Use `exclude` on the other plugin in `nx.json`, or make it keep the lists
 with `"..."`. Put deliberate overrides in the crate's `project.json`.
 
-The check can reject harmless exclusions under `{workspaceRoot}`. It can
-also miss a named input that another plugin redefines on a dependency
-reached through a `^` input.
+When an exclusion or a changed dependency input could narrow the key,
+the plugin compares the files in Nx's hash plans with and without the
+change. It follows Cargo dependencies, including a crate's `^default`
+input. Edges added only by other plugins or `implicitDependencies` are
+outside this check. An exclusion that matches no input file passes until
+a matching file appears. If Nx cannot inspect a suspected loss, graph
+creation fails. Remove the override or use a supported Nx version.
 
 ## Options that cargo does not use
 
@@ -428,4 +439,6 @@ Graph creation fails if `targetDefaults` enables caching on an uncached Rust
 target or removes inferred inputs, outputs, or task dependencies. Adding a
 dependency on another project's tasks triggers a warning. The message names
 the entry and target and explains how to narrow the entry. A list with `"..."`
-preserves the inferred entries.
+preserves the inferred entries. Reject exclusions from defaults or other
+plugins that remove files from the inferred hash plan or exclude declared
+build artifacts. Respect deliberate overrides in the project's own files.
