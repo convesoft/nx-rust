@@ -1,83 +1,32 @@
 import { dirname, resolve } from "node:path";
 import { tableSettings } from "../cargo/build-settings";
+import { isRecord } from "../common";
 import { shellQuote } from "./artifact-kinds";
 import { unrepeatableValue } from "./script-input";
 
-/** The last line that {@link clippyConfigurationCommand} prints for a folder that it looks in. */
 export const clippyConfigurationEnd = "end of clippy configuration";
 
-/**
- * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the
- * configuration files that cargo reads for a command started in
- * `workspaceRoot`, the files that `include` adds among them, each once and
- * in the order of {@link tableSettings}. Cargo gives clippy-driver such a value as
- * `CLIPPY_CONF_DIR`: a string, or the
- * `value` of a table, as it is written, which clippy resolves from the
- * workspace root where it is relative, and with `relative = true` resolved
- * against the folder that holds the `.cargo` folder of the file. Which of
- * them, or the variable of the task's environment, clippy receives is left
- * to cargo: the runtime input prints the configuration of every one. A value
- * of another type, on which cargo fails, names nothing.
- *
- * @param env Where `CARGO_HOME` is read from.
- */
+// Reads `env.CLIPPY_CONF_DIR` from Cargo config files (resolving `relative = true` against the `.cargo` parent).
 // @mara implements REQ-INPUT-FILES
 export function configuredClippyFolders(workspaceRoot: string, env: NodeJS.ProcessEnv): string[] {
   const folders = tableSettings(workspaceRoot, env, "env", "CLIPPY_CONF_DIR").flatMap(
     ({ file, value }) => {
-      if (typeof value === "string") {
-        return [value];
-      }
-      const table = typeof value === "object" && value !== null ? value : {};
-      const { value: folder, relative } = table as { value?: unknown; relative?: unknown };
-      if (typeof folder !== "string") {
-        return [];
-      }
-      return [relative === true ? resolve(dirname(dirname(file)), folder) : folder];
+      if (typeof value === "string") return [value];
+      if (!isRecord(value) || typeof value.value !== "string") return [];
+      return [value.relative === true ? resolve(dirname(dirname(file)), value.value) : value.value];
     },
   );
   return [...new Set(folders)];
 }
 
-/**
- * The command of the runtime input of `lint` that carries the Clippy
- * configuration that `CLIPPY_CONF_DIR` can select into the key. The `env` input of the
- * variable hashes only its value, the folder's path, Cargo's `[env]` can set
- * it where Nx's environment does not, and Nx hashes no file outside the
- * repository.
- *
- * It looks in each folder that clippy can be given: the variable of the
- * task's environment, where it is set, after a line `CLIPPY_CONF_DIR of the
- * environment`, and each folder of `configured`, after a line
- * `CLIPPY_CONF_DIR of the Cargo configuration` and its number. Where none is
- * set, it prints nothing, so those keys hold nothing of it. For each folder,
- * it goes to the workspace root, where cargo runs clippy-driver and so where
- * a relative folder starts, and from the folder, with symbolic links
- * followed, up to the file system's root, looks for `.clippy.toml` and
- * `clippy.toml`, as clippy does, and stops at the first folder that holds
- * either. There it prints each of the
- * two that exists and is no folder, with its name and size and then its
- * content, so that it need not decide which of them clippy takes, and then
- * {@link clippyConfigurationEnd}. It prints a line that says so in place of
- * all that where the value names no folder or is empty, and before that end
- * where a file cannot be read or no folder holds a file, cases in which
- * clippy fails or uses its defaults whatever the key holds. It prints a
- * value that no other evaluation prints ({@link unrepeatableValue}) where
- * the workspace root is missing, or where the size or content of a file
- * that it found readable cannot be read. It prints no path, writes nothing
- * to standard error, which Nx would hash as well, and ends with status 0.
- *
- * @param workspaceRoot The workspace's root folder, relative to the repository root.
- * @param configured The folders that the workspace's Cargo configuration
- *   names ({@link configuredClippyFolders}).
- */
+// Runtime input for `lint` hashing the Clippy config file reached via `CLIPPY_CONF_DIR` (env or Cargo `[env]`).
+// Walks up via `cd -P` from each folder like clippy-driver, printing both `.clippy.toml` and `clippy.toml` when present.
 export function clippyConfigurationCommand(
   workspaceRoot: string,
   configured: readonly string[] = [],
 ): string {
   const folder = workspaceRoot === "." ? "." : `./${workspaceRoot}`;
-  // A relative value gets `./`, so that `cd` neither reads `-` as the
-  // previous folder nor looks it up in CDPATH.
+  // Prefix relative paths with `./` so `cd` never treats `-` as previous dir or searches CDPATH.
   const lookup = [
     "nx_rust_clippy() (",
     "unset CDPATH;",

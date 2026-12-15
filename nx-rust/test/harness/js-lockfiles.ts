@@ -1,10 +1,4 @@
-/**
- * A pnpm lockfile, in the format of pnpm 9 and later, in which the
- * repository root depends on `left-pad` and, unless `version` is `null`, on
- * the plugin at that version, which depends on `tslib`. Nx's JS plugin makes
- * an npm node of each package it lists. `integrity` replaces the integrity
- * of `tslib` or `left-pad`, as an update of that package would.
- */
+/** Generates a pnpm 9+ lockfile with `left-pad` and optionally `@convesoft/nx-rust@<version>` -> `tslib`. */
 export function pnpmLockfile(
   version: string | null,
   integrity: { tslib?: string; leftPad?: string } = {},
@@ -16,8 +10,6 @@ export function pnpmLockfile(
     integrity.leftPad ??
     "sha512-2222222222222222222222222222222222222222222222222222222222222222222222222222222222222222==";
   const plugin = version === null ? [] : [`'@convesoft/nx-rust@${version}'`];
-  // Each published version has an integrity of its own, which Nx hashes for
-  // the package's node.
   const pluginIntegrity = `sha512-${Buffer.from(version ?? "")
     .toString("base64")
     .replace(/=/g, "")

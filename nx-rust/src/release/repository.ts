@@ -2,54 +2,32 @@ import type { ProjectGraph } from "@nx/devkit";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parse } from "smol-toml";
-import type { CargoDependency } from "../cargo/metadata";
+import type { CargoDependency, CargoMetadata } from "../cargo/metadata";
 import { PackageSpecReportError, workspaceReport } from "../cargo/package-specs";
 import { configFiles } from "../cargo/redirections";
+import { isRecord } from "../common";
 import { UnsupportedCargoError } from "../compatibility/cargo-version";
-import { cargoMetadataKey, ProjectCargoMetadata } from "../graph/collisions";
+import { cargoMetadataOf } from "../graph/collisions";
 import { realPath } from "../graph/real-path";
-import { isTable, ReleaseError } from "./manifests";
+import { ReleaseError } from "./manifests";
 
-/** A member of a Cargo workspace, as the release flow reads it. */
 export interface ReleaseCrate {
-  /** The real package name. */
   name: string;
-  /** The crate's manifest, relative to the repository root with `/`; `..` leads outside it. */
   manifest: string;
-  /** The real path of the crate's folder, which path dependencies are matched against. */
   folder: string;
-  /** The crate's version before the run, as cargo reports it. */
   version: string;
   workspace: ReleaseWorkspace;
-  /** The crate's Nx project, as the project graph names it; absent for a crate without one. */
   project?: string;
-  /** The dependencies that the `cargo metadata --no-deps` report gives the crate. */
   dependencies: CargoDependency[];
 }
 
-/** A Cargo workspace of the repository with at least one project in the graph. */
 export interface ReleaseWorkspace {
-  /** The root manifest, relative to the repository root with `/`. */
   rootManifest: string;
-  /** Its members, from its `cargo metadata --no-deps` report. */
   crates: ReleaseCrate[];
-  /** The real path of its root folder. */
   root: string;
-  /**
-   * The absolute paths of the Cargo configuration files that cargo reads
-   * for a command started in the root folder, those that `include` adds
-   * among them, as `configFiles` in `redirections.ts` finds them.
-   */
   configFiles: string[];
 }
 
-/**
- * The Cargo workspaces of the repository that the plugin reads, with their
- * members, as the version actions need them: the
- * workspaces whose root manifest one of the graph's projects names in its
- * `metadata.cargo`, each from a `cargo metadata --no-deps` report of its
- * own, started in its root folder.
- */
 export class ReleaseRepository {
   private readonly byFolder = new Map<string, ReleaseCrate>();
   private readonly byProject = new Map<string, ReleaseCrate>();
@@ -66,22 +44,17 @@ export class ReleaseRepository {
     }
   }
 
-  /**
-   * Reads the workspaces of `graph` in the repository at `root`.
-   *
-   * @throws {ReleaseError} When cargo cannot report a workspace.
-   */
   static read(root: string, graph: ProjectGraph): ReleaseRepository {
     const projects = new Map<string, string>();
     const rootManifests = new Set<string>();
     for (const [name, node] of Object.entries(graph.nodes)) {
-      const cargo = cargoMetadataOf(node.data.metadata);
+      const cargo = cargoMetadataOf(node.data);
       if (cargo === undefined) {
         continue;
       }
       rootManifests.add(cargo.workspaceManifest);
       if (cargo.packageName !== undefined) {
-        projects.set(crateKey(cargo.workspaceManifest, cargo.packageName), name);
+        projects.set(`${cargo.workspaceManifest}\u0000${cargo.packageName}`, name);
       }
     }
     const workspaces = [...rootManifests].sort().map((rootManifest) => {
@@ -92,7 +65,13 @@ export class ReleaseRepository {
         root: realPath(workspaceRoot),
         configFiles: cargoConfigFiles(workspaceRoot),
       };
-      const report = reportOf(root, rootManifest);
+      const report = readWorkspaceReport(workspaceRoot, process.env, rootManifest, (message) => [
+        `cargo metadata failed for the Cargo workspace ${rootManifest}, so nx release version cannot read its crates: ${message}.`,
+        "Correct what cargo reports and run the command again.",
+      ]);
+      if ("failure" in report) {
+        throw new ReleaseError(report.failure);
+      }
       const members = new Set(report.workspace_members);
       for (const pkg of report.packages.filter((candidate) => members.has(candidate.id))) {
         workspace.crates.push({
@@ -101,7 +80,7 @@ export class ReleaseRepository {
           folder: realPath(dirname(pkg.manifest_path)),
           version: pkg.version,
           workspace,
-          project: projects.get(crateKey(rootManifest, pkg.name)),
+          project: projects.get(`${rootManifest}\u0000${pkg.name}`),
           dependencies: pkg.dependencies ?? [],
         });
       }
@@ -110,39 +89,17 @@ export class ReleaseRepository {
     return new ReleaseRepository(root, workspaces);
   }
 
-  /** The crate of the Nx project `project`. */
   crateOfProject(project: string): ReleaseCrate | undefined {
     return this.byProject.get(project);
   }
 
-  /** The crate whose folder lies at `folder`, which any path through symbolic links reaches. */
   crateAt(folder: string): ReleaseCrate | undefined {
     return this.byFolder.get(realPath(folder));
-  }
-
-  /**
-   * Every manifest whose requirements the version actions update, relative
-   * to the repository root: each workspace's root manifest and its members'
-   * manifests, apart from those outside the repository, each once.
-   */
-  manifests(): string[] {
-    const manifests = new Set<string>();
-    for (const workspace of this.workspaces) {
-      manifests.add(workspace.rootManifest);
-      for (const crate of workspace.crates) {
-        manifests.add(crate.manifest);
-      }
-    }
-    return [...manifests].filter((manifest) => !manifest.startsWith("../") && manifest !== "..");
   }
 }
 
 let cached: { root: string; graph: ProjectGraph; repository: ReleaseRepository } | undefined;
 
-/**
- * The {@link ReleaseRepository} of `graph`, read once per graph and
- * repository: one `nx release` reads every workspace once.
- */
 export function releaseRepository(root: string, graph: ProjectGraph): ReleaseRepository {
   if (cached?.root !== root || cached.graph !== graph) {
     cached = { root, graph, repository: ReleaseRepository.read(root, graph) };
@@ -150,19 +107,8 @@ export function releaseRepository(root: string, graph: ProjectGraph): ReleaseRep
   return cached.repository;
 }
 
-/**
- * The Cargo configuration files that cargo reads for a command started in
- * `workspaceRoot`, in descending precedence, each once: in each folder from
- * there up and in the Cargo home, `.cargo/config` where it exists and
- * `.cargo/config.toml` otherwise, and the files that their `include` names,
- * as graph creation reads them. An included file
- * that cannot be read or parsed is left out, as graph creation leaves it
- * out with a warning. A file that cannot even be looked at, as in a folder
- * that may not be searched, counts as absent, as it does for cargo.
- *
- * @throws {ReleaseError} When a file that cargo reads in any version cannot
- *   be read or is no valid TOML, saying which.
- */
+// Cargo config files in descending precedence, including `include`d files (unreadable/invalid
+// `include`d files are skipped to match graph creation).
 function cargoConfigFiles(workspaceRoot: string): string[] {
   const files: string[] = [];
   const seen = new Set<string>();
@@ -194,9 +140,9 @@ function cargoConfigFiles(workspaceRoot: string): string[] {
       );
     }
     files.push(file);
-    const include = isTable(table) ? table.include : undefined;
+    const include = isRecord(table) ? table.include : undefined;
     for (const entry of Array.isArray(include) ? include : [include]) {
-      const path = typeof entry === "string" ? entry : isTable(entry) ? entry.path : undefined;
+      const path = typeof entry === "string" ? entry : isRecord(entry) ? entry.path : undefined;
       if (typeof path === "string") {
         visit(resolve(dirname(file), path), true);
       }
@@ -208,10 +154,7 @@ function cargoConfigFiles(workspaceRoot: string): string[] {
   return files;
 }
 
-// Whether a file exists at `path`. One that cannot be looked at counts as
-// absent: cargo 1.100.0 and 1.91.0 read no configuration from a `.cargo`
-// folder that they may not search, and fail on a file there that they may
-// not read.
+// Unsearchable .cargo directories count as absent, matching cargo 1.91 and 1.100.
 function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
@@ -220,50 +163,28 @@ function isFile(path: string): boolean {
   }
 }
 
-/** What the plugin put under `cargo` in a project's metadata, where it did. */
-export function cargoMetadataOf(metadata: unknown): ProjectCargoMetadata | undefined {
-  const cargo =
-    typeof metadata === "object" && metadata !== null
-      ? (metadata as Record<string, unknown>)[cargoMetadataKey]
-      : undefined;
-  if (
-    typeof cargo === "object" &&
-    cargo !== null &&
-    typeof (cargo as ProjectCargoMetadata).manifest === "string" &&
-    typeof (cargo as ProjectCargoMetadata).workspaceManifest === "string"
-  ) {
-    return cargo as ProjectCargoMetadata;
-  }
-  return undefined;
-}
-
-/** `path`, relative to the repository root with `/`. */
 export function repositoryPath(root: string, path: string): string {
   const relativePath = isAbsolute(path) ? relative(root, path) : path;
   return relativePath.split(sep).join("/");
 }
 
-function crateKey(rootManifest: string, packageName: string): string {
-  return `${rootManifest}\u0000${packageName}`;
-}
-
-function reportOf(root: string, rootManifest: string) {
+export function readWorkspaceReport(
+  folder: string,
+  env: NodeJS.ProcessEnv,
+  label: string,
+  formatError: (message: string) => [string, string],
+): CargoMetadata | { failure: string } {
   try {
-    return workspaceReport(dirname(join(root, rootManifest)), process.env);
+    return workspaceReport(folder, env);
   } catch (error) {
     if (error instanceof UnsupportedCargoError) {
-      throw new ReleaseError(error.messageFor(rootManifest));
+      return { failure: error.messageFor(label) };
     }
     if (!(error instanceof PackageSpecReportError)) {
       throw error;
     }
+    const [head, tail] = formatError(error.message);
     const output = error.stderr.trim();
-    throw new ReleaseError(
-      [
-        `cargo metadata failed for the Cargo workspace ${rootManifest}, so nx release version cannot read its crates: ${error.message}.`,
-        ...(output === "" ? [] : [output]),
-        "Correct what cargo reports and run the command again.",
-      ].join("\n"),
-    );
+    return { failure: [head, ...(output === "" ? [] : [output]), tail].join("\n") };
   }
 }

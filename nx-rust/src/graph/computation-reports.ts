@@ -2,38 +2,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { parse } from "smol-toml";
+import { isRecord } from "../common";
 import { CargoMetadata, requestMetadata } from "../cargo/metadata";
 import { runCargoForGraph } from "../cargo/run-cargo";
 import { realPath } from "./real-path";
 
-/**
- * The `cargo metadata` reports of one graph computation, shared by the
- * entries of the plugin in `nx.json` that Nx runs in this process.
- *
- * A report requested for one manifest is reused for another manifest only
- * when it lists that manifest as its root manifest or as one of its
- * packages and Cargo's workspace search reaches that root.
- * A workspace's own report, from which graph creation takes what Cargo's
- * configuration decides, must come from the workspace's root folder
- * ({@link requestFromRoot}), so a report requested in another folder is not
- * reused for that. What each entry discovers therefore does not depend on
- * whether Nx runs the entries in one process or in several.
- *
- * Before it looks, a request waits for the requests in flight whose
- * workspace may be its own ({@link possibleRoots}), so that a workspace
- * whose manifests two entries receive is reported once, whichever entry
- * gets there first. Requests that cannot report one workspace run at the
- * same time.
- */
+// Shares `cargo metadata` reports across plugin entries within one graph computation
+// without persisting them across computations.
 // @mara implements ADR-NO-METADATA-CACHE
 export class ComputationReports {
   private readonly settled: { report: CargoMetadata; cwd: string }[] = [];
   private readonly inFlight = new Map<Promise<CargoMetadata>, PossibleRoots>();
   private readonly located = new Map<string, Promise<string>>();
 
-  /**
-   * @param run Requests a report; tests pass one that counts the calls.
-   */
   constructor(
     private readonly run: (
       manifest: string,
@@ -41,22 +22,12 @@ export class ComputationReports {
     ) => Promise<CargoMetadata> = requestMetadata,
   ) {}
 
-  /**
-   * The report for `manifest`: one requested earlier in this computation
-   * that covers it, or a new one requested in `cwd`.
-   *
-   * @param manifest The absolute path of a `Cargo.toml`.
-   * @throws Whatever {@link requestMetadata} throws.
-   */
   request(manifest: string, cwd: string): Promise<CargoMetadata> {
     return this.find(manifest, cwd, () => true);
   }
 
-  /**
-   * Resolve a member across Cargo home once per computation. An explicit
-   * package.workspace can still lead outside, and Cargo versions differ
-   * on how they resolve a relative CARGO_HOME.
-   */
+  // Resolve a member across Cargo home once per computation; explicit `package.workspace`
+  // can still lead outside, and Cargo versions differ on relative `CARGO_HOME`.
   locateRoot(manifest: string, cwd: string): Promise<string> {
     const key = JSON.stringify([manifest, cwd]);
     let location = this.located.get(key);
@@ -70,15 +41,6 @@ export class ComputationReports {
     return location;
   }
 
-  /**
-   * The report of the workspace whose root manifest is `rootManifest`, as
-   * cargo gives it in the workspace's root folder, where the workspace's
-   * tasks run cargo: one requested there earlier in this computation, or a
-   * new one requested there.
-   *
-   * @param rootManifest The absolute path of a workspace's root manifest.
-   * @throws Whatever {@link requestMetadata} throws.
-   */
   requestFromRoot(rootManifest: string): Promise<CargoMetadata> {
     const root = dirname(rootManifest);
     return this.find(
@@ -88,10 +50,6 @@ export class ComputationReports {
     );
   }
 
-  /**
-   * Whether cargo started in the root folder of the reported workspace for
-   * this report of the computation.
-   */
   fromRoot(report: CargoMetadata): boolean {
     const entry = this.settled.find((settled) => settled.report === report);
     return entry !== undefined && startedInRoot(entry);
@@ -124,11 +82,10 @@ export class ComputationReports {
       if (located !== undefined || !crossesCargoHome(known.report, manifest, cwd, known.cwd)) {
         return known.report;
       }
-      // Another entry may start a request while Cargo locates the root.
+      // Another entry may start a request while Cargo locates the root; re-loop to check inFlight.
       located = await this.locateRoot(manifest, cwd);
     }
-    // From here to the request's start nothing awaits, so a request that
-    // checks next sees this one in flight.
+    // No await between the check above and registering inFlight, so concurrent callers see this request.
     const requesting = this.run(manifest, cwd);
     this.inFlight.set(requesting, roots);
     try {
@@ -143,17 +100,8 @@ export class ComputationReports {
 
 let current: ComputationReports | undefined;
 
-/**
- * The reports of the graph computation that the calling `createNodes`
- * belongs to. Call it before the first `await` of `createNodes`.
- *
- * Nx starts the `createNodes` calls of all plugin entries of one computation
- * in one synchronous loop. The calls made before the next microtask therefore
- * belong together, and a later call starts a new computation: reports are
- * never reused from an earlier computation. Should Nx start the entries'
- * calls apart, each gets reports of its own, which costs cargo calls but
- * changes no result.
- */
+// Nx invokes all plugin entries for one computation synchronously; clearing on
+// the next microtask groups them without leaking reports into later computations.
 export function computationReports(): ComputationReports {
   if (current === undefined) {
     const reports = new ComputationReports();
@@ -167,9 +115,6 @@ export function computationReports(): ComputationReports {
   return current;
 }
 
-// Whether cargo started in the reported workspace's root folder. rustup and
-// Cargo find the toolchain and configuration files from the physical folder
-// that a command starts in, so two spellings of one folder count as one.
 function startedInRoot({ report, cwd }: { report: CargoMetadata; cwd: string }): boolean {
   return realPath(cwd) === realPath(report.workspace_root);
 }
@@ -209,27 +154,8 @@ function covers(report: CargoMetadata, manifest: string): boolean {
   );
 }
 
-/**
- * The root manifests, as real paths, that cargo may take for a manifest's
- * workspace, or `"any"` where nothing short of cargo can tell. Two requests
- * whose sets share no manifest report different workspaces, so neither can
- * reuse the other's report and neither waits for the other.
- *
- * Cargo takes a manifest with a `[workspace]` table as its own root, follows
- * `package.workspace` wherever it points, and otherwise looks for the root in
- * the folders above the manifest, where it follows the `package.workspace`
- * of a manifest above as well; a member outside its root's folder must name
- * the root in `package.workspace` or lie below a manifest that does. The set
- * is therefore the manifest itself where it has a `[workspace]` table, and
- * otherwise the manifest and every `Cargo.toml` in a folder above it,
- * whether or not that one is a workspace that lists it, along the path as
- * cargo normalises it and along its real path. Where the manifest or one
- * above it has `package.workspace`, or the `[project]` table's, or cannot be
- * read as TOML, the workspace may be any: `"any"`. Taking more than cargo
- * would only make a request wait longer than needed.
- *
- * @param given The absolute path of a `Cargo.toml`.
- */
+// Candidate root manifests (real paths) that Cargo may pick for `given`, or `"any"`
+// when `package.workspace` / unreadable TOML prevents narrowing without running Cargo.
 // @mara implements REQ-INFERRED-PROJECTS
 export function possibleRoots(given: string): PossibleRoots {
   // Cargo normalises the path it is given as text, before following links.
@@ -260,7 +186,6 @@ export function possibleRoots(given: string): PossibleRoots {
   return roots;
 }
 
-// A manifest's tables, or `undefined` where it cannot be read as TOML.
 function readManifest(path: string): Record<string, unknown> | undefined {
   try {
     return parse(readFileSync(path, "utf8"));
@@ -269,20 +194,16 @@ function readManifest(path: string): Record<string, unknown> | undefined {
   }
 }
 
-// Whether a manifest names its workspace root with `package.workspace`, or
-// with the key of the legacy `[project]` table.
 function pointsToRoot(manifest: Record<string, unknown>): boolean {
   return namesWorkspace(manifest.package) || namesWorkspace(manifest.project);
 }
 
-/** What {@link possibleRoots} gives. */
 export type PossibleRoots = ReadonlySet<string> | "any";
 
 function namesWorkspace(table: unknown): boolean {
-  return typeof table === "object" && table !== null && "workspace" in table;
+  return isRecord(table) && "workspace" in table;
 }
 
-// Whether two requests may report one workspace.
 function mayShare(roots: PossibleRoots, others: PossibleRoots): boolean {
   if (roots === "any" || others === "any") {
     return true;

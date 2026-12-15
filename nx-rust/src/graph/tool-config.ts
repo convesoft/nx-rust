@@ -1,9 +1,10 @@
 import { statSync } from "node:fs";
 import { userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { pushMap } from "../common";
 import type { CargoPackage } from "../cargo/metadata";
 import { CargoWorkspace, describeWorkspaces } from "./discovery";
-import { leavesFolder, physicalPath, realPath } from "./real-path";
+import { leavesFolder, memoizedRealPath, physicalPath, relativeInside } from "./real-path";
 import { filesNxSees } from "./visibility";
 
 const names = {
@@ -11,11 +12,12 @@ const names = {
   clippy: [".clippy.toml", "clippy.toml"],
 };
 type Tool = keyof typeof names;
+type RealPath = (path: string) => string;
+type ClippyConsumers = Map<CargoPackage, { pkg: CargoPackage; dev: boolean }[]>;
 
 export interface LinkedToolConfig {
   tool: Tool;
   file: string;
-  /** Only a visible destination can select a project for nx affected. */
   target?: string;
 }
 
@@ -40,30 +42,24 @@ function lookIn(folder: string, tool: Tool): string | undefined {
 function foldersAbove(root: string): string[] {
   const folders: string[] = [];
   for (let folder = root; dirname(folder) !== folder;) {
-    folder = dirname(folder);
-    folders.push(folder);
+    folders.push((folder = dirname(folder)));
   }
   return folders;
 }
 
-function firstConfiguration(folders: string[], tool: Tool): string | undefined {
-  for (const folder of folders) {
-    const found = lookIn(folder, tool);
-    if (found !== undefined) {
-      return found === "stop" ? undefined : found;
-    }
-  }
-  return undefined;
-}
-
-// Check shared ancestors once per tool. Only an uncovered source or crate
-// inside the repository can reach the fallback file.
-function selectedConfiguration(root: string, tool: Tool) {
+function selectedConfiguration(root: string, tool: Tool, real: RealPath) {
   const folders = foldersAbove(root);
   if (tool === "rustfmt") {
     folders.push(...rustfmtUserFolders(process.env));
   }
-  const fallback = firstConfiguration(folders, tool);
+  let fallback: string | undefined;
+  for (const folder of folders) {
+    const found = lookIn(folder, tool);
+    if (found !== undefined) {
+      fallback = found === "stop" ? undefined : found;
+      break;
+    }
+  }
   const known = new Map<string, string | undefined>();
   function nearest(folder: string): string | undefined {
     if (!known.has(folder)) {
@@ -73,34 +69,33 @@ function selectedConfiguration(root: string, tool: Tool) {
     return known.get(folder);
   }
   return (path: string) => {
-    const folder = realPath(dirname(path));
+    const folder = real(dirname(path));
     return leavesFolder(relative(root, folder)) ? undefined : nearest(folder);
   };
 }
 
-// rustfmt tries HOME and then the user's configuration folder after
-// searching all ancestors. On macOS it ignores XDG_CONFIG_HOME.
+// rustfmt tries HOME then the user config dir after ancestors; on macOS it ignores XDG_CONFIG_HOME.
 function rustfmtUserFolders(env: NodeJS.ProcessEnv): string[] {
-  const home = env.HOME !== undefined && env.HOME !== "" ? env.HOME : userHome();
+  let home: string | undefined = env.HOME || undefined;
+  if (home === undefined) {
+    try {
+      home = userInfo().homedir || undefined;
+    } catch {
+      // No passwd entry.
+    }
+  }
   const xdg = env.XDG_CONFIG_HOME;
   const configuration =
     process.platform === "darwin"
-      ? home === undefined
-        ? undefined
-        : join(home, "Library", "Application Support")
-      : xdg !== undefined && isAbsolute(xdg)
+      ? home && join(home, "Library", "Application Support")
+      : xdg && isAbsolute(xdg)
         ? xdg
-        : home === undefined
-          ? undefined
-          : join(home, ".config");
-  return [
-    ...(home === undefined ? [] : [home]),
-    ...(configuration === undefined ? [] : [join(configuration, "rustfmt")]),
-  ];
+        : home && join(home, ".config");
+  return [...(home ? [home] : []), ...(configuration ? [join(configuration, "rustfmt")] : [])];
 }
 
-function selectedFiles(workspaces: CargoWorkspace[], root: string, tool: Tool) {
-  const select = selectedConfiguration(root, tool);
+function selectedFiles(workspaces: CargoWorkspace[], root: string, tool: Tool, real: RealPath) {
+  const select = selectedConfiguration(root, tool, real);
   const selected = new Map<string, Map<CargoPackage, CargoWorkspace>>();
   for (const workspace of workspaces) {
     if (tool === "clippy" && workspace.clippyFolders?.length) {
@@ -117,28 +112,28 @@ function selectedFiles(workspaces: CargoWorkspace[], root: string, tool: Tool) {
           continue;
         }
         // Resolve linked folders, but keep the name Nx uses to hash a file symlink.
-        const inside = relative(root, join(realPath(dirname(file)), basename(file)));
-        const shown = leavesFolder(inside) ? file : inside;
-        const crates = selected.get(shown) ?? new Map<CargoPackage, CargoWorkspace>();
+        const shown = relativeInside(root, join(real(dirname(file)), basename(file))) ?? file;
+        let crates = selected.get(shown);
+        if (crates === undefined) {
+          selected.set(shown, (crates = new Map()));
+        }
         crates.set(pkg, workspace);
-        selected.set(shown, crates);
       }
     }
   }
   return selected;
 }
 
-// Nx assigns a file to the deepest project containing it. The crate's
-// named input also reaches the files of its dependencies.
-function crateDependents(workspaces: CargoWorkspace[]): Map<string, string[]> {
+// Nx assigns a file to the deepest project containing it; named inputs reach dependencies' files.
+function crateDependents(workspaces: CargoWorkspace[], real: RealPath): Map<string, string[]> {
   const members = workspaces.flatMap((workspace) =>
-    workspace.members.map((pkg) => ({ folder: realPath(dirname(pkg.manifest_path)), pkg })),
+    workspace.members.map((pkg) => ({ folder: real(dirname(pkg.manifest_path)), pkg })),
   );
   const dependents = new Map<string, string[]>(members.map(({ folder }) => [folder, []]));
   for (const { folder, pkg } of members) {
     for (const dependency of pkg.dependencies) {
       if (dependency.path !== undefined) {
-        dependents.get(realPath(dependency.path))?.push(folder);
+        dependents.get(real(dependency.path))?.push(folder);
       }
     }
   }
@@ -156,14 +151,12 @@ function cratesHashingFile(file: string, dependents: Map<string, string[]>): Set
   return covered;
 }
 
-type ClippyConsumers = Map<CargoPackage, { pkg: CargoPackage; dev: boolean }[]>;
-
 // Cargo runs clippy-driver only for members of the current workspace.
-function clippyConsumers(workspaces: CargoWorkspace[]): ClippyConsumers {
+function clippyConsumers(workspaces: CargoWorkspace[], real: RealPath): ClippyConsumers {
   const consumers: ClippyConsumers = new Map();
   for (const workspace of workspaces) {
     const members = new Map(
-      workspace.report.packages.map((pkg) => [realPath(dirname(pkg.manifest_path)), pkg]),
+      workspace.report.packages.map((pkg) => [real(dirname(pkg.manifest_path)), pkg]),
     );
     for (const pkg of members.values()) {
       const buildScript = pkg.targets.some((target) => target.kind.includes("custom-build"));
@@ -171,11 +164,9 @@ function clippyConsumers(workspaces: CargoWorkspace[]): ClippyConsumers {
         if (dependency.path === undefined || (dependency.kind === "build" && !buildScript)) {
           continue;
         }
-        const member = members.get(realPath(dependency.path));
+        const member = members.get(real(dependency.path));
         if (member !== undefined) {
-          const uses = consumers.get(member) ?? [];
-          uses.push({ pkg, dev: dependency.kind === "dev" });
-          consumers.set(member, uses);
+          pushMap(consumers, member, { pkg, dev: dependency.kind === "dev" });
         }
       }
     }
@@ -188,8 +179,7 @@ function recordClippyWarning(
   consumers: ClippyConsumers,
   message: string,
 ): void {
-  // Follow normal and build edges to any depth. Only the selected package's
-  // own dev dependencies run with --all-targets, so stop at each dev edge.
+  // Follow normal and build edges to any depth; stop at each dev edge (--all-targets only).
   const devOnly = new Map<CargoPackage, CargoWorkspace>();
   for (const [member, workspace] of crates) {
     for (const { pkg, dev } of consumers.get(member) ?? []) {
@@ -206,16 +196,15 @@ function recordClippyWarning(
   }
 }
 
-// Keep the links for the cache key. Report each uncovered file once at graph
-// creation and repeat the warning only on the affected crates' tasks.
 async function collectToolConfiguration(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
   tool: Tool,
   describe: (file: string, subject: string, reason: string) => string,
 ): Promise<string[]> {
-  const root = realPath(repositoryRoot);
-  const selected = selectedFiles(workspaces, root, tool);
+  const real = memoizedRealPath();
+  const root = real(repositoryRoot);
+  const selected = selectedFiles(workspaces, root, tool, real);
   const links = new Map<string, string>();
   for (const file of selected.keys()) {
     const path = resolve(root, file);
@@ -228,8 +217,7 @@ async function collectToolConfiguration(
   const visible = await filesNxSees(repositoryRoot, inside);
   let dependents: Map<string, string[]> | undefined;
   const ownersAndDependents = (file: string) =>
-    cratesHashingFile(join(root, file), (dependents ??= crateDependents(workspaces)));
-
+    cratesHashingFile(join(root, file), (dependents ??= crateDependents(workspaces, real)));
   const messages: string[] = [];
   let consumers: ClippyConsumers | undefined;
   for (const [file, crates] of selected) {
@@ -239,26 +227,25 @@ async function collectToolConfiguration(
     const destination = target !== undefined && visible.has(target) ? target : undefined;
     const throughTarget = destination === undefined ? undefined : ownersAndDependents(destination);
     let throughFile: Set<string> | undefined;
-    let reason = "This file lies outside the folders of those crates.";
-    if (isAbsolute(file)) {
-      reason = "The file lies outside the repository.";
-    } else if (!seen) {
-      reason = "Nx ignores this file inside the repository.";
-    }
+    let reason = isAbsolute(file)
+      ? "The file lies outside the repository."
+      : !seen
+        ? "Nx ignores this file inside the repository."
+        : "This file lies outside the folders of those crates.";
     for (const [pkg, workspace] of crates) {
-      const folder = realPath(dirname(pkg.manifest_path));
-      // Tool files in the crate's ancestors are explicit workspace inputs.
+      const folder = real(dirname(pkg.manifest_path));
       const throughPath =
         seen &&
         (!leavesFolder(relative(dirname(path), folder)) ||
           (throughFile ??= ownersAndDependents(file)).has(folder));
       const covered = throughPath || throughTarget?.has(folder);
-      // A nested Nx project can own the destination, and an ignored link
-      // can move between two unchanged files. Track every link we leave quiet.
+      // Track every covered link so nested project ownership or moving ignored links are hashed.
       if (covered && target !== undefined) {
-        const files = workspace.linkedToolConfigs.get(pkg.manifest_path) ?? [];
-        files.push({ tool, file, target: destination });
-        workspace.linkedToolConfigs.set(pkg.manifest_path, files);
+        pushMap(workspace.linkedToolConfigs, pkg.manifest_path, {
+          tool,
+          file,
+          target: destination,
+        });
       }
       if (covered) {
         crates.delete(pkg);
@@ -273,13 +260,15 @@ async function collectToolConfiguration(
     const message = describe(file, describeWorkspaces(roots), reason);
     messages.push(message);
     if (tool === "clippy") {
-      recordClippyWarning(crates, (consumers ??= clippyConsumers(workspaces)), message);
-      continue;
-    }
-    for (const [pkg, workspace] of crates) {
-      const warnings = workspace.formattingWarnings;
-      const previous = warnings.get(pkg.manifest_path);
-      warnings.set(pkg.manifest_path, previous ? `${previous}\n${message}` : message);
+      recordClippyWarning(crates, (consumers ??= clippyConsumers(workspaces, real)), message);
+    } else {
+      for (const [pkg, workspace] of crates) {
+        const previous = workspace.formattingWarnings.get(pkg.manifest_path);
+        workspace.formattingWarnings.set(
+          pkg.manifest_path,
+          previous ? `${previous}\n${message}` : message,
+        );
+      }
     }
   }
   return messages;
@@ -291,7 +280,6 @@ export async function collectClippyConfiguration(
   workspaces: CargoWorkspace[],
   repositoryRoot: string,
 ): Promise<string[]> {
-  // The lint runtime input already hashes explicit selections.
   if (process.env.CLIPPY_CONF_DIR !== undefined) {
     return [];
   }
@@ -321,12 +309,4 @@ export async function collectRustfmtConfiguration(
         : "Put the settings in a rustfmt.toml that Nx hashes or run `nx reset` after each change.",
     ].join("\n"),
   );
-}
-
-function userHome(): string | undefined {
-  try {
-    return userInfo().homedir || undefined;
-  } catch {
-    return undefined;
-  }
 }

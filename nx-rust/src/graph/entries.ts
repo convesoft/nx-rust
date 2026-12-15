@@ -1,5 +1,6 @@
 import type { NxJsonConfiguration } from "@nx/devkit";
-import { join, relative } from "node:path";
+import { relative } from "node:path";
+import { compareText, formatList, messageOf } from "../common";
 import { ComputationReports } from "./computation-reports";
 import {
   type CargoDiscovery,
@@ -11,62 +12,18 @@ import {
 import { nxGraphInternals } from "./nx-internals";
 import { isThisPlugin, pluginPackageName } from "./plugin-package";
 
-/** The pattern of the plugin's `createNodes`, with which Nx chooses the files it hands an entry. */
 export const manifestPattern = "**/Cargo.toml";
 
-/**
- * Where an entry of the plugin stands among the entries of the plugin in
- * `nx.json`, once {@link checkEntries} has found that no two of them receive
- * manifests of one Cargo workspace.
- */
 export interface EntryView {
-  /**
-   * This entry's place in the `plugins` of `nx.json`; `undefined` where it
-   * found no workspace, and so has no warnings and compares no workspaces.
-   */
   readonly self: number | undefined;
-  /** The entries of the plugin, by place, each with the manifests that Nx hands it. */
   readonly entries: readonly ReceivingEntry[];
 }
 
-/** An entry of the plugin in `nx.json` with the manifests that Nx hands it. */
 interface ReceivingEntry {
-  /** The entry's place in the `plugins` of `nx.json`. */
   index: number;
-  /** The manifests, relative to the repository root. */
   manifests: ReadonlySet<string>;
 }
 
-/**
- * Fails where two or more entries of the plugin in `nx.json` receive
- * manifests of one Cargo workspace, its root manifest or a member's: each
- * workspace belongs to one entry.
- *
- * Each entry learns of the others from the `plugins` of `nx.json`, which
- * the context of its `createNodes` holds, also under plugin isolation. It
- * works out the manifests that each entry receives with Nx's own steps for
- * choosing an entry's files: `globPluginFiles`, which globs a narrow
- * `include` natively and keeps the files that the `createNodes` pattern
- * matches, then `findMatchingConfigFiles` with the entry's `include` and
- * `exclude`. It compares them with the root
- * manifests and members of the workspaces that it discovered. An entry that
- * receives a manifest of a workspace discovers that workspace, so every
- * entry that takes part fails, with the same paragraph for the workspace,
- * whatever the order in which Nx runs them.
- *
- * It fails as well where it cannot tell which manifests the entries
- * receive: where Nx's steps fail for an entry, as for an `include` or
- * `exclude` that is no list of patterns, or where no entry gets exactly the
- * manifests that Nx handed this one, as where a manifest was added or
- * removed in between (`GOAL-TRUSTED-CACHE`).
- *
- * @param handed The manifests that Nx handed this entry, relative to the repository root.
- * @returns Where this entry stands among the entries of the plugin, for
- *   warnings that name crates of several entries ({@link warnsHere});
- *   `undefined` where it is the plugin's only entry.
- * @throws {Error} Naming each workspace and the entries that receive its
- *   manifests by their place, or what could not be determined.
- */
 // @mara implements REQ-MULTI-WORKSPACE
 export async function checkEntries(
   discovery: CargoDiscovery,
@@ -94,13 +51,11 @@ export async function checkEntries(
       });
     } catch (error) {
       throw cannotTell(
-        `it could not work out as Nx does which Cargo.toml files Nx hands plugins[${index}] (${reason(error)})`,
+        `it could not work out as Nx does which Cargo.toml files Nx hands plugins[${index}] (${messageOf(error)})`,
         'Give the "include" and "exclude" of each entry as lists of glob patterns, such as ["rust/**"]. If they are, run nx reset and try again, and if the error remains, please report it at https://github.com/convesoft/nx-rust/issues together with the Nx version and command.',
       );
     }
   }
-  // This entry is one whose files, worked out as Nx works them out, are
-  // exactly those that Nx handed it.
   const given = new Set(handed);
   const self = entries.find(
     (entry) =>
@@ -115,12 +70,8 @@ export async function checkEntries(
   }
   const problems: string[] = [];
   const received = new Set(entries.flatMap((entry) => [...entry.manifests]));
-  // By root folder, so that every entry words its error alike.
-  const byRoot = [...discovery.workspaces].sort((a, b) =>
-    a.root < b.root ? -1 : a.root > b.root ? 1 : 0,
-  );
+  const byRoot = [...discovery.workspaces].sort((a, b) => compareText(a.root, b.root));
   for (const workspace of byRoot) {
-    // A root manifest that defines a crate is a member's manifest as well.
     const members = await claimedMembers(workspace.report, received, workspaceRoot, reports);
     const workspaceManifests = [
       ...new Set([
@@ -128,11 +79,11 @@ export async function checkEntries(
         ...members.map((pkg) => relative(workspaceRoot, pkg.manifest_path)).sort(),
       ]),
     ];
-    const receiving = entries.flatMap(({ index, manifests: received }) => {
-      const first = workspaceManifests.find((manifest) => received.has(manifest));
+    const receiving = entries.flatMap(({ index, manifests }) => {
+      const first = workspaceManifests.find((manifest) => manifests.has(manifest));
       return first === undefined
         ? []
-        : [{ index, first, count: workspaceManifests.filter((m) => received.has(m)).length }];
+        : [{ index, first, count: workspaceManifests.filter((m) => manifests.has(m)).length }];
     });
     if (receiving.length > 1) {
       problems.push(overlapMessage(workspace, receiving));
@@ -144,20 +95,6 @@ export async function checkEntries(
   return { self: discovery.workspaces.length > 0 ? self.index : undefined, entries };
 }
 
-/**
- * The workspaces that the other entries of the plugin in `nx.json` receive,
- * each with its root folder and report, for the comparison of artifact
- * directories. They are read from the
- * manifests that {@link checkEntries} works out for the other entries, none
- * of which is a manifest of this entry's workspaces, so every entry
- * compares the same workspaces, whatever the order in which Nx runs them.
- * An entry that found no workspace compares nothing, and with one entry
- * there are no others.
- *
- * The reports come from those of the graph computation, so that entries in
- * one process request each once. A workspace whose report fails is left
- * out: the entry that receives it fails graph creation with that error.
- */
 // @mara implements REQ-CACHE-OUTPUTS
 export async function otherEntriesWorkspaces(
   discovery: CargoDiscovery,
@@ -167,49 +104,21 @@ export async function otherEntriesWorkspaces(
   if (view === undefined || view.self === undefined) {
     return [];
   }
-  const { workspaceRoot } = discovery;
-  const shared = reports ?? new ComputationReports();
-  const others: ReportedWorkspace[] = [];
-  const claimed = new Set<string>();
-  const depth = (path: string) => path.split("/").length;
-  const remaining = new Set(
-    view.entries
-      .filter((entry) => entry.index !== view.self)
-      .flatMap((entry) => [...entry.manifests]),
+  const remaining = [
+    ...new Set(
+      view.entries
+        .filter((entry) => entry.index !== view.self)
+        .flatMap((entry) => [...entry.manifests]),
+    ),
+  ];
+  return discoverReportedWorkspaces(
+    remaining,
+    discovery.workspaceRoot,
+    reports ?? new ComputationReports(),
+    { ignoreErrors: true },
   );
-  const ordered = [...remaining].sort(
-    (a, b) => depth(a) - depth(b) || (a < b ? -1 : a > b ? 1 : 0),
-  );
-  for (const manifest of ordered) {
-    if (claimed.has(manifest)) {
-      continue;
-    }
-    try {
-      for (const found of await discoverReportedWorkspaces([manifest], workspaceRoot, shared)) {
-        claimed.add(relative(workspaceRoot, join(found.report.workspace_root, "Cargo.toml")));
-        for (const pkg of await claimedMembers(found.report, remaining, workspaceRoot, shared)) {
-          claimed.add(relative(workspaceRoot, pkg.manifest_path));
-        }
-        if (!others.some((other) => other.root === found.root)) {
-          others.push(found);
-        }
-      }
-    } catch {
-      // The entry that receives the manifest reports the failure.
-    }
-  }
-  return others;
 }
 
-/**
- * Whether this entry prints a warning that concerns the crates of
- * `manifests`, relative to the repository root, which can belong to the
- * workspaces of several entries of the plugin, as a warning about files of
- * one name does: it
- * does where it is the first of those entries by its place in `nx.json`, so
- * that each such warning is printed once. As the plugin's only entry, it
- * prints every warning.
- */
 // @mara implements REQ-DIAGNOSTICS
 export function warnsHere(view: EntryView | undefined, manifests: readonly string[]): boolean {
   if (view === undefined) {
@@ -221,16 +130,12 @@ export function warnsHere(view: EntryView | undefined, manifests: readonly strin
   return places.length === 0 || Math.min(...places) === view.self;
 }
 
-// The paragraph of the error of `checkEntries` for one workspace.
 function overlapMessage(
   workspace: CargoWorkspace,
   receiving: readonly { index: number; first: string; count: number }[],
 ): string {
   const places = receiving.map(({ index }) => `plugins[${index}]`);
-  const listed =
-    places.length === 2
-      ? `${places[0]} and ${places[1]}`
-      : `${places.slice(0, -1).join(", ")} and ${places[places.length - 1]}`;
+  const listed = formatList(places);
   const where = workspace.root === "." ? "the repository root" : `${workspace.root}/`;
   const what = receiving
     .map(
@@ -248,9 +153,6 @@ function overlapMessage(
   ].join("\n");
 }
 
-// A manifest that tells the files that Nx handed this entry from those
-// worked out for the entry that shares most of them, for the error of
-// `checkEntries`.
 function differenceExample(given: ReadonlySet<string>, entries: readonly ReceivingEntry[]): string {
   const shared = (entry: ReceivingEntry) =>
     [...given].filter((manifest) => entry.manifests.has(manifest)).length;
@@ -268,7 +170,6 @@ function differenceExample(given: ReadonlySet<string>, entries: readonly Receivi
     : `: it was not handed ${extra}, which Nx would hand plugins[${closest.index}]`;
 }
 
-// The error for an overlap that `checkEntries` cannot rule out.
 function cannotTell(because: string, remedy: string): Error {
   return new Error(
     [
@@ -276,8 +177,4 @@ function cannotTell(because: string, remedy: string): Error {
       remedy,
     ].join("\n"),
   );
-}
-
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

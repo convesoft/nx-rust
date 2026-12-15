@@ -1,19 +1,15 @@
 import { constants, copyFileSync, linkSync, lstatSync, mkdirSync, type Stats } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { ExecutorContext } from "@nx/devkit";
-import {
-  type CargoDirectories,
-  DirectoryReportError,
-  reportedDirectories,
-} from "../cargo/directories";
+import { type CargoDirectories, DirectoryReportError } from "../cargo/directories";
 import { hostTriple } from "../cargo/host-triple";
-import type { CargoPackage } from "../cargo/metadata";
+import { errorCode, messageOf } from "../common";
 import type { MatchGlobPaths } from "../compatibility/nx-bridge";
 import { isWasmArtifact } from "../graph/artifact-names";
 import { finalFileNames } from "../graph/outputs";
-import { leavesFolder, physicalPath } from "../graph/real-path";
+import { leavesFolder, physicalPath, toPosix } from "../graph/real-path";
 import { testReplacesExecutables } from "../graph/targets";
-import { buildOutputs, type BuildOutputs } from "./build-outputs";
+import { buildOutputs } from "./build-outputs";
 import { callTriples, profileFolder } from "./build-records";
 import type { GroupMember } from "./group-run";
 import type { GroupSelection } from "./groups";
@@ -21,83 +17,40 @@ import {
   createStage,
   moveStagedFiles,
   pathInStage,
+  physicalDirectories,
   removeStage,
   type Stage,
   StageError,
 } from "./stage";
 
-/** A file that a group keeps while its commands run, with the build that stores it. */
 export interface KeptCandidate {
-  /** The file, absolute, below the artifact directory's physical path. */
   path: string;
-  /** The cached `build` task of the command that stores it, as `project:target`. */
   owner: string;
 }
 
-/** What a group keeps while its commands run ({@link keepFiles}). */
 export interface Keeping {
-  /** The stage that holds the kept files; absent where nothing is kept. */
   stage?: Stage;
   files: KeptFile[];
 }
 
-/** A file that a group keeps, and the stage's link to it. */
 export interface KeptFile extends KeptCandidate {
-  /** The hard link, or copy, of the file in the stage. */
   staged: string;
-  /** The file as the group found it. */
   before: FileState;
-  /** The stage's file as the group made it. */
   kept: FileState;
 }
 
 type FileState = Pick<Stats, "dev" | "ino" | "size" | "mtimeMs" | "mode">;
+const statKeys = ["dev", "ino", "size", "mtimeMs", "mode"] as const;
+const state = ({ dev, ino, size, mtimeMs, mode }: Stats): FileState => ({
+  dev,
+  ino,
+  size,
+  mtimeMs,
+  mode,
+});
+const same = (a: FileState, b: FileState): boolean => statKeys.every((k) => a[k] === b[k]);
 
-function state({ dev, ino, size, mtimeMs, mode }: Stats): FileState {
-  return { dev, ino, size, mtimeMs, mode };
-}
-
-function same(a: FileState, b: FileState): boolean {
-  return (
-    a.dev === b.dev &&
-    a.ino === b.ino &&
-    a.size === b.size &&
-    a.mtimeMs === b.mtimeMs &&
-    a.mode === b.mode
-  );
-}
-
-/**
- * The files that a `test` or `bench` group of a batch keeps while its
- * commands run, so that they are as the command's builds left them
- * afterwards.
- *
- * The candidates are the final files that the group's cargo commands can
- * link again: for each crate that the group can build for its tests, every
- * member of the workspace where the group selects the whole workspace and
- * its own crates where it selects them, those with a binary and an
- * integration test or bench for `test` ({@link testReplacesExecutables}) and
- * those with a binary for `bench`, the names that the outputs of a crate's
- * `build` give its final files ({@link finalFileNames}), in the folder of
- * each triple that the group's command builds for ({@link callTriples}) and
- * of its profile ({@link profileFolder}), below the physical path of the
- * artifact directory that cargo reports for the group.
- *
- * A candidate is kept where a cached `build` task of the command's task
- * graph that is not one of the group's tasks, and for a group that selects
- * its crates belongs to one of their projects, stores it: one of the
- * outputs that Nx resolved for the task names the file or a folder above
- * it, or is a glob that Nx's own glob matching accepts for it, with `!`
- * exclusions. No folder is listed and no file is searched for.
- *
- * @param members The group's tasks with their commands.
- * @param ids The group's task ids.
- * @param match Nx's glob matching, for outputs that are globs; loaded from
- *   the Nx of the repository where not given.
- * @param directoriesOf Cargo's directories for the group, as cargo reports them.
- * @returns The candidates that a build stores, with the group's
- *   directories, or the problem with which the group's tasks fail.
- */
+/** Identify cached build outputs that a `test` or `bench` batch group can relink and must preserve. */
 // @mara implements ADR-TEST-AFTER-BUILD
 export function filesToKeep(
   members: readonly GroupMember[],
@@ -105,77 +58,56 @@ export function filesToKeep(
   selection: GroupSelection,
   context: ExecutorContext,
   match?: MatchGlobPaths,
-  directoriesOf: (cwd: string, env: NodeJS.ProcessEnv) => CargoDirectories = reportedDirectories,
+  directoriesOf?: (cwd: string, env: NodeJS.ProcessEnv) => CargoDirectories,
 ): { files: KeptCandidate[]; directories?: CargoDirectories } | { problem: string } {
   const [first] = members;
   const target = first?.prepared.target;
-  if (first === undefined || (target !== "test" && target !== "bench")) {
-    return { files: [] };
-  }
+  if (first === undefined || (target !== "test" && target !== "bench")) return { files: [] };
   const wholeWorkspace = selection.kind === "workspace";
   const projects = new Set(ids.map((id) => context.taskGraph?.tasks[id]?.target.project));
   const crates = (
     wholeWorkspace
       ? (first.invocation.workspaceMembers ?? [])
-      : members.flatMap((member) =>
-          member.invocation.package === undefined ? [] : [member.invocation.package],
-        )
-  ).filter(target === "test" ? testReplacesExecutables : hasBinary);
-  if (crates.length === 0) {
-    return { files: [] };
-  }
+      : members.flatMap((m) => (m.invocation.package ? [m.invocation.package] : []))
+  ).filter(
+    target === "test"
+      ? testReplacesExecutables
+      : (pkg) => pkg.targets.some((t) => t.kind.includes("bin")),
+  );
+  if (crates.length === 0) return { files: [] };
   const own = new Set(ids);
-  const builds: BuildOutputs[] = [];
-  for (const task of Object.values(context.taskGraph?.tasks ?? {})) {
+  const builds = Object.values(context.taskGraph?.tasks ?? {}).flatMap((task) => {
     if (
       task.cache !== true ||
       own.has(task.id) ||
       (!wholeWorkspace && !projects.has(task.target.project))
     ) {
-      continue;
+      return [];
     }
     const build = buildOutputs(task, context, match);
-    if (build !== undefined) {
-      builds.push(build);
-    }
-  }
-  if (builds.length === 0) {
-    return { files: [] };
-  }
+    return build ? [build] : [];
+  });
+  if (builds.length === 0) return { files: [] };
   let directories: CargoDirectories;
   try {
-    const reported = directoriesOf(first.invocation.cwd, first.prepared.env);
-    directories = {
-      artifact: physicalPath(reported.artifact),
-      build: physicalPath(reported.build),
-    };
+    directories = physicalDirectories(first.invocation.cwd, first.prepared.env, directoriesOf);
   } catch (error) {
-    if (!(error instanceof DirectoryReportError)) {
-      throw error;
-    }
+    if (!(error instanceof DirectoryReportError)) throw error;
     return {
       problem: `could not get Cargo's directories for the group, to tell which files of the command's builds its cargo commands link again: ${error.message}`,
     };
   }
   const { options, env, cwd } = first.prepared;
   let picked = callTriples(options, env, cwd);
-  // Cargo builds for the host's triple where the option or the configuration
-  // says `host-tuple`, into that triple's folder, which a cached build that
-  // names the triple stores.
+  // Expand `host-tuple` to the concrete host triple folder that a cached build stores.
   if (
     (picked.kind === "triples" && picked.triples.includes("host-tuple")) ||
     (picked.kind === "unnamed" && picked.value === "host-tuple")
   ) {
     const host =
-      selection.kind === "workspace" && selection.host !== undefined && selection.host !== ""
-        ? selection.host
-        : hostTriple(cwd, env);
-    if (host !== undefined) {
-      picked = callTriples(options, env, cwd, host);
-    }
+      selection.kind === "workspace" && selection.host ? selection.host : hostTriple(cwd, env);
+    if (host !== undefined) picked = callTriples(options, env, cwd, host);
   }
-  // Any other triple whose folder the plugin cannot name, such as a target
-  // specification file, gives no candidate.
   const triples = picked.kind === "none" ? [""] : picked.kind === "triples" ? picked.triples : [];
   const profile = profileFolder(options.profile ?? (target === "bench" ? "bench" : undefined));
   const root = physicalPath(context.root);
@@ -184,21 +116,15 @@ export function filesToKeep(
   for (const crate of crates) {
     for (const triple of triples) {
       for (const name of finalFileNames(crate)) {
-        if (isWasmArtifact(name)) {
-          continue;
-        }
+        if (isWasmArtifact(name)) continue;
         const path = join(directories.artifact, triple, profile, name);
         const inside = relative(root, path);
-        if (seen.has(path) || leavesFolder(inside)) {
-          continue;
-        }
+        if (seen.has(path) || leavesFolder(inside)) continue;
         seen.add(path);
-        const candidate = inside.split(sep).join("/");
+        const candidate = toPosix(inside);
         for (const build of builds) {
           const matches = build.matches([candidate]);
-          if ("problem" in matches) {
-            return matches;
-          }
+          if ("problem" in matches) return matches;
           if (matches[0]) {
             files.push({ path, owner: build.owner });
             break;
@@ -210,50 +136,29 @@ export function filesToKeep(
   return { files, directories };
 }
 
-/**
- * Keeps each of `files` that is a regular file in a new stage of the
- * artifact directory, a hard link at the same path relative to it, or a
- * copy where the file system refuses a link, so that {@link putBack} can put
- * it back once the group's commands have run. A missing file, or one that
- * is no regular file, such as a symbolic link, is not kept. Cargo replaces
- * a file that it links into the artifact directory by removing it first,
- * and a linker writes a new file, so the kept one stays as it was;
- * {@link putBack} checks that it did. No stage is made where nothing is kept.
- *
- * @returns What is kept, or the problem with the first file that could not
- *   be looked at or kept, in which case nothing is kept any more.
- */
+/** Snapshot regular files into a stage via hard link (or clone copy fallback) before running commands. */
 export function keepFiles(
   files: readonly KeptCandidate[],
   directories: CargoDirectories | undefined,
 ): { keeping: Keeping } | { problem: string } {
   const found: { file: KeptCandidate; stats: Stats }[] = [];
   for (const file of files) {
-    let stats: Stats;
     try {
-      stats = lstatSync(file.path);
+      const stats = lstatSync(file.path);
+      if (stats.isFile()) found.push({ file, stats });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        continue;
-      }
+      if (errorCode(error) === "ENOENT") continue;
       return {
         problem: `could not look at ${file.path}, which ${file.owner} stores: ${messageOf(error)}`,
       };
     }
-    if (stats.isFile()) {
-      found.push({ file, stats });
-    }
   }
-  if (found.length === 0 || directories === undefined) {
-    return { keeping: { files: [] } };
-  }
+  if (found.length === 0 || directories === undefined) return { keeping: { files: [] } };
   let stage: Stage;
   try {
     stage = createStage(directories);
   } catch (error) {
-    if (!(error instanceof StageError)) {
-      throw error;
-    }
+    if (!(error instanceof StageError)) throw error;
     return {
       problem: `could not make a stage to keep the files of the command's builds in: ${error.message}`,
     };
@@ -262,9 +167,7 @@ export function keepFiles(
   for (const { file, stats } of found) {
     const staged = pathInStage(stage, file.path);
     try {
-      if (staged === undefined) {
-        throw new Error("it lies outside the artifact directory");
-      }
+      if (staged === undefined) throw new Error("it lies outside the artifact directory");
       mkdirSync(dirname(staged), { recursive: true });
       try {
         linkSync(file.path, staged);
@@ -282,22 +185,14 @@ export function keepFiles(
   return { keeping: { stage, files: kept } };
 }
 
-/**
- * Puts back each file that {@link keepFiles} kept where the group's commands
- * replaced or removed it, by the stage's move, and removes the stage.
- *
- * @returns A problem for each file that could not be put back, or whose
- *   kept copy changed while the commands ran, and a warning where the stage
- *   could not be removed.
- */
+/** Restore kept files that were replaced or removed while the group ran, then remove the stage. */
 export function putBack(keeping: Keeping): { problems: string[]; warning?: string } {
   const { stage } = keeping;
-  if (stage === undefined) {
-    return { problems: [] };
-  }
+  if (stage === undefined) return { problems: [] };
   const problems: string[] = [];
   for (const file of keeping.files) {
     try {
+      // Cargo unlinks before relinking; if our hard-linked snapshot changed, the file was mutated in place.
       if (!same(state(lstatSync(file.staged)), file.kept)) {
         problems.push(
           `found that ${file.path}, which ${file.owner} stores, was written in place or had its permissions changed while the group's cargo commands ran, so that it could not keep the file as ${file.owner} left it`,
@@ -308,23 +203,16 @@ export function putBack(keeping: Keeping): { problems: string[]; warning?: strin
       try {
         current = lstatSync(file.path);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-          throw error;
-        }
-        current = undefined;
+        if (errorCode(error) !== "ENOENT") throw error;
       }
-      if (current !== undefined && same(state(current), file.before)) {
-        continue;
-      }
+      if (current !== undefined && same(state(current), file.before)) continue;
       const moved = moveStagedFiles(stage, [
         { from: file.staged, to: file.path, packageId: file.owner },
       ]);
       for (const failures of moved.values()) {
-        problems.push(
-          ...failures.map(
-            (failure) => `could not put back ${file.path}, which ${file.owner} stores: ${failure}`,
-          ),
-        );
+        for (const failure of failures) {
+          problems.push(`could not put back ${file.path}, which ${file.owner} stores: ${failure}`);
+        }
       }
     } catch (error) {
       problems.push(
@@ -334,12 +222,4 @@ export function putBack(keeping: Keeping): { problems: string[]; warning?: strin
   }
   const warning = removeStage(stage);
   return warning === undefined ? { problems } : { problems, warning };
-}
-
-function hasBinary(pkg: CargoPackage): boolean {
-  return pkg.targets.some((target) => target.kind.includes("bin"));
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -2,21 +2,11 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-/** The napi CLI that a crate's `napi-build` uses. */
 export interface InstalledNapiCli {
-  /** The absolute path of the package's `package.json`. */
   manifest: string;
-  /** The package's version, such as `3.10.12`. */
   version: string;
 }
 
-/**
- * The package `@napi-rs/cli` as Node resolves it from `folder`, the crate's
- * folder, through the `node_modules` folders from there up to the file
- * system's root, as the workspace's package manager installs it for the
- * crate's own `package.json` or for the repository; `undefined` where
- * none is installed or its `package.json` names no version.
- */
 export function installedNapiCli(folder: string): InstalledNapiCli | undefined {
   let manifest: string;
   try {
@@ -32,7 +22,6 @@ export function installedNapiCli(folder: string): InstalledNapiCli | undefined {
   }
 }
 
-/** The CLI's exported functions that `napi-build` calls. */
 export interface NapiCliFunctions {
   readNapiConfig(
     path: string,
@@ -68,10 +57,6 @@ export interface NapiCliFunctions {
   }): Promise<unknown>;
 }
 
-/**
- * Loads the CLI's CommonJS entry point, which every release from 3.4.0 has,
- * and returns its functions, or throws where one is missing.
- */
 export function loadNapiCli(cli: InstalledNapiCli): NapiCliFunctions {
   const loaded = createRequire(cli.manifest)(dirname(cli.manifest)) as Partial<NapiCliFunctions>;
   for (const name of [
@@ -87,11 +72,7 @@ export function loadNapiCli(cli: InstalledNapiCli): NapiCliFunctions {
   return loaded as NapiCliFunctions;
 }
 
-/**
- * Whether `napi-build` supports a version of `@napi-rs/cli`: major 3, from
- * 3.4.0, the first release that exports every function it calls
- * (`ADR-NAPI-RS-3`).
- */
+/** Supports `@napi-rs/cli` 3.4.0+ (`ADR-NAPI-RS-3`). */
 export function supportedNapiCli(version: string): boolean {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (match === null) {

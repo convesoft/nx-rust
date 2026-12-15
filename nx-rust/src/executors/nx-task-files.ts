@@ -6,30 +6,11 @@ import {
   type NxHashPlanInspector,
 } from "../compatibility/nx-bridge";
 
-/** What Nx knows about the files of one task, from the Nx installed in the repository. */
 export interface NxTaskFiles {
-  /**
-   * The files that Nx's hash of the task reads, by their paths relative to
-   * the repository root: Nx's own matching of the task's file inputs.
-   */
   inputFiles: ReadonlySet<string>;
-  /**
-   * The files that Nx sees below a folder, relative to the repository root:
-   * none that `.gitignore`, `.nxignore` or Nx's fixed exclusions leave out,
-   * and none below a symbolic link to a folder. The repository is listed on
-   * the first call alone, so an instance serves one check and is made after
-   * the cargo call whose build it judges, in the group's private process.
-   *
-   * @param folder A path relative to the repository root, `""` for the root.
-   */
   filesBelow(folder: string): string[];
 }
 
-/**
- * Why the check cannot ask the installed Nx about a task's files: a part
- * that it lacks or that has changed. Its message is one line, the reason
- * alone ({@link skippedCheckWarning}).
- */
 export class NxTaskFilesError extends Error {
   constructor(message: string) {
     super(message);
@@ -37,7 +18,6 @@ export class NxTaskFilesError extends Error {
   }
 }
 
-/** Converts a bridge failure into an {@link NxTaskFilesError} with its diagnostic wording. */
 export function toTaskFilesError(error: NxBridgeError): NxTaskFilesError {
   const { failure } = error;
   return new NxTaskFilesError(
@@ -47,53 +27,40 @@ export function toTaskFilesError(error: NxBridgeError): NxTaskFilesError {
   );
 }
 
-/** The internal parts of the installed Nx that the check uses, loaded. */
 export interface NxTaskFileParts {
-  /** `HashPlanInspector` of `nx/src/hasher/hash-plan-inspector`. */
   Inspector: new (...args: unknown[]) => NxHashPlanInspector;
-  /** `globWithWorkspaceContextSync` of `nx/src/utils/workspace-context`. */
   glob: (workspaceRoot: string, globs: string[]) => unknown;
   /** Only affected-test selection needs a reset in its long-lived batch process. */
   reset: () => void;
 }
 
-/** Load Nx's own task matcher and directory listing for the build check. */
+function wrapBridge<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof NxBridgeError) throw toTaskFilesError(error);
+    throw error;
+  }
+}
+
+/** Load Nx's task matcher and workspace globber for the build input check. */
 // @mara implements REQ-BUILD-INPUT-CHECK
 export function nxTaskFileParts(workspaceRoot: string): NxTaskFileParts {
-  try {
-    const { HashPlanInspector: Inspector } = loadHashPlanInspector(workspaceRoot);
-    const { globWithWorkspaceContextSync: glob } = loadWorkspaceContext(workspaceRoot, [
-      "globWithWorkspaceContextSync",
-    ]);
-    return { Inspector, glob, reset: () => resetNxWorkspaceContext(workspaceRoot) };
-  } catch (error) {
-    if (error instanceof NxBridgeError) {
-      throw toTaskFilesError(error);
-    }
-    throw error;
-  }
+  return wrapBridge(() => ({
+    Inspector: loadHashPlanInspector(workspaceRoot).HashPlanInspector,
+    glob: loadWorkspaceContext(workspaceRoot, ["globWithWorkspaceContextSync"])
+      .globWithWorkspaceContextSync,
+    reset: () => resetNxWorkspaceContext(workspaceRoot),
+  }));
 }
 
-/** Load the reset only when requested. A private build scan never needs it. */
+/** Load reset only when requested; a private build scan never needs it. */
 export function resetNxWorkspaceContext(workspaceRoot: string): void {
-  try {
+  wrapBridge(() => {
     loadWorkspaceContext(workspaceRoot, ["resetWorkspaceContext"]).resetWorkspaceContext();
-  } catch (error) {
-    if (error instanceof NxBridgeError) {
-      throw toTaskFilesError(error);
-    }
-    throw error;
-  }
+  });
 }
 
-/**
- * The files that Nx hashes for the task of `context`, and those that it sees
- * in the repository, through the parts that {@link nxTaskFileParts} loaded.
- * Both run in this process, without the daemon.
- *
- * @throws {NxTaskFilesError} When a part gives a result of another shape, or
- *   Nx gave the executor no project graph.
- */
 export async function nxTaskFiles(
   { Inspector, glob }: NxTaskFileParts,
   context: Pick<
@@ -120,13 +87,11 @@ export async function nxTaskFiles(
   await inspector.init();
   const configuration = context.configurationName || undefined;
   const inputs = inspector.inspectTaskInputs(
-    { project, target, ...(configuration === undefined ? {} : { configuration }) },
+    { project, target, ...(configuration ? { configuration } : {}) },
     {},
     {},
     true,
   );
-  // The task's id as Nx forms it; where Nx resolved the configuration
-  // otherwise, the one task of the project's target.
   const id = [project, target, configuration].filter((part) => part !== undefined).join(":");
   const candidates = Object.keys(inputs ?? {}).filter(
     (key) => key === `${project}:${target}` || key.startsWith(`${project}:${target}:`),
@@ -138,7 +103,7 @@ export async function nxTaskFiles(
       `the inputs that HashPlanInspector of the installed Nx gives for ${id} hold no list of files`,
     );
   }
-  // List only when Cargo records a directory, once for all directories of this task.
+  // List workspace files lazily only when Cargo records a directory.
   let repositoryFiles: string[] | undefined;
   return {
     inputFiles: new Set(files),
@@ -159,12 +124,11 @@ export async function nxTaskFiles(
   };
 }
 
-/** For users who explicitly enabled an unsupported newer Nx major. */
+/** Warning for users who explicitly opted into an unsupported newer Nx major. */
 // @mara implements REQ-DIAGNOSTICS
 export function skippedCheckWarning(task: string, error: NxTaskFilesError): string {
   return `nx-rust: ${task}: the build input check did not run, because ${error.message}, so Nx caches the result without it. Use an Nx version that @convesoft/nx-rust supports, or a version of @convesoft/nx-rust that supports the installed one.`;
 }
 
-function isPathList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((path) => typeof path === "string");
-}
+const isPathList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((path) => typeof path === "string");

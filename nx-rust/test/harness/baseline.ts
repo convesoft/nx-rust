@@ -2,11 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-// cargo-affected's database for the tests of the test mode,
-// written with Node's SQLite and the schema of cargo-affected 0.4.1
-// (src/db.rs), so that no test needs cargo-affected.
-
-/** The schema of cargo-affected 0.4.1's database, as `Db::open` creates it. */
+// Matches cargo-affected 0.4.1's `Db::open` schema (src/db.rs) using Node's SQLite.
 const cargoAffectedSchema = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS test_regions (
@@ -30,7 +26,6 @@ CREATE TABLE IF NOT EXISTS fingerprint_components (
 );
 `;
 
-/** Opens (or creates) the database of cargo-affected in `workspaceRoot`, in WAL mode. */
 export function openBaseline(workspaceRoot: string): DatabaseSync {
   const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
   const file = join(workspaceRoot, "target", "affected", "coverage.db");
@@ -41,7 +36,6 @@ export function openBaseline(workspaceRoot: string): DatabaseSync {
   return connection;
 }
 
-/** Adds a row of coverage for each commit, under `fingerprint`. */
 export function addCoverage(
   connection: DatabaseSync,
   commits: readonly string[],
@@ -55,10 +49,6 @@ export function addCoverage(
   );
 }
 
-/**
- * Writes cargo-affected's database in `workspaceRoot` with coverage for
- * `commits`, closed as cargo-affected leaves it, without `-wal` and `-shm`.
- */
 export function writeBaseline(workspaceRoot: string, commits: readonly string[]): void {
   const connection = openBaseline(workspaceRoot);
   addCoverage(connection, commits);

@@ -1,33 +1,19 @@
 import { parse } from "smol-toml";
+import { isRecord } from "../common";
 
-/**
- * A string that a TOML document gives a key, with the place of its text.
- * Strings inside arrays are not listed, because no edit addresses them.
- */
 export interface TomlString {
-  /**
-   * The keys from the document root to the value, decoded, through table
-   * headers, dotted keys and inline tables. An array of tables contributes
-   * {@link elementKey} after its own keys.
-   */
   path: readonly string[];
-  /** The offset of the opening delimiter in the text. */
   start: number;
-  /** The offset just after the closing delimiter. */
   end: number;
-  /** The quotes that open and close the string. */
   delimiter: '"' | "'" | '"""' | "'''";
-  /** The string's value, with escapes decoded. */
   value: string;
 }
 
-/** A string value to put in place of the one at `path`. */
 export interface StringEdit {
   path: readonly string[];
   value: string;
 }
 
-/** The text of a TOML document could not be edited as asked. */
 export class TomlEditError extends Error {
   constructor(message: string) {
     super(message);
@@ -35,29 +21,22 @@ export class TomlEditError extends Error {
   }
 }
 
-/**
- * The key that stands, in a {@link TomlString.path}, for the element of an
- * array of tables, such as `[[bin]]`. No TOML key can be written as it.
- */
+// Sentinel for array-of-tables elements (e.g. `[[bin]]`); no valid TOML key can equal it.
 export const elementKey = "\u0000[]";
 
-/**
- * Puts each edit's value in place of the string at its path and changes no
- * other character of `text`: comments,
- * layout, the order of keys, the quotes around each string, line endings
- * and a missing final newline stay as they are. A string between `"` or
- * `"""` gets its value escaped where needed; one between `'` or `'''` takes
- * only a value that it can hold as it is.
- *
- * The places come from {@link scanStrings}, and both texts are parsed with
- * smol-toml afterwards: the edit is refused unless the new document is the
- * old one with exactly the edited values changed, so that a place found
- * wrongly can never change anything else.
- *
- * @throws {TomlEditError} When `text` is no TOML that smol-toml and the
- *   scanner read alike, when a path holds no single string, or when a value
- *   cannot be written between the string's quotes.
- */
+const simpleEscapes: Record<string, string> = {
+  b: "\b",
+  t: "\t",
+  n: "\n",
+  f: "\f",
+  r: "\r",
+  e: "\u001b",
+  '"': '"',
+  "\\": "\\",
+};
+
+// Replaces strings in place without touching any other character, then re-parses with smol-toml
+// to verify only the requested values changed.
 // @mara implements REQ-RELEASE
 export function replaceStrings(text: string, edits: readonly StringEdit[]): string {
   if (edits.length === 0) {
@@ -91,22 +70,11 @@ export function replaceStrings(text: string, edits: readonly StringEdit[]): stri
   return result;
 }
 
-/**
- * The strings that `text` gives keys, in the order in which they appear,
- * each with its place ({@link TomlString}).
- *
- * A scanner of its own, because smol-toml reports no places: it follows
- * TOML's syntax as far as finding the strings needs, with comments,
- * multi-line arrays and inline tables, dotted and quoted keys, the four
- * kinds of string, CRLF line endings and a byte order mark, and checks the
- * rest only as far as it has to in order not to lose its place.
- *
- * @throws {TomlEditError} Where the text is not TOML as the scanner reads it.
- */
 export function scanStrings(text: string): TomlString[] {
   return new Scanner(text).document();
 }
 
+// Minimal TOML scanner to locate string offsets (smol-toml does not report source spans).
 class Scanner {
   private pos = 0;
   private readonly strings: TomlString[] = [];
@@ -132,19 +100,23 @@ class Scanner {
         this.expect(arrayOfTables ? "]]" : "]");
         table = arrayOfTables ? [...keys, elementKey] : keys;
       } else {
-        const keys = this.key();
-        this.skipSpaces();
-        this.expect("=");
-        this.skipSpaces();
-        this.value([...table, ...keys]);
+        this.assignment(table);
       }
       this.endOfLine();
     }
   }
 
-  // A value at `path`, which is undefined inside an array.
+  private assignment(prefix: string[] | undefined): void {
+    const keys = this.key();
+    this.skipSpaces();
+    this.expect("=");
+    this.skipSpaces();
+    this.value(prefix === undefined ? undefined : [...prefix, ...keys]);
+  }
+
   private value(path: string[] | undefined): void {
     const start = this.pos;
+    const ch = this.text[this.pos];
     let delimiter: TomlString["delimiter"];
     let value: string;
     if (this.text.startsWith('"""', this.pos)) {
@@ -153,20 +125,23 @@ class Scanner {
     } else if (this.text.startsWith("'''", this.pos)) {
       delimiter = "'''";
       value = this.multiLineString("'''");
-    } else if (this.text[this.pos] === '"') {
+    } else if (ch === '"') {
       delimiter = '"';
       value = this.basicString();
-    } else if (this.text[this.pos] === "'") {
+    } else if (ch === "'") {
       delimiter = "'";
       value = this.literalString();
-    } else if (this.text[this.pos] === "[") {
-      this.array();
+    } else if (ch === "[") {
+      this.delimited("]", () => this.value(undefined));
       return;
-    } else if (this.text[this.pos] === "{") {
-      this.inlineTable(path);
+    } else if (ch === "{") {
+      // Newlines and comments are allowed inside inline tables (TOML 1.1).
+      this.delimited("}", () => this.assignment(path));
       return;
     } else {
-      this.scalar();
+      if ((this.match(/[^,\]}#\r\n]*/y) ?? "").trim() === "") {
+        this.fail("a value");
+      }
       return;
     }
     if (path !== undefined) {
@@ -174,57 +149,22 @@ class Scanner {
     }
   }
 
-  private array(): void {
+  private delimited(close: "]" | "}", item: () => void): void {
     this.pos += 1;
     for (;;) {
       this.skipBlank();
-      if (this.text[this.pos] === "]") {
+      if (this.text[this.pos] === close) {
         this.pos += 1;
         return;
       }
-      this.value(undefined);
+      item();
       this.skipBlank();
       if (this.text[this.pos] === ",") {
         this.pos += 1;
         continue;
       }
-      this.expect("]");
+      this.expect(close);
       return;
-    }
-  }
-
-  // Newlines and comments are allowed inside, as TOML 1.1 allows them.
-  private inlineTable(path: string[] | undefined): void {
-    this.pos += 1;
-    for (;;) {
-      this.skipBlank();
-      if (this.text[this.pos] === "}") {
-        this.pos += 1;
-        return;
-      }
-      const keys = this.key();
-      this.skipSpaces();
-      this.expect("=");
-      this.skipSpaces();
-      this.value(path === undefined ? undefined : [...path, ...keys]);
-      this.skipBlank();
-      if (this.text[this.pos] === ",") {
-        this.pos += 1;
-        continue;
-      }
-      this.expect("}");
-      return;
-    }
-  }
-
-  // A number, boolean or date, which may hold a space between date and time.
-  private scalar(): void {
-    const start = this.pos;
-    while (this.pos < this.text.length && !",]}#\r\n".includes(this.text[this.pos])) {
-      this.pos += 1;
-    }
-    if (this.text.slice(start, this.pos).trim() === "") {
-      this.fail("a value");
     }
   }
 
@@ -250,14 +190,11 @@ class Scanner {
     if (this.text[this.pos] === "'") {
       return this.literalString();
     }
-    const bare = /[A-Za-z0-9_-]+/y;
-    bare.lastIndex = this.pos;
-    const match = bare.exec(this.text);
-    if (match === null) {
+    const bare = this.match(/[A-Za-z0-9_-]+/y);
+    if (bare === undefined) {
       this.fail("a key");
     }
-    this.pos += match[0].length;
-    return match[0];
+    return bare;
   }
 
   private basicString(): string {
@@ -282,24 +219,17 @@ class Scanner {
   }
 
   private literalString(): string {
-    const end = this.text.indexOf("'", this.pos + 1);
-    const newline = this.text.slice(this.pos + 1, end).search(/[\r\n]/);
-    if (end < 0 || newline >= 0) {
+    const raw = this.match(/'[^\r\n']*'/y);
+    if (raw === undefined) {
       this.fail("a closing '");
     }
-    const value = this.text.slice(this.pos + 1, end);
-    this.pos = end + 1;
-    return value;
+    return raw.slice(1, -1);
   }
 
   private multiLineString(delimiter: '"""' | "'''"): string {
     this.pos += 3;
-    // A newline right after the opening delimiter is not part of the value.
-    if (this.text.startsWith("\r\n", this.pos)) {
-      this.pos += 2;
-    } else if (this.text[this.pos] === "\n") {
-      this.pos += 1;
-    }
+    // A newline immediately after the opening delimiter is trimmed.
+    this.match(/\r?\n/y);
     const quote = delimiter[0];
     let value = "";
     for (;;) {
@@ -307,7 +237,7 @@ class Scanner {
         this.fail(`a closing ${delimiter}`);
       }
       if (this.text.startsWith(delimiter, this.pos)) {
-        // Up to two more quotes before the delimiter belong to the value.
+        // Up to two extra quotes immediately before the closing delimiter belong to the value.
         let quotes = 0;
         while (this.text[this.pos + quotes] === quote) {
           quotes += 1;
@@ -318,12 +248,7 @@ class Scanner {
       }
       const char = this.text[this.pos];
       if (char === "\\" && delimiter === '"""') {
-        const lineEnding = /\\[ \t]*\r?\n[ \t\r\n]*/y;
-        lineEnding.lastIndex = this.pos;
-        const match = lineEnding.exec(this.text);
-        if (match !== null) {
-          this.pos += match[0].length;
-        } else {
+        if (this.match(/\\[ \t]*\r?\n[ \t\r\n]*/y) === undefined) {
           value += this.escape();
         }
       } else {
@@ -333,22 +258,11 @@ class Scanner {
     }
   }
 
-  // The escape sequence at the backslash at the current place, decoded.
   private escape(): string {
     const char = this.text[this.pos + 1];
-    const simple: Record<string, string> = {
-      b: "\b",
-      t: "\t",
-      n: "\n",
-      f: "\f",
-      r: "\r",
-      e: "\u001b",
-      '"': '"',
-      "\\": "\\",
-    };
-    if (char !== undefined && char in simple) {
+    if (char !== undefined && char in simpleEscapes) {
       this.pos += 2;
-      return simple[char];
+      return simpleEscapes[char];
     }
     const digits = char === "x" ? 2 : char === "u" ? 4 : char === "U" ? 8 : 0;
     const hex = this.text.slice(this.pos + 2, this.pos + 2 + digits);
@@ -359,50 +273,27 @@ class Scanner {
     return String.fromCodePoint(Number.parseInt(hex, 16));
   }
 
+  private match(re: RegExp): string | undefined {
+    re.lastIndex = this.pos;
+    const matched = re.exec(this.text);
+    if (matched === null) {
+      return undefined;
+    }
+    this.pos += matched[0].length;
+    return matched[0];
+  }
+
   private skipSpaces(): void {
-    while (this.text[this.pos] === " " || this.text[this.pos] === "\t") {
-      this.pos += 1;
-    }
+    this.match(/[ \t]*/y);
   }
 
-  // Spaces, line endings and comments.
   private skipBlank(): void {
-    for (;;) {
-      this.skipSpaces();
-      if (this.text[this.pos] === "#") {
-        this.skipComment();
-      } else if (this.text[this.pos] === "\n") {
-        this.pos += 1;
-      } else if (this.text.startsWith("\r\n", this.pos)) {
-        this.pos += 2;
-      } else {
-        return;
-      }
-    }
-  }
-
-  private skipComment(): void {
-    while (this.pos < this.text.length && this.text[this.pos] !== "\n") {
-      if (this.text.startsWith("\r\n", this.pos)) {
-        return;
-      }
-      this.pos += 1;
-    }
+    this.match(/(?:[ \t]+|#[^\r\n]*|\r?\n)*/y);
   }
 
   private endOfLine(): void {
-    this.skipSpaces();
-    if (this.text[this.pos] === "#") {
-      this.skipComment();
-    }
-    if (this.pos >= this.text.length) {
-      return;
-    }
-    if (this.text[this.pos] === "\n") {
-      this.pos += 1;
-    } else if (this.text.startsWith("\r\n", this.pos)) {
-      this.pos += 2;
-    } else {
+    this.match(/[ \t]*(?:#[^\r\n]*)?/y);
+    if (this.pos < this.text.length && this.match(/\r?\n/y) === undefined) {
       this.fail("the end of the line");
     }
   }
@@ -433,10 +324,10 @@ function parseDocument(text: string): Record<string, unknown> {
 function valueAt(document: Record<string, unknown>, path: readonly string[]): unknown {
   let value: unknown = document;
   for (const key of path) {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return undefined;
     }
-    value = (value as Record<string, unknown>)[key];
+    value = value[key];
   }
   return value;
 }
@@ -447,13 +338,12 @@ function setValueAt(
   value: string,
 ): void {
   const parent = valueAt(document, path.slice(0, -1));
-  if (typeof parent !== "object" || parent === null || Array.isArray(parent)) {
+  if (!isRecord(parent)) {
     throw new TomlEditError(`there is no table at ${dotted(path.slice(0, -1))}`);
   }
-  (parent as Record<string, unknown>)[path[path.length - 1]] = value;
+  parent[path[path.length - 1]] = value;
 }
 
-// The value written so that it reads back as itself between the quotes of `string`.
 function quoted(value: string, string: TomlString): string {
   const chars = [...value];
   if (string.delimiter === "'" || string.delimiter === "'''") {
@@ -475,7 +365,6 @@ function quoted(value: string, string: TomlString): string {
     .join("");
 }
 
-// A control character, which a TOML string holds only escaped.
 function isControl(char: string): boolean {
   const code = char.charCodeAt(0);
   return code < 0x20 || code === 0x7f;
@@ -485,8 +374,7 @@ function samePath(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((key, index) => key === b[index]);
 }
 
-/** A path written as TOML would write it in a table header, for messages. */
-export function dotted(path: readonly string[]): string {
+function dotted(path: readonly string[]): string {
   return path
     .map((key) =>
       key === elementKey ? "[]" : /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key),

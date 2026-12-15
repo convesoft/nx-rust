@@ -11,49 +11,32 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { testEnvironment } from "./environment";
+import { gitIn, testEnvironment } from "./environment";
 import type { IndexEntry } from "./registry-server.mjs";
 
-/** A dependency of a {@link RegistryCrate}. */
 export interface RegistryDependency {
-  /** The name the crate uses for it; the package's name unless `package` says otherwise. */
   name: string;
-  /** The version requirement, such as `^1` or `>=1, <3`. */
   req: string;
-  /** The package's name where `name` renames it. */
   package?: string;
   optional?: boolean;
 }
 
-/** A crate version to publish to a {@link LocalRegistry}. */
 export interface RegistryCrate {
   name: string;
   version: string;
   dependencies?: RegistryDependency[];
-  /** The crate's `[features]`. */
   features?: Record<string, string[]>;
-  /** The content of `src/lib.rs`; empty by default. */
   source?: string;
 }
 
 /**
- * A registry in a folder outside any repository, which a Cargo home of its
- * own puts in place of crates.io, so that tests can lock, update and bump
- * registry crates without the network. Its index is a git repository and its
- * crates are downloaded through `file://` URLs, because Cargo 1.91's `cargo
- * vendor` fails on a `local-registry` source, looking for the crate files in
- * the Cargo home's cache. Each crate is packaged by the real `cargo
- * package`; publish a crate's dependencies first.
- *
- * Give commands `CARGO_HOME: registry.cargoHome`, and {@link remove} it
- * when done.
+ * Local git-index Cargo registry replacing crates.io via `file://` URLs
+ * (Cargo 1.91 `cargo vendor` fails on `local-registry` sources).
  */
 export class LocalRegistry {
-  /** The Cargo home whose configuration replaces crates.io with this registry. */
   readonly cargoHome: string;
   private readonly index: string;
   private readonly crates: string;
-  /** Whether the index has changes that are not committed, which cargo does not see. */
   private uncommitted = true;
 
   private constructor(readonly base: string) {
@@ -67,19 +50,13 @@ export class LocalRegistry {
       join(this.index, "config.json"),
       `${JSON.stringify({ dl: `file://${this.crates}/{crate}-{version}.crate` })}\n`,
     );
-    this.git("init", "-q");
+    gitIn(this.index, ["init", "-q"]);
     writeFileSync(
       join(this.cargoHome, "config.toml"),
       `[source.crates-io]\nreplace-with = "local"\n\n[source.local]\nregistry = "file://${this.index}"\n`,
     );
   }
 
-  /**
-   * Creates an empty registry in a new temporary folder and publishes
-   * `crates` in order. It commits the index once at the end, and before a
-   * crate with dependencies, which `cargo package` resolves against what the
-   * index has committed.
-   */
   static create(crates: readonly RegistryCrate[] = []): LocalRegistry {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-registry-")));
     try {
@@ -95,13 +72,11 @@ export class LocalRegistry {
     }
   }
 
-  /** Packages the crate version and adds it to the registry and its index, which it commits. */
   publish(crate: RegistryCrate): void {
     this.add(crate);
     this.commit(`${crate.name} ${crate.version}`);
   }
 
-  /** Packages the crate version and adds it to the registry and to its index, without a commit. */
   private add(crate: RegistryCrate): void {
     if ((crate.dependencies ?? []).length > 0 && this.uncommitted) {
       this.commit("crates");
@@ -123,41 +98,25 @@ export class LocalRegistry {
     try {
       lines = readFileSync(indexFile, "utf8");
     } catch {
-      // The crate's first version.
+      // First version of this crate.
     }
     writeFileSync(indexFile, `${lines}${JSON.stringify(entry)}\n`);
     this.uncommitted = true;
   }
 
-  /** Commits everything in the index, which is what cargo reads of a git index. */
   private commit(message: string): void {
-    this.git("add", "-A");
-    this.git("commit", "-q", "-m", message);
+    gitIn(this.index, ["add", "-A"]);
+    gitIn(this.index, ["commit", "-q", "-m", message]);
     this.uncommitted = false;
   }
 
-  /** Deletes the registry and its Cargo home, unless `NX_RUST_KEEP_FIXTURES` is set. */
   remove(): void {
     if (!process.env.NX_RUST_KEEP_FIXTURES) {
       rmSync(this.base, { recursive: true, force: true });
     }
   }
-
-  private git(...args: string[]): void {
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
-      cwd: this.index,
-      env: testEnvironment(),
-      stdio: "pipe",
-    });
-  }
 }
 
-/**
- * Writes the sources of `crate` into `folder` and packages them with the real
- * `cargo package`, without verifying them, in the environment `env`, whose
- * Cargo home has to resolve the crate's dependencies. Returns the path of the
- * `.crate` file.
- */
 export function packageRegistryCrate(
   crate: RegistryCrate,
   folder: string,
@@ -197,7 +156,6 @@ export function packageRegistryCrate(
   return join(folder, "target", "package", `${crate.name}-${crate.version}.crate`);
 }
 
-/** The index line of `crate`, whose `.crate` file has the SHA-256 `cksum`. */
 export function registryIndexEntry(crate: RegistryCrate, cksum: string): IndexEntry {
   return {
     name: crate.name,
@@ -218,17 +176,9 @@ export function registryIndexEntry(crate: RegistryCrate, cksum: string): IndexEn
   };
 }
 
-/** The path of a crate's index file below the index root: Cargo's layout, by the length of the lowercased name. */
 export function indexPath(name: string): string[] {
   const lower = name.toLowerCase();
-  switch (lower.length) {
-    case 1:
-      return ["1", lower];
-    case 2:
-      return ["2", lower];
-    case 3:
-      return ["3", lower.slice(0, 1), lower];
-    default:
-      return [lower.slice(0, 2), lower.slice(2, 4), lower];
-  }
+  if (lower.length <= 2) return [String(lower.length), lower];
+  if (lower.length === 3) return ["3", lower[0], lower];
+  return [lower.slice(0, 2), lower.slice(2, 4), lower];
 }

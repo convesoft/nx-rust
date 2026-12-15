@@ -21,48 +21,27 @@ import { dirname, join } from "node:path";
 import { CargoCall, CargoWrapper } from "./cargo-wrapper";
 import { loadsCompiledPlugin, pluginEntry, pluginPackage } from "./compiled-plugin";
 import { testEnvironment } from "./environment";
-import { testRunSocketFolder } from "./test-run";
-import { fakeNxPackage } from "./nx-package";
+import { repositoryFiles } from "./files";
 import { copyFixture, FileChanges, FixtureName, pluginPackageName } from "./fixtures";
+import { fakeNxPackage } from "./nx-package";
+import { testRunSocketFolder } from "./test-run";
 
-/** The project graph that Nx built for a fixture, arranged for comparison. */
 export interface FixtureGraph {
-  /** Each project's configuration, by project name. */
   projects: Record<string, ProjectConfiguration>;
-  /** Every edge, sorted by source, target and type. */
   dependencies: ProjectGraphDependency[];
-  /** External nodes, by name. */
   externalNodes: Record<string, ProjectGraphExternalNode>;
 }
 
-/** What Nx computed for a task's cache key. */
 export interface TaskHash {
   value: string;
-  /** The hash of each input, as Nx reports it. */
   details: Record<string, unknown>;
 }
 
-/** What a hash computation sees besides the files. */
-export interface HashOptions {
-  /** Environment variables to set; `undefined` removes one. */
-  env?: Record<string, string | undefined>;
-  /** Options as `nx run project:target --name=value` passes them. */
-  overrides?: Record<string, unknown>;
-}
-
-/** Graph creation failed. The message holds every error Nx and the plugins reported. */
 export class GraphCreationError extends Error {
   constructor(
     message: string,
-    /** The cargo invocations up to the failure, relative to the workspace root. */
     readonly cargoCalls: CargoCall[],
-    /**
-     * The message of each error that Nx or a plugin raised, without the
-     * errors that Nx wraps around it, such as the heading of a plugin whose
-     * `createNodes` failed.
-     */
     readonly errors: string[] = [],
-    /** What Nx and the plugins printed before graph creation failed. */
     readonly output = "",
   ) {
     super(message);
@@ -71,15 +50,11 @@ export class GraphCreationError extends Error {
 }
 
 const inspectScript = join(__dirname, "inspect-workspace.cjs");
-
-// The Nx package of this repository, which every workspace links to.
 const nxPackage = dirname(require.resolve("nx/package.json"));
 const nxBin: string = JSON.parse(readFileSync(join(nxPackage, "package.json"), "utf8")).bin.nx;
-
-/** What a program writes to switch the terminal to its alternate screen, as Nx's terminal UI does. */
 const alternateScreen = "\x1b[?1049h";
+const workspaceSkippedEntries = new Set([".git", "node_modules", ".nx"]);
 
-/** What inspect-workspace.cjs writes. */
 interface InspectResult {
   ok: boolean;
   error?: string;
@@ -91,27 +66,9 @@ interface InspectResult {
   globbed?: string[];
 }
 
-/**
- * A copy of a fixture in a temporary folder, set up as an Nx workspace that
- * loads the plugin ({@link pluginEntry}: the test run's compiled copy, or the
- * TypeScript source without one), with a {@link CargoWrapper} that sees every
- * cargo invocation of the commands the harness runs there. Its
- * `node_modules`, which Nx ignores, links to this repository's Nx and to the
- * plugin's package ({@link pluginPackage}), where Nx finds the executors and
- * `nx g` the generators, and holds a copy of the wrapper in `.bin`, ahead of
- * Node's folder on the `PATH` that `nx:run-commands` builds for its tasks.
- *
- * Its Nx keeps its sockets in a folder of their own ({@link socketFolder}),
- * and loads the plugins into its own process unless a command asks for
- * plugin workers or the daemon ({@link pluginsInNxProcess}).
- *
- * Remove it with {@link FixtureWorkspace.remove} when the test is done.
- * Setting `NX_RUST_KEEP_FIXTURES=1` keeps every workspace for inspection.
- */
+/** Temporary copy of a fixture wired to the plugin, Nx, and a logging {@link CargoWrapper}. */
 export class FixtureWorkspace {
-  /** The repository root of the copy. */
   readonly root: string;
-  /** The wrapper that logs the cargo invocations in this workspace. */
   readonly cargo: CargoWrapper;
   private requests = 0;
   private customNx = false;
@@ -125,14 +82,8 @@ export class FixtureWorkspace {
     this.cargo = CargoWrapper.install(join(base, "cargo"));
   }
 
-  /**
-   * Copies `fixture` into a new temporary folder.
-   *
-   * @param files Changes applied in order on top of the fixture.
-   */
   static create(fixture: FixtureName, ...files: (FileChanges | undefined)[]): FixtureWorkspace {
-    // The real path, so that it matches what cargo and Nx report on macOS,
-    // where the temporary folder is reached through a symbolic link.
+    // Use realpath so paths match what cargo and Nx report on macOS where tmpdir is symlinked.
     const base = realpathSync(mkdtempSync(join(tmpdir(), `nx-rust-${fixture}-`)));
     const sockets = socketFolder();
     try {
@@ -140,28 +91,17 @@ export class FixtureWorkspace {
       workspace.reset(...files);
       return workspace;
     } catch (error) {
-      // The caller gets no workspace to remove.
       for (const folder of [base, sockets]) {
-        if (folder !== undefined) {
-          rmSync(folder, { recursive: true, force: true });
-        }
+        if (folder !== undefined) rmSync(folder, { recursive: true, force: true });
       }
       throw error;
     }
   }
 
-  /**
-   * Puts the fixture back at the same path, with `files` applied, and
-   * forgets the logged cargo invocations. Nothing of an earlier state is
-   * left, not even Nx's workspace data.
-   */
   reset(...files: (FileChanges | undefined)[]): void {
     this.customNx = false;
     rmSync(this.root, { recursive: true, force: true });
-    // Nx compiles a TypeScript plugin, such as the plugin's source or the
-    // discovery probe, only where the workspace root has a tsconfig; this one
-    // compiles it as the plugin's build does. It comes before `files`, so
-    // that a test can replace it.
+    // Nx needs a root tsconfig to compile TS plugins (source plugin or discovery probe); placed before `files` so tests can override it.
     const tsconfig = {
       "tsconfig.base.json": `${JSON.stringify({ extends: join(__dirname, "..", "..", "tsconfig.lib.json") }, null, 2)}\n`,
     };
@@ -172,22 +112,12 @@ export class FixtureWorkspace {
     const modules = join(this.root, "node_modules");
     this.cargo.placeIn(join(modules, ".bin"));
     symlinkSync(nxPackage, join(modules, "nx"), "dir");
-    // Lets Nx find the executors of the plugin's targets and
-    // `nx g @convesoft/nx-rust:<generator>` the generators, in the package
-    // whose entry point nx.json names.
     const pluginLink = join(modules, ...pluginPackageName.split("/"));
     mkdirSync(dirname(pluginLink), { recursive: true });
     symlinkSync(pluginPackage(), pluginLink, "dir");
     this.cargo.clear();
   }
 
-  /**
-   * Makes the workspace's Nx report `version`, as if it had been installed:
-   * `node_modules/nx` then links to a copy of this repository's Nx that
-   * gives that version ({@link fakeNxPackage}). The commands of
-   * {@link FixtureWorkspace.nx} and the graph of {@link FixtureWorkspace.graph}
-   * run that copy. {@link FixtureWorkspace.reset} links the real Nx again.
-   */
   useNx(version: string): void {
     this.customNx = true;
     const copy = join(this.base, `nx-${version}`);
@@ -197,57 +127,23 @@ export class FixtureWorkspace {
     symlinkSync(nx, link, "dir");
   }
 
-  /** What the Nx daemon of this workspace has written to its log, or "" without one. */
   daemonLog(): string {
     const log = join(this.root, ".nx", "workspace-data", "d", "daemon.log");
     return existsSync(log) ? readFileSync(log, "utf8") : "";
   }
 
-  /** The cargo invocations logged so far, relative to the workspace root. */
   cargoCalls(): CargoCall[] {
     return this.cargo.calls(this.root);
   }
 
-  /**
-   * File contents by repository-relative path, excluding the root `.git`
-   * entry and the root `node_modules` and `.nx` folders.
-   */
-  files(folder = ""): Record<string, string> {
-    const files: Record<string, string> = {};
-    for (const entry of readdirSync(join(this.root, folder), { withFileTypes: true })) {
-      const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
-      if (path === ".git") {
-        continue;
-      }
-      if (entry.isDirectory()) {
-        if (path !== "node_modules" && path !== ".nx") {
-          Object.assign(files, this.files(path));
-        }
-      } else {
-        files[path] = readFileSync(join(this.root, path), "utf8");
-      }
-    }
-    return files;
+  files(): Record<string, string> {
+    return Object.fromEntries(repositoryFiles(this.root, workspaceSkippedEntries));
   }
 
-  /**
-   * Creates the project graph as `nx graph` does.
-   *
-   * @throws {GraphCreationError} When Nx or the plugin fails.
-   */
   async graph(env: Record<string, string | undefined> = {}): Promise<FixtureGraph> {
     return (await this.graphWithOutput(env)).graph;
   }
 
-  /**
-   * Creates the project graph as {@link FixtureWorkspace.graph} does and
-   * returns it with what graph creation printed, such as the warnings of the
-   * plugins: one Nx process, where
-   * `nx show projects` for the output and {@link FixtureWorkspace.graph} for
-   * the graph would start two on the same files.
-   *
-   * @throws {GraphCreationError} When Nx or the plugin fails.
-   */
   async graphWithOutput(
     env: Record<string, string | undefined> = {},
   ): Promise<{ graph: FixtureGraph; output: string }> {
@@ -258,13 +154,13 @@ export class FixtureWorkspace {
     return { graph: arrangeGraph(result.graph), output };
   }
 
-  /**
-   * Hashes tasks with Nx's own task hasher, as `nx run` would before running
-   * them. Each task gets the task graph that `nx run project:target` builds.
-   *
-   * @param tasks Task ids such as `api:test` or `api:build:release`.
-   */
-  async hashTasks(tasks: string[], options: HashOptions = {}): Promise<Record<string, TaskHash>> {
+  async hashTasks(
+    tasks: string[],
+    options: {
+      env?: Record<string, string | undefined>;
+      overrides?: Record<string, unknown>;
+    } = {},
+  ): Promise<Record<string, TaskHash>> {
     const result = await this.inspect(
       { command: "hash", tasks, overrides: options.overrides ?? {} },
       options.env ?? {},
@@ -275,11 +171,6 @@ export class FixtureWorkspace {
     return result.hashes;
   }
 
-  /**
-   * The files that Nx hashes for each of `tasks`, by their paths relative to
-   * the repository root, as its `HashPlanInspector` lists them, without the
-   * daemon.
-   */
   async taskFiles(tasks: string[]): Promise<Record<string, string[]>> {
     const result = await this.inspect({ command: "files", tasks }, { NX_DAEMON: "false" });
     if (!result.ok || result.files === undefined) {
@@ -290,10 +181,6 @@ export class FixtureWorkspace {
     return result.files;
   }
 
-  /**
-   * The commands of the runtime inputs of each of `tasks`, as Nx's
-   * `HashPlanInspector` lists them, without the daemon.
-   */
   async taskRuntimeInputs(tasks: string[]): Promise<Record<string, string[]>> {
     const result = await this.inspect({ command: "runtime", tasks }, { NX_DAEMON: "false" });
     if (!result.ok || result.runtime === undefined) {
@@ -304,11 +191,6 @@ export class FixtureWorkspace {
     return result.runtime;
   }
 
-  /**
-   * The files of the workspace that Nx's own glob, the engine of its
-   * filesets, finds for `globs`, whatever project holds them, by their paths
-   * relative to the repository root. No project graph is created for it.
-   */
   async glob(globs: string[]): Promise<string[]> {
     const result = await this.inspect({ command: "glob", globs }, { NX_DAEMON: "false" });
     if (!result.ok || result.globbed === undefined) {
@@ -319,14 +201,6 @@ export class FixtureWorkspace {
     return result.globbed;
   }
 
-  /**
-   * Runs the Nx command line in the workspace, such as
-   * `nx(["run", "api:test", "--skip-nx-cache"])`, and returns its exit status
-   * and output.
-   *
-   * @param env Environment variables to set; `undefined` removes one.
-   * @param cwd The folder to run Nx in, relative to the workspace root.
-   */
   nx(
     args: string[],
     env: Record<string, string | undefined> = {},
@@ -336,42 +210,15 @@ export class FixtureWorkspace {
     const cli = existsSync(wrapper) ? wrapper : join(this.root, "node_modules", "nx", nxBin);
     return run(process.execPath, [cli, ...args], {
       cwd: join(this.root, cwd),
-      // INIT_CWD, which the package manager of an outer run sets, would
-      // override the folder for Nx's generators.
+      // Unset INIT_CWD from outer package manager so Nx generators use cwd.
       env: this.environment({ NX_TUI: "false", INIT_CWD: undefined, ...env }),
     });
   }
 
   /**
-   * Runs the Nx command line as {@link nx} does, but in a pseudo-terminal of
-   * its own, as in a terminal: through util-linux's `script -qfec <command>
-   * /dev/null`, which needs no terminal around the test and no dependency.
-   * Nx then sees a terminal on its standard streams, so that the dynamic
-   * output style and the terminal UI run as for a user. coreutils' `timeout`
-   * stops the command after `seconds`, so that nothing waits forever.
-   *
-   * It runs on Linux only: macOS's `script` takes other arguments, and macOS
-   * has no `timeout`. In a terminal, Nx 24 asks whether to share usage data
-   * unless nx.json sets `analytics` (`ensureAnalyticsPreferenceSet`), and
-   * then waits for an answer, so the fixture's nx.json has to set it.
-   *
-   * The command gets `TERM=xterm-256color`, as from a terminal emulator,
-   * unless `env` sets `TERM`: with `TERM` unset or `dumb`, Nx 24.0.6's
-   * terminal UI shows every task done and stays open, whatever
-   * `--tui-auto-exit` says.
-   * `script` gives the terminal no size, with which Nx 24.0.6 does not start
-   * its terminal UI where `--tui` or the `dynamic` style asks for it and runs
-   * another output style: with `--tui` it warns that the terminal UI is "not
-   * supported in this environment", with `dynamic` it prints nothing, so
-   * that only the missing alternate screen shows it (`terminalUi`). With
-   * `NX_TUI_SKIP_CAPABILITY_CHECK=true` its pseudo-terminal panics. Pass
-   * `size` to have `stty` give the terminal one before Nx starts; the
-   * terminal UI then exits by itself once every task has ended, after the
-   * countdown of `--tui-auto-exit`, 3 seconds without it.
-   *
-   * @returns The exit status, the output, and whether Nx started its
-   *   terminal UI, which switches to the terminal's alternate screen.
-   * @throws {Error} On another system, or where nx.json does not set `analytics`.
+   * Runs Nx in a Linux pseudo-terminal (`timeout` + util-linux `script`).
+   * Requires boolean `analytics` in `nx.json` so Nx 24 does not block on an interactive prompt;
+   * sets `TERM=xterm-256color` so Nx's TUI auto-exits, and optional `stty` `size` to enable TUI.
    */
   async nxInTerminal(
     args: string[],
@@ -409,11 +256,6 @@ export class FixtureWorkspace {
     return { status, output, terminalUi: output.includes(alternateScreen) };
   }
 
-  /**
-   * Deletes the workspace and the cargo wrapper, unless `NX_RUST_KEEP_FIXTURES`
-   * is set, and the folder for its sockets once the processes of its Nx have
-   * stopped ({@link removeSocketFolder}).
-   */
   remove(): void {
     if (this.sockets !== undefined) {
       removeSocketFolder(this.sockets);
@@ -425,7 +267,6 @@ export class FixtureWorkspace {
     rmSync(this.base, { recursive: true, force: true });
   }
 
-  // Runs inspect-workspace.cjs in the workspace and returns its result.
   private async inspect(
     request: { command: string } & Record<string, unknown>,
     env: Record<string, string | undefined>,
@@ -433,10 +274,8 @@ export class FixtureWorkspace {
     return (await this.inspectWithOutput(request, env)).result;
   }
 
-  // Runs inspect-workspace.cjs in the workspace and returns its result with
-  // what the process printed. Eligible non-daemon, non-isolated calls run in a
-  // persistent worker process per Jest worker; special cases (fake Nx, daemon,
-  // isolated plugin workers, custom plugins, .nx/installation) run one-shot.
+  // Eligible non-daemon, non-isolated calls reuse a persistent worker per Jest worker;
+  // special cases (fake Nx, daemon, isolated plugin workers, custom plugins, .nx/installation) run one-shot.
   private async inspectWithOutput(
     request: { command: string } & Record<string, unknown>,
     env: Record<string, string | undefined>,
@@ -464,11 +303,8 @@ export class FixtureWorkspace {
     return { result: JSON.parse(readFileSync(resultFile, "utf8")), output };
   }
 
-  // The environment of every command the harness runs in the workspace.
   private environment(env: Record<string, string | undefined>): NodeJS.ProcessEnv {
-    // The plugin's source and the discovery probe are CommonJS written in
-    // TypeScript, which Node's own type stripping cannot load; Nx then uses
-    // swc instead.
+    // Source plugin and discovery probe are CJS TypeScript, which Node type stripping cannot load; force swc.
     const base = testEnvironment({
       NX_PREFER_NODE_STRIP_TYPES: "false",
       NX_SOCKET_DIR: this.sockets,
@@ -476,14 +312,12 @@ export class FixtureWorkspace {
       ...env,
     });
     if (loadsCompiledPlugin()) {
-      // Stack traces of the compiled plugin name the lines of its source.
       base.NODE_OPTIONS = [base.NODE_OPTIONS, "--enable-source-maps"].filter(Boolean).join(" ");
     }
     return this.cargo.environment(base);
   }
 }
 
-/** A project graph as {@link FixtureGraph} arranges it for comparison. */
 function arrangeGraph(graph: ProjectGraph): FixtureGraph {
   return {
     projects: Object.fromEntries(
@@ -501,91 +335,32 @@ function arrangeGraph(graph: ProjectGraph): FixtureGraph {
   };
 }
 
-/**
- * The variables that have a fixture's Nx run its plugins as Nx does by
- * default, each entry of `nx.json` in a plugin worker of its own, where
- * {@link pluginsInNxProcess} would load them into Nx's own process. A test
- * passes them to keep a case in the default mode beside the same case with
- * the daemon or without plugin isolation.
- */
+/** Env override to keep Nx's default isolated plugin workers alongside in-process runs. */
 export const pluginWorkers: Readonly<Record<string, string>> = { NX_ISOLATE_PLUGINS: "true" };
 
-/**
- * `NX_ISOLATE_PLUGINS=false` for a command whose variables set neither it nor
- * `NX_DAEMON=true`: Nx then loads the plugins into its own process instead of
- * starting a plugin worker for each entry of `nx.json`, which took about
- * 200 ms of each graph creation. Besides that choice, Nx 24 reads the
- * variable only where it runs a `preTasksExecution` hook, to carry the
- * changes that the hook makes to `process.env` from a worker to the `nx`
- * process; in Nx's own process the hook makes them there directly, and the
- * tasks get them either way.
- *
- * The daemon keeps Nx's default, and so do the cases that pass
- * {@link pluginWorkers}, and the end-to-end tests, whose commands do not run
- * through this harness.
- */
+// Load plugins in Nx's own process unless daemon or caller explicitly sets NX_ISOLATE_PLUGINS (~200 ms faster per graph).
 function pluginsInNxProcess(env: Record<string, string | undefined>): Record<string, string> {
   return env.NX_DAEMON === "true" || "NX_ISOLATE_PLUGINS" in env
     ? {}
     : { NX_ISOLATE_PLUGINS: "false" };
 }
 
-/** The longest name Nx gives a socket, as in `p<pid>-<counter>-<8 hex digits>.sock`. */
 const socketNameLength = 32;
-/** The longest path of a Unix socket on macOS; Linux allows 107 bytes. */
+// macOS Unix socket path limit (Linux allows 107).
 const socketPathLimit = 103;
 
-/**
- * A new folder for the sockets of one workspace's Nx, in the test run's
- * socket folder ({@link testRunSocketFolder}), or `undefined` where the run
- * has none and Nx uses its own.
- *
- * Nx names the folder it uses by default after the workspace root and never
- * removes it, so that every fixture would leave one behind in
- * `/tmp/.nx/<uid>/sockets`. It does not let workspaces share a folder.
- * {@link FixtureWorkspace.remove} removes the folder
- * ({@link removeSocketFolder}), and the end of the test run removes what is
- * left where that ran out of time.
- */
 function socketFolder(): string | undefined {
   const parent = testRunSocketFolder();
-  if (parent === undefined) {
-    return undefined;
-  }
+  if (parent === undefined) return undefined;
   const folder = mkdtempSync(join(parent, "w-"));
-  if (folder.length + 1 + socketNameLength <= socketPathLimit) {
-    return folder;
-  }
+  if (folder.length + 1 + socketNameLength <= socketPathLimit) return folder;
   rmSync(folder, { recursive: true, force: true });
   return undefined;
 }
 
-/**
- * How long {@link removeSocketFolder} waits for the processes of a fixture's
- * Nx to stop. In a full unit run under a load average of about 20, none was
- * left a second after its command.
- */
 const socketWait = 5_000;
 
-/**
- * Removes a fixture's socket folder ({@link socketFolder}) once no process
- * listens there any more, or after {@link socketWait} at the latest.
- *
- * Nx starts its plugin workers and its daemon detached, and they outlive the
- * command that ends them by up to a second: a plugin worker stops when the
- * connection to its `nx` process ends, and a daemon after
- * `nx daemon --stop` has returned. Each removes its socket on the way out,
- * and the daemon the whole folder, which is its `NX_SOCKET_DIR`; a folder
- * without entries therefore has no process listening there. Removing it
- * earlier races with them: `rmSync` returns without an error but leaves the
- * folder, emptied, when another process removes one of its entries at the
- * same moment (Node 26.12), which is why it is repeated while the folder is
- * still there; and a process that asks Nx for a socket path after the
- * removal creates the folder again.
- *
- * Without a socket in it, as for the commands that load the plugins into
- * Nx's own process, the folder goes at once.
- */
+// Detached Nx workers/daemons remove their sockets up to ~1s after exit; retry rmSync if concurrent unlink leaves an empty dir.
 function removeSocketFolder(folder: string): void {
   const deadline = Date.now() + socketWait;
   while (holdsEntries(folder) && Date.now() < deadline) {
@@ -598,7 +373,6 @@ function removeSocketFolder(folder: string): void {
   }
 }
 
-/** Whether `folder` exists and has entries. */
 function holdsEntries(folder: string): boolean {
   try {
     return readdirSync(folder).length > 0;
@@ -607,21 +381,10 @@ function holdsEntries(folder: string): boolean {
   }
 }
 
-/**
- * Blocks the test process for `milliseconds`, for
- * {@link FixtureWorkspace.remove}, which the tests call without awaiting
- * anything.
- */
 function pause(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
 }
 
-/**
- * Loads a fixture through the plugin and returns the graph Nx built for it,
- * together with the cargo invocations that building it took.
- *
- * @throws {GraphCreationError} When Nx or the plugin fails.
- */
 export async function loadFixtureGraph(
   fixture: FixtureName,
   options: { files?: FileChanges; env?: Record<string, string | undefined> } = {},
@@ -635,14 +398,8 @@ export async function loadFixtureGraph(
   }
 }
 
-// ESC, `[`, parameters and `m`; built from the character code, because a
-// control character in a regular expression literal reads as a mistake.
 const colourCode = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
-/**
- * `text` without the colour codes that Nx writes into the output of every
- * command that the harness runs ({@link testEnvironment}).
- */
 export function withoutColours(text: string): string {
   return text.replace(colourCode, "");
 }
@@ -679,8 +436,7 @@ interface InspectWorkerState {
 const inspectWorkerKey = Symbol.for("@convesoft/nx-rust.test.inspectWorker");
 
 function inspectWorkerState(): InspectWorkerState {
-  // Jest gives each spec file its own VM globalThis while sharing `process`
-  // across the worker, so hang the per-worker singleton on `process`.
+  // Jest gives each spec file its own VM globalThis while sharing `process` across the worker.
   const holder = process as unknown as Record<symbol, InspectWorkerState | undefined>;
   let state = holder[inspectWorkerKey];
   if (state === undefined) {
@@ -710,13 +466,9 @@ function canUseInspectWorker(
   ) {
     return false;
   }
-  if (request.command === "glob") {
-    return true;
-  }
+  if (request.command === "glob") return true;
   const nxJsonPath = join(root, "nx.json");
-  if (!existsSync(nxJsonPath)) {
-    return false;
-  }
+  if (!existsSync(nxJsonPath)) return false;
   try {
     const nxJson = JSON.parse(readFileSync(nxJsonPath, "utf8")) as {
       cacheDirectory?: unknown;
@@ -729,14 +481,10 @@ function canUseInspectWorker(
     const entry = pluginEntry();
     const plugins = nxJson.plugins;
     if (plugins !== undefined) {
-      if (!Array.isArray(plugins)) {
-        return false;
-      }
+      if (!Array.isArray(plugins)) return false;
       for (const item of plugins) {
         const plugin = typeof item === "string" ? item : (item as { plugin?: unknown })?.plugin;
-        if (plugin !== entry) {
-          return false;
-        }
+        if (plugin !== entry) return false;
       }
     }
     return true;
@@ -771,16 +519,12 @@ function ensureInspectWorker(): ChildProcess {
     const entry = state.pending.get(reply.id);
     if (entry !== undefined) {
       state.pending.delete(reply.id);
-      if (state.pending.size === 0) {
-        setWorkerRef(child, false);
-      }
+      if (state.pending.size === 0) setWorkerRef(child, false);
       entry.resolve({ result: reply.result, output: reply.output });
     }
   });
   const failAll = (reason: string) => {
-    if (state.worker === child) {
-      state.worker = undefined;
-    }
+    if (state.worker === child) state.worker = undefined;
     for (const [id, entry] of state.pending) {
       state.pending.delete(id);
       entry.reject(new Error(reason));
@@ -793,9 +537,7 @@ function ensureInspectWorker(): ChildProcess {
   if (!state.exitHookRegistered) {
     state.exitHookRegistered = true;
     const shutdown = () => {
-      if (state.worker !== undefined && state.worker.exitCode === null) {
-        state.worker.kill();
-      }
+      if (state.worker !== undefined && state.worker.exitCode === null) state.worker.kill();
     };
     process.once("beforeExit", shutdown);
     process.once("exit", shutdown);

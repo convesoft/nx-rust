@@ -2,38 +2,20 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { errorCode, formatList, isRecord, messageOf } from "../common";
 import { recordedProbe } from "../graph/script-input";
-import { describeList } from "./cargo-output";
 import type { CargoTargetOptions } from "./command";
 
-// The record of the context in which a coverage baseline was collected
-// (`ADR-AFFECTED-BASELINE-CONTEXT`): the collection target
-// writes it beside cargo-affected's database, and the test executor
-// compares it with the group's context before it trusts a report. Both use
-// this module, so that they read and write one format.
-
-/** The record's file in a workspace root. */
 export const contextRecordFile = join("target", "affected", "nx-rust-context.json");
 
-/**
- * The prefixes of the variables that the toolchain input of `test` with the
- * nextest runner prints, apart from `CARGO_TARGET_DIR`, which
- * says where the artifacts go and not what they are.
- */
+// Prefixes hashed by nextest's toolchain input (`CARGO_TARGET_DIR` excluded: artifact path only).
 export const contextVariablePrefixes = ["CARGO_PROFILE_", "CARGO_TARGET_", "NEXTEST_"] as const;
 
-/**
- * Variables that a `test` task hashes and that change nothing that cargo
- * compiles or a test reads: Nx's key for its cloud cache, and the plugin's
- * mark of a run that excludes task dependencies.
- */
+// Hashed by Nx/plugin without affecting compilation or test behavior.
 const notContext = new Set(["NX_CLOUD_ENCRYPTION_KEY", "NX_RUST_RUN_ID"]);
 
-/** The context of a collection or of a test run. */
 export interface BaselineContext {
-  /** The format's version: 2 since the record holds the runtime inputs. */
   version: 2;
-  /** The cargo options that change what is compiled or run. */
   cargo: {
     features: string[];
     allFeatures: boolean;
@@ -41,43 +23,22 @@ export interface BaselineContext {
     profile: string | null;
     target: string | null;
   };
-  /** The target triple that cargo builds for. */
   triple: string;
-  /** For each environment input, the SHA-256 of its value, or `null` where it is unset. */
   env: Record<string, string | null>;
-  /**
-   * For each runtime input of the `test` tasks but the test mode's own, by
-   * its command, the SHA-256 of what the command prints, as Nx runs it.
-   */
   runtime: Record<string, string>;
 }
 
-/**
- * Whether a runtime input is the plugin's test mode command, which the
- * record leaves out: its output is the mode and the baseline, which the key
- * holds and the selector checks separately.
- */
+// Excluded from context records because the test selector verifies the mode key separately.
 export function isTestModeCommand(command: string): boolean {
   return command.includes("print-test-mode.js");
 }
 
-/**
- * The runtime inputs that a context holds, from the commands of the `test`
- * tasks' runtime inputs as Nx expands them: the declared `runtimeInputs`
- * and the plugin's own, such as the toolchain command, each once, sorted,
- * without the test mode command.
- */
 export function contextRuntimeCommands(commands: Iterable<string>): string[] {
-  const probes = Array.from(commands, (command) => recordedProbe(command)?.command ?? command);
-  return [...new Set(probes)].filter((command) => !isTestModeCommand(command)).sort();
+  return [...new Set(Array.from(commands, (c) => recordedProbe(c)?.command ?? c))]
+    .filter((c) => !isTestModeCommand(c))
+    .sort();
 }
 
-/**
- * The SHA-256 of what each command prints, run as Nx runs a runtime input:
- * through `sh -c` in the repository root with the task's environment; or why one cannot
- * be run, as a command that
- * fails, which Nx cannot hash either.
- */
 export function runtimeContext(
   commands: readonly string[],
   repositoryRoot: string,
@@ -97,12 +58,11 @@ export function runtimeContext(
         problem: `the runtime input \`${command}\` ${run.error === undefined ? `exited with status ${run.status}` : `could not run (${run.error.message})`}, so the plugin cannot compare it with the baseline's`,
       };
     }
-    runtime[command] = createHash("sha256").update(run.stdout).digest("hex");
+    runtime[command] = sha256(run.stdout);
   }
   return { runtime };
 }
 
-/** The cargo options of `options` that the record holds, in a fixed form. */
 export function cargoContext(options: CargoTargetOptions): BaselineContext["cargo"] {
   return {
     features: [...new Set(options.features ?? [])].sort(),
@@ -113,13 +73,6 @@ export function cargoContext(options: CargoTargetOptions): BaselineContext["carg
   };
 }
 
-/**
- * The names of the environment inputs that a context holds: `names`, the
- * environment inputs of the `test` tasks as Nx expands them, and every
- * variable of `env` whose name starts with one of
- * {@link contextVariablePrefixes}, without the variables that change
- * nothing that is compiled or run.
- */
 export function contextVariables(names: Iterable<string>, env: NodeJS.ProcessEnv): string[] {
   const all = new Set<string>(names);
   for (const name of Object.keys(env)) {
@@ -134,91 +87,97 @@ export function contextVariables(names: Iterable<string>, env: NodeJS.ProcessEnv
   return [...all].filter((name) => !notContext.has(name)).sort();
 }
 
-/** The SHA-256 of each variable's value in `env`, `null` for an unset one. */
 export function environmentContext(
   names: readonly string[],
   env: NodeJS.ProcessEnv,
 ): Record<string, string | null> {
   return Object.fromEntries(
-    names.map((name) => {
-      const value = env[name];
-      return [name, value === undefined ? null : createHash("sha256").update(value).digest("hex")];
-    }),
+    names.map((name) => [name, env[name] === undefined ? null : sha256(env[name])]),
   );
 }
 
-/** Writes the record into the workspace root, for the collection target and the tests. */
+/** Gathers environment and runtime inputs from inspected tasks into a `BaselineContext`. */
+export function buildBaselineContext(
+  options: CargoTargetOptions,
+  triple: string,
+  taskInputs: Iterable<{ environment: readonly string[]; runtime: readonly string[] }>,
+  repositoryRoot: string,
+  env: NodeJS.ProcessEnv,
+): { context: BaselineContext } | { problem: string } {
+  const names = new Set<string>();
+  const commands = new Set<string>();
+  for (const inputs of taskInputs) {
+    for (const name of inputs.environment) names.add(name);
+    for (const command of inputs.runtime) commands.add(command);
+  }
+  // Re-evaluate runtime inputs as Nx hashes them (`ADR-AFFECTED-BASELINE-CONTEXT`).
+  const runtime = runtimeContext(contextRuntimeCommands(commands), repositoryRoot, env);
+  if ("problem" in runtime) return runtime;
+  return {
+    context: {
+      version: 2,
+      cargo: cargoContext(options),
+      triple,
+      env: environmentContext(contextVariables(names, env), env),
+      runtime: runtime.runtime,
+    },
+  };
+}
+
 export function writeContextRecord(workspaceRoot: string, context: BaselineContext): void {
   const file = join(workspaceRoot, contextRecordFile);
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${JSON.stringify(context, null, 2)}\n`);
 }
 
-/** The record in a workspace root, or why there is none that can be read. */
 export function readContextRecord(
   workspaceRoot: string,
 ): { context: BaselineContext } | { problem: string } {
+  const fail = (problem: string) => ({ problem });
   let text: string;
   try {
     text = readFileSync(join(workspaceRoot, contextRecordFile), "utf8");
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? {
-          problem: `the baseline has no record of the context it was collected in (${contextRecordFile}), which the collection target writes after a successful collection`,
-        }
-      : {
-          problem: `the record of the baseline's context, ${contextRecordFile}, cannot be read (${(error as Error).message})`,
-        };
+    return fail(
+      errorCode(error) === "ENOENT"
+        ? `the baseline has no record of the context it was collected in (${contextRecordFile}), which the collection target writes after a successful collection`
+        : `the record of the baseline's context, ${contextRecordFile}, cannot be read (${messageOf(error)})`,
+    );
   }
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return { problem: `the record of the baseline's context, ${contextRecordFile}, is no JSON` };
+    return fail(`the record of the baseline's context, ${contextRecordFile}, is no JSON`);
   }
-  const record = data as (Partial<Omit<BaselineContext, "version">> & { version?: unknown }) | null;
+  const record = isRecord(data) ? data : undefined;
   if (record?.version === 1) {
-    return {
-      problem: `the record of the baseline's context, ${contextRecordFile}, is of the form of version 1, which holds no runtime inputs; collect the baseline again`,
-    };
+    return fail(
+      `the record of the baseline's context, ${contextRecordFile}, is of the form of version 1, which holds no runtime inputs; collect the baseline again`,
+    );
   }
-  const cargo = record?.cargo;
-  const env = record?.env;
-  const runtime = record?.runtime;
+  const cargo = isRecord(record?.cargo) ? record.cargo : undefined;
   if (
     record?.version !== 2 ||
     typeof record.triple !== "string" ||
-    typeof cargo !== "object" ||
-    cargo === null ||
+    cargo === undefined ||
     !Array.isArray(cargo.features) ||
     !cargo.features.every((feature) => typeof feature === "string") ||
     typeof cargo.allFeatures !== "boolean" ||
     typeof cargo.noDefaultFeatures !== "boolean" ||
     !(cargo.profile === null || typeof cargo.profile === "string") ||
     !(cargo.target === null || typeof cargo.target === "string") ||
-    typeof env !== "object" ||
-    env === null ||
-    !Object.values(env).every((value) => value === null || typeof value === "string") ||
-    typeof runtime !== "object" ||
-    runtime === null ||
-    !Object.values(runtime).every((value) => typeof value === "string")
+    !isStringRecord(record.env, true) ||
+    !isStringRecord(record.runtime, false)
   ) {
-    return {
-      problem: `the record of the baseline's context, ${contextRecordFile}, is not of the form that this version of @convesoft/nx-rust writes`,
-    };
+    return fail(
+      `the record of the baseline's context, ${contextRecordFile}, is not of the form that this version of @convesoft/nx-rust writes`,
+    );
   }
-  return { context: record as BaselineContext };
+  return { context: record as unknown as BaselineContext };
 }
 
-/**
- * What differs between the record of a baseline and the group's context, one
- * phrase each, such as "--features (a against b)" or "the variable FOO";
- * empty where they are equal (`ADR-AFFECTED-BASELINE-CONTEXT`). A variable
- * that the group has among its inputs and that the record does not hold, or
- * that has a prefix of {@link contextVariablePrefixes} in either, counts by
- * its value, an unset one being a value of its own; so does a runtime input
- * of the group that the record does not hold, by the hash of its output.
- */
+/** Describes differences between a recorded baseline context and the current run's context. */
 // @mara implements REQ-SELECTION-SAFETY
 // @mara implements ADR-AFFECTED-BASELINE-CONTEXT
 export function contextDifferences(record: BaselineContext, current: BaselineContext): string[] {
@@ -247,7 +206,7 @@ export function contextDifferences(record: BaselineContext, current: BaselineCon
     );
   if (variables.length > 0) {
     differences.push(
-      `the ${variables.length === 1 ? "variable" : "variables"} ${describeList(variables)}`,
+      `the ${variables.length === 1 ? "variable" : "variables"} ${formatList(variables)}`,
     );
   }
   const commands = Object.keys(current.runtime)
@@ -255,21 +214,25 @@ export function contextDifferences(record: BaselineContext, current: BaselineCon
     .filter((command) => record.runtime[command] !== current.runtime[command]);
   if (commands.length > 0) {
     differences.push(
-      `the output of the runtime ${commands.length === 1 ? "input" : "inputs"} ${describeList(commands.map((command) => `\`${command}\``))}`,
+      `the output of the runtime ${commands.length === 1 ? "input" : "inputs"} ${formatList(commands.map((command) => `\`${command}\``))}`,
     );
   }
   return differences;
 }
 
+function isStringRecord(value: unknown, nullable: boolean): boolean {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((v) => typeof v === "string" || (nullable && v === null))
+  );
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
 function show(value: unknown): string {
-  if (value === null || value === false) {
-    return "none";
-  }
-  if (value === true) {
-    return "set";
-  }
-  if (Array.isArray(value)) {
-    return value.length === 0 ? "none" : value.join(",");
-  }
-  return String(value);
+  if (value === null || value === false) return "none";
+  if (value === true) return "set";
+  return Array.isArray(value) ? (value.length === 0 ? "none" : value.join(",")) : String(value);
 }

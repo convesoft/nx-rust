@@ -1,37 +1,9 @@
 "use strict";
 
-// The part of the `cargo` wrapper that runs in Node, for the calls that the
-// wrapper's shell script, log-cargo.sh, does not take itself:
-//
-//   node log-cargo.cjs <real cargo> <log file> [cargo arguments...]
-//
-// It appends one JSON line with the folder, the arguments and the recorded
-// variables of this call to the log, then runs the real cargo with the same
-// arguments, folder, standard streams and environment, and exits as cargo did.
-// log-cargo.sh writes the same line and environment for the calls it takes.
-//
-// One change to the environment: the real cargo's folder comes first on PATH.
-// Cargo runs the `rustc` it finds on PATH, and Nx's run-commands puts Node's
-// folder ahead of the inherited PATH, where a system rustc can live. With its
-// own folder first, rustup's cargo runs rustup's rustc, as in a shell that has
-// rustup's folder first.
-//
-// With NX_RUST_TEST_CARGO_VERSION set, for example to 1.90.0, the wrapper
-// pretends to be a Cargo of that version older than 1.91, which the machine
-// need not have: `cargo --version`, `cargo -V` and `cargo version` print the
-// version without running cargo, and the report of `cargo metadata` lacks
-// `build_directory`, as the report of every stable Cargo before 1.91 does.
-// Everything else runs the real cargo.
-//
-// With NX_RUST_TEST_HOLD_CARGO set to `<subcommand>|<folder>`, a call whose
-// first argument is that subcommand is logged, writes `<folder>/held` and
-// waits until `<folder>/release` exists before it runs the real cargo, so
-// that a test can act while a task is between its cache key and its cargo
-// call (holdCargo in cargo-wrapper.ts). With `|after` after the folder, it
-// waits in the same way once the real cargo has ended and before the call
-// exits, so that a test can look at the files while a task's cargo command
-// has run and its task has not ended; and with `|<NAME>=<value>` after
-// that, only a call whose environment has that value holds.
+// Node fallback for log-cargo.sh: logs the call, prepends realCargo's dir to PATH
+// (so cargo finds its matching rustc ahead of nx:run-commands's Node dir), and handles
+// NX_RUST_TEST_CARGO_VERSION (fake old Cargo without build_directory) and
+// NX_RUST_TEST_HOLD_CARGO (`<subcommand>|<folder>[|before|after][|<NAME>=<value>]`).
 
 const { spawn } = require("node:child_process");
 const { appendFileSync, existsSync, writeFileSync } = require("node:fs");

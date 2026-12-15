@@ -1,12 +1,10 @@
 import type { ExecutorContext } from "@nx/devkit";
 import { runExecutor } from "../../graph/targets";
 import type { CargoTargetOptions } from "../command";
+import { declaredOptionsOf } from "../declared-options";
 import { runTask } from "../task";
 import type { PluginExecutor } from "../task-guards";
-import { declaredOptionsOf } from "../declared-options";
 
-// The executor, with the options of its schema, read where graph creation
-// reads them (`declaredExecutorOptions`).
 const executor: PluginExecutor = {
   name: runExecutor,
   shortName: "run",
@@ -14,13 +12,7 @@ const executor: PluginExecutor = {
   serves: (target) => target === "run",
 };
 
-/**
- * The executor of `run`, `@convesoft/nx-rust:run`, which has no batch
- * implementation: `cargo run` accepts one package only, and Nx would hand
- * every task of an executor with one to a single batch.
- * The binary gets the words of the `args` option and the arguments after
- * `--` on the command line.
- */
+// No batch implementation because `cargo run` accepts only one package.
 // @mara implements REQ-INFERRED-TARGETS
 export default function run(
   options: CargoTargetOptions,

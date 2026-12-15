@@ -1,30 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { errorCode, formatList, messageOf } from "../common";
 import { resolveFromRepository } from "./nx-bridge";
 
-/** The name of the plugin's package. */
 const packageName = "@convesoft/nx-rust";
 
-/**
- * The variable that lets the plugin continue, with a warning, on an Nx major
- * newer than the supported ones, when it is `true` (`REQ-COMPATIBILITY`).
- */
 export const allowUnsupportedNxVariable = "NX_RUST_ALLOW_UNSUPPORTED_NX";
 
-// The plugin's own package.json: two folders up from this file, in the source
-// tree (nx-rust/src/compatibility) and in the built package
-// (dist/nx-rust/src/compatibility) alike.
+// Two folders up in both nx-rust/src/compatibility and dist/nx-rust/src/compatibility.
 const pluginPackageJson = join(__dirname, "..", "..", "package.json");
 
 let supportedMajors: readonly number[] | undefined;
 
-/**
- * The Nx majors that this version of the plugin supports: those that the
- * peer dependency range on `nx` in its `package.json` names.
- *
- * @throws {Error} When the package has no such range, or one that
- *   {@link majorsOfRange} cannot read: the package is broken.
- */
 export function supportedNxMajors(): readonly number[] {
   if (supportedMajors === undefined) {
     let range: unknown;
@@ -41,14 +28,7 @@ export function supportedNxMajors(): readonly number[] {
   return supportedMajors;
 }
 
-/**
- * The majors that a peer dependency range names, such as `[24]` for `^24`
- * or `[24, 25]` for `^24 || ^25.1.0`. Each alternative has to stand for one
- * whole major from some release on: `^24`, `^24.1.0`, `24`, `24.x` or
- * `24.x.x`.
- *
- * @throws {Error} For any other range.
- */
+/** Parses major versions from `||`-separated ranges like `^24`, `^24.1.0`, `24`, `24.x`, `24.x.x`. */
 export function majorsOfRange(range: string): number[] {
   const majors = range.split("||").map((alternative) => {
     const match = /^\^?(\d+)(?:\.(?:\d+|x)){0,2}$/.exec(alternative.trim());
@@ -62,30 +42,14 @@ export function majorsOfRange(range: string): number[] {
 
 /** "Nx 24", "Nx 24 and 25" or "Nx 23, 24 and 25". */
 export function describeNxMajors(majors: readonly number[]): string {
-  const names = majors.map(String);
-  return `Nx ${names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`}`;
+  return `Nx ${formatList(majors.map(String))}`;
 }
 
-/** The Nx installed in a repository. */
 export interface InstalledNx {
-  /** The version that its `package.json` gives, such as `24.0.6`. */
   version: string;
-  /** The major of {@link InstalledNx.version}. */
   major: number;
 }
 
-/**
- * The Nx installed in the repository at `workspaceRoot`: the `nx` package
- * that resolves from there, where Nx itself looks for the installed Nx
- * (`.nx/installation` first, then the repository root), or, where none
- * resolves from there, the `nx` package that resolves from the plugin, its
- * peer dependency. An `nx` package there whose `package.json` cannot be read
- * is an error, not a reason to look elsewhere.
- *
- * @throws {Error} When no `nx` package can be found, or its version cannot
- *   be read. The message names the path, the value found if any, the
- *   supported majors and what to do.
- */
 // @mara implements REQ-DIAGNOSTICS
 export function installedNx(workspaceRoot: string): InstalledNx {
   const unreadable = (problem: string) =>
@@ -123,8 +87,6 @@ export function installedNx(workspaceRoot: string): InstalledNx {
   return { version, major: Number(major) };
 }
 
-// The supported majors in words, or where the plugin's own package is
-// broken, where they would come from.
 function describeSupportedNx(): string {
   try {
     return describeNxMajors(supportedNxMajors());
@@ -133,20 +95,11 @@ function describeSupportedNx(): string {
   }
 }
 
-/** What the plugin does with the installed Nx. */
 export type NxVerdict =
   | { kind: "supported" }
-  /** Stop with this message. */
   | { kind: "error"; message: string }
-  /** Continue after printing this message. */
   | { kind: "warning"; message: string };
 
-/**
- * Whether the plugin runs with `installed`: yes for a supported major; an
- * error for an older one, and for a newer one unless
- * `NX_RUST_ALLOW_UNSUPPORTED_NX` is `true` in `env`, which makes it a
- * warning. The messages name the version found and the supported majors.
- */
 // @mara implements REQ-COMPATIBILITY
 export function nxVerdict(
   installed: InstalledNx,
@@ -197,23 +150,11 @@ export function nxVerdict(
   };
 }
 
-/** The verdict for the Nx installed in the repository at `workspaceRoot`, under `env`. */
 export function nxVerdictFor(workspaceRoot: string, env: NodeJS.ProcessEnv): NxVerdict {
   return nxVerdict(installedNx(workspaceRoot), supportedNxMajors(), env);
 }
 
-/**
- * Stops the plugin from loading when the installed Nx is not supported and
- * {@link nxVerdict} gives an error, so that graph creation fails also where
- * Nx calls none of the plugin's hooks. Nx reads the plugin's `createNodes`
- * when it loads the plugin for an entry of `nx.json`, which calls this. A
- * warning is left to {@link checkNxForGraph}, which prints it once per graph
- * computation.
- *
- * The repository is found as Nx finds it from the folder it runs in.
- *
- * @throws {Error} With the message of the error.
- */
+// Throws on load for unsupported Nx even if no hook runs; warnings are deferred to checkNxForGraph.
 export function checkNxOnLoad(): void {
   const verdict = nxVerdictFor(nxWorkspaceRoot(process.cwd(), process.env), process.env);
   if (verdict.kind === "error") {
@@ -223,20 +164,7 @@ export function checkNxOnLoad(): void {
 
 const warnedComputations = new WeakSet<object>();
 
-/**
- * Checks the installed Nx again for one graph computation, with the
- * environment as it is now: an Nx daemon keeps a loaded plugin when a
- * client's environment changes, and creates the graph again under the new
- * values, so the check made on load does not cover a changed
- * `NX_RUST_ALLOW_UNSUPPORTED_NX`. A warning is printed once per
- * `computation`, which every entry of the plugin in this process shares.
- *
- * @param computation An object that stands for the graph computation.
- * @returns The warning, for every entry, which gives it to each of its
- *   projects, so that their tasks print it and their keys hold it; `undefined` for a
- *   supported Nx.
- * @throws {Error} With the message of an error.
- */
+// Re-checks per graph computation because the Nx daemon keeps loaded plugins across env changes.
 export function checkNxForGraph(workspaceRoot: string, computation: object): string | undefined {
   const verdict = nxVerdictFor(workspaceRoot, process.env);
   if (verdict.kind === "error") {
@@ -252,13 +180,7 @@ export function checkNxForGraph(workspaceRoot: string, computation: object): str
   return verdict.message;
 }
 
-/**
- * The repository root as Nx 24 finds it from `folder`
- * (`workspaceRootInner` in `nx/src/utils/workspace-root`):
- * `NX_WORKSPACE_ROOT_PATH` when set, otherwise the nearest folder upwards
- * with `nx.json`, `nx` or `nx.bat`, otherwise the topmost folder with an
- * installed `nx` below the first one that has none, otherwise `folder`.
- */
+/** Matches Nx 24's `workspaceRootInner` resolution from `folder`. */
 export function nxWorkspaceRoot(folder: string, env: NodeJS.ProcessEnv): string {
   if (env.NX_WORKSPACE_ROOT_PATH) {
     return env.NX_WORKSPACE_ROOT_PATH;
@@ -283,12 +205,7 @@ function brokenPackage(problem: string): Error {
   );
 }
 
-// The first line of an error's message: Node.js adds the require stack to a
-// MODULE_NOT_FOUND error on further lines.
+// Node.js appends the require stack on subsequent lines of MODULE_NOT_FOUND errors.
 function reason(error: unknown): string {
-  return (error instanceof Error ? error.message : String(error)).split("\n")[0];
-}
-
-function errorCode(error: unknown): unknown {
-  return (error as { code?: unknown } | null)?.code;
+  return messageOf(error).split("\n")[0];
 }

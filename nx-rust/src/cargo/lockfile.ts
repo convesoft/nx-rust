@@ -1,32 +1,25 @@
 import { createHash } from "node:crypto";
 import { parse } from "smol-toml";
+import { isRecord, pushMap } from "../common";
 
-/** A package entry of `Cargo.lock`, a `[[package]]` table, as far as the digest reads it. */
 export interface LockfileEntry {
   name: string;
   version: string;
-  /** Where the package comes from; absent for a path package, members included. */
   source?: string;
-  /** The checksum of a registry package. */
   checksum?: string;
-  /** The entry that `[replace]` puts in this one's place, as the lockfile names it. */
   replace?: string;
-  /** The entries this one depends on, as the lockfile writes them: `name`, `name version` or `name version (source)`. */
   dependencies: string[];
 }
 
-/** A package by the name and version that its manifest gives it. */
 export interface PackageVersion {
   name: string;
   version: string;
 }
 
-/** The package entries of a `Cargo.lock`, without `[[patch.unused]]`. */
 export interface Lockfile {
   entries: LockfileEntry[];
 }
 
-/** A `Cargo.lock` that the digest cannot read, or a package that it does not lock. */
 export class LockfileError extends Error {
   constructor(message: string) {
     super(message);
@@ -34,15 +27,7 @@ export class LockfileError extends Error {
   }
 }
 
-/**
- * Reads the package entries of a `Cargo.lock`: the `[[package]]` tables,
- * not the `[[patch.unused]]` ones. A lockfile of the first format keeps the
- * checksums in its `[metadata]` table, under keys such as
- * `checksum ryu 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)`;
- * they are read as the entries' own.
- *
- * @throws {LockfileError} When the text is no TOML or an entry lacks its name or version.
- */
+/** Parses `[[package]]` entries from `Cargo.lock` (including format-1 `[metadata]` checksums). */
 export function parseLockfile(text: string): Lockfile {
   let document: Record<string, unknown>;
   try {
@@ -81,27 +66,11 @@ export function parseLockfile(text: string): Lockfile {
   return { entries };
 }
 
-/**
- * The digest of a member's external dependencies: a SHA-256, in hexadecimal, over the
- * entries that the member's
- * entry reaches in the lockfile's graph.
- *
- * The walk starts at the entry without a source that has the member's name
- * and version, takes every dependency that an entry lists, passes through
- * path packages and follows `replace = …` to the entry it names. Each
- * reachable entry gives one line: its name, version, source, checksum and
- * `replace` value, then its dependency strings as the lockfile writes them,
- * in byte order, all joined by tab characters, with an empty field for a
- * value the entry lacks. The digest is the SHA-256 of these lines in byte
- * order, each ended by a line feed, in UTF-8.
- *
- * @throws {LockfileError} When the lockfile has no entry for the member, or
- *   a dependency string or `replace` value names no entry or several.
- */
+/** SHA-256 hex digest over all lockfile entries reachable from `member` (byte-sorted tab lines). */
 // @mara implements REQ-EXTERNAL-DEPS
 export function memberDigest(lockfile: Lockfile, member: PackageVersion): string {
   const reached = reachedEntries(lockfile, member);
-  const lines = [...reached].map((entry) =>
+  const lines = reached.map((entry) =>
     [
       entry.name,
       entry.version,
@@ -118,18 +87,11 @@ export function memberDigest(lockfile: Lockfile, member: PackageVersion): string
   return hash.digest("hex");
 }
 
-/**
- * The entries that a member's entry reaches in the lockfile's graph, its own
- * first: the walk of {@link memberDigest}, which takes every dependency that
- * an entry lists, whatever its platform or the features that bring it,
- * passes through path packages and follows `replace = …`.
- *
- * @throws {LockfileError} As {@link memberDigest} does.
- */
+/** All lockfile entries reachable from `member` via `dependencies` and `replace`, starting with `member`. */
 export function reachedEntries(lockfile: Lockfile, member: PackageVersion): LockfileEntry[] {
   const byName = new Map<string, LockfileEntry[]>();
   for (const entry of lockfile.entries) {
-    byName.set(entry.name, [...(byName.get(entry.name) ?? []), entry]);
+    pushMap(byName, entry.name, entry);
   }
   const start = (byName.get(member.name) ?? []).find(
     (entry) => entry.version === member.version && entry.source === undefined,
@@ -141,10 +103,8 @@ export function reachedEntries(lockfile: Lockfile, member: PackageVersion): Lock
   const queue = [start];
   while (queue.length > 0) {
     const entry = queue.shift() as LockfileEntry;
-    const references = [
-      ...entry.dependencies,
-      ...(entry.replace === undefined ? [] : [entry.replace]),
-    ];
+    const references =
+      entry.replace === undefined ? entry.dependencies : [...entry.dependencies, entry.replace];
     for (const reference of references) {
       const target = resolveReference(byName, reference, entry);
       if (!reached.has(target)) {
@@ -156,9 +116,7 @@ export function reachedEntries(lockfile: Lockfile, member: PackageVersion): Lock
   return [...reached];
 }
 
-// The entry that a dependency string or `replace` value of `from` names. A
-// reference without a source that two entries share by name and version
-// means the entry without a source, as cargo writes a path package.
+// A sourceless reference matching two entries with the same name and version resolves to the path entry.
 function resolveReference(
   byName: ReadonlyMap<string, readonly LockfileEntry[]>,
   reference: string,
@@ -200,14 +158,9 @@ function matchesSource(reference: string, source: string | undefined): boolean {
   return commit !== -1 && source.slice(0, commit) === reference;
 }
 
-// The strings sorted by their UTF-8 bytes.
 function sortedBytewise(strings: readonly string[]): string[] {
   return strings
     .map((string) => ({ string, bytes: Buffer.from(string, "utf8") }))
     .sort((a, b) => Buffer.compare(a.bytes, b.bytes))
     .map(({ string }) => string);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

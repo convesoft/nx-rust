@@ -1,23 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { parse } from "smol-toml";
+import { isRecord } from "../../common";
 
-/** The Cargo workspace that a new crate's folder lies in. */
 export interface EnclosingWorkspace {
-  /** The absolute path of the workspace's root manifest. */
   manifest: string;
-  /** The entries of `[workspace] exclude`, as written. */
   exclude: string[];
 }
 
-/**
- * The workspace that will enclose a crate created in `folder`, found as
- * cargo finds it: the nearest `Cargo.toml` above the folder that has a
- * `[workspace]` table. `undefined` when there is none, so that the crate is
- * a standalone crate. A manifest that is not valid TOML is passed over.
- *
- * @param folder The absolute path of the crate's folder.
- */
+/** Nearest ancestor `Cargo.toml` with a `[workspace]` table, or `undefined`. */
 // @mara implements REQ-CRATE-GENERATORS
 export function enclosingWorkspace(folder: string): EnclosingWorkspace | undefined {
   for (let above = dirname(folder); ; above = dirname(above)) {
@@ -35,14 +26,7 @@ export function enclosingWorkspace(folder: string): EnclosingWorkspace | undefin
   }
 }
 
-/**
- * The entry of the workspace's `exclude` that leaves `folder` out of the
- * workspace, or `undefined`. Cargo reads an entry as a path relative to the
- * workspace root, not as a glob, and leaves out every folder at or below
- * it.
- *
- * @param folder The absolute path of the crate's folder.
- */
+/** First `[workspace] exclude` path entry (non-glob) covering `folder`, or `undefined`. */
 export function excludingEntry(workspace: EnclosingWorkspace, folder: string): string | undefined {
   const root = dirname(workspace.manifest);
   return workspace.exclude.find((entry) => {
@@ -54,9 +38,7 @@ export function excludingEntry(workspace: EnclosingWorkspace, folder: string): s
 function readWorkspaceTable(manifest: string): Record<string, unknown> | undefined {
   try {
     const workspace = parse(readFileSync(manifest, "utf8")).workspace;
-    return typeof workspace === "object" && workspace !== null && !Array.isArray(workspace)
-      ? (workspace as Record<string, unknown>)
-      : undefined;
+    return isRecord(workspace) ? workspace : undefined;
   } catch {
     return undefined;
   }

@@ -1,14 +1,14 @@
 import type { Tree } from "@nx/devkit";
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CargoDependency } from "../cargo/metadata";
 import { satisfies } from "../cargo/version-req";
-import { physicalPath, realPath } from "../graph/real-path";
+import { errorCode, isRecord } from "../common";
+import { leavesFolder, physicalPath, realPath } from "../graph/real-path";
 import {
   dependencyEntries,
-  DependencyEntry,
-  isTable,
+  type DependencyEntry,
   parseManifest,
   parsePackageSpec,
   patchEntries,
@@ -16,44 +16,27 @@ import {
   ReleaseError,
   replaceEntries,
   tableName,
-  TomlTable,
+  type TomlTable,
 } from "./manifests";
-import { ReleaseCrate, ReleaseRepository, ReleaseWorkspace, repositoryPath } from "./repository";
+import {
+  type ReleaseCrate,
+  type ReleaseRepository,
+  type ReleaseWorkspace,
+  repositoryPath,
+} from "./repository";
 
-/** A version requirement that names a crate by path, wherever cargo reads one. */
 export interface Requirement {
-  /**
-   * The file that holds it: relative to the repository root with `/` inside
-   * the repository, absolute outside it.
-   */
   file: string;
-  /** Whether the file lies inside the repository, where the version actions may write it. */
   inRepository: boolean;
-  /** The table that holds the entry, as a header would name it, such as `target.'cfg(unix)'.dependencies`. */
   table: string;
-  /** The keys from the document root to the requirement's string. */
   versionPath: string[];
   requirement: string;
-  /** `patch` for a `[patch.<source>]` entry, which never makes a dependent. */
   kind: "normal" | "dev" | "build" | "workspace" | "patch";
-  /** The entry's key. */
   key: string;
-  /** The workspace whose manifest or configuration holds it. */
   workspace: ReleaseWorkspace;
-  /** The member whose manifest holds it, for the entry of a member's dependency table. */
   holder?: ReleaseCrate;
 }
 
-/**
- * Every version requirement on `crate` that names it by the real path of
- * its folder: in the dependency tables of
- * every kind of every member of the repository's workspaces and their
- * `[target.*]` forms, in each root manifest's `[workspace.dependencies]` and
- * `[patch.<source>]` tables, and in the `[patch.<source>]` tables of the
- * Cargo configuration files that cargo reads for each workspace, inside
- * the repository or not. Cargo ignores `[patch]` in a member's manifest, and
- * so do the version actions.
- */
 // @mara implements REQ-RELEASE
 export function requirementsOn(
   tree: Tree,
@@ -76,10 +59,9 @@ export function requirementsOn(
     if (realPath(resolve(base, path)) !== crate.folder) {
       return;
     }
-    const inRepository = !isOutside(file);
     requirements.push({
       file,
-      inRepository,
+      inRepository: !isOutside(file),
       table: tableName({ path: entry.path }),
       versionPath: [...entry.path, "version"],
       requirement: version,
@@ -111,6 +93,7 @@ export function requirementsOn(
           entry.kind === "workspace" ? undefined : holder,
         );
       }
+      // Cargo ignores [patch] in member manifests.
       if (manifest === workspace.rootManifest) {
         for (const entry of patchEntries(document)) {
           add(manifest, base, workspace, entry, "patch");
@@ -118,39 +101,29 @@ export function requirementsOn(
       }
     }
   }
-  for (const [file, workspace] of configFilesOf(repository)) {
-    const relativeFile = repositoryPath(repository.root, file);
-    const document = readDocument(tree, repository, relativeFile);
-    for (const entry of patchEntries(document)) {
-      add(
-        isOutside(relativeFile) ? file : relativeFile,
-        dirname(dirname(file)),
-        workspace,
-        entry,
-        "patch",
-      );
+  const seenConfig = new Set<string>();
+  for (const workspace of repository.workspaces) {
+    for (const file of workspace.configFiles) {
+      if (seenConfig.has(file)) {
+        continue;
+      }
+      seenConfig.add(file);
+      const relativeFile = repositoryPath(repository.root, file);
+      const document = readDocument(tree, repository, relativeFile);
+      for (const entry of patchEntries(document)) {
+        add(
+          isOutside(relativeFile) ? file : relativeFile,
+          dirname(dirname(file)),
+          workspace,
+          entry,
+          "patch",
+        );
+      }
     }
   }
   return requirements;
 }
 
-/**
- * The reasons why `crate` cannot get `newVersion` that no rewritten
- * requirement removes, each as a line for
- * the message:
- *
- * - a `[replace]` entry that replaces a package with the crate's folder:
- *   cargo takes a replacement only with the version that it replaces, and
- *   fails after the bump, while an entry with the new version would be left
- *   unused;
- * - a registry or git requirement that a `[patch]` entry naming the crate
- *   by path redirects to it, which the old version satisfies and the new one
- *   does not: cargo would then take the package from the registry instead,
- *   without an error;
- * - a profile's package table whose specification names the crate with a
- *   version that the new one does not match: cargo would only warn, and the
- *   profile's settings would stop applying to the crate.
- */
 export function blockers(
   tree: Tree,
   repository: ReleaseRepository,
@@ -168,8 +141,6 @@ export function blockers(
   const matchesNew = (version: string) => satisfies(`=${version}`, newVersion) === true;
 
   for (const workspace of repository.workspaces) {
-    // The files whose [patch] and [profile] tables cargo applies to the
-    // workspace: its root manifest and the configuration files it reads.
     const files = [
       {
         file: workspace.rootManifest,
@@ -195,7 +166,8 @@ export function blockers(
       }
     }
     for (const { file, base } of files) {
-      for (const patch of patchEntries(readDocument(tree, repository, file))) {
+      const document = readDocument(tree, repository, file);
+      for (const patch of patchEntries(document)) {
         const path = patch.entry.path;
         if (typeof path !== "string" || realPath(resolve(base, path)) !== crate.folder) {
           continue;
@@ -219,9 +191,7 @@ export function blockers(
           }
         }
       }
-    }
-    for (const { file } of files) {
-      for (const { profile, spec } of profileSpecs(readDocument(tree, repository, file))) {
+      for (const { profile, spec } of profileSpecs(document)) {
         const parsed = parsePackageSpec(spec);
         if (
           names(parsed) &&
@@ -239,32 +209,10 @@ export function blockers(
   return [...new Set(lines)];
 }
 
-/** Each configuration file of the repository's workspaces once, with the first workspace that reads it. */
-function configFilesOf(repository: ReleaseRepository): Map<string, ReleaseWorkspace> {
-  const files = new Map<string, ReleaseWorkspace>();
-  for (const workspace of repository.workspaces) {
-    for (const file of workspace.configFiles) {
-      if (!files.has(file)) {
-        files.set(file, workspace);
-      }
-    }
-  }
-  return files;
-}
-
-// Whether a path relative to the repository root leads outside it.
 function isOutside(path: string): boolean {
   return path === ".." || path.startsWith("../") || path.startsWith("/");
 }
 
-/**
- * A manifest or configuration file as the run sees it: through the run's
- * tree inside the repository ({@link readTreeText}), from disk outside it.
- *
- * @param file Relative to the repository root, or absolute outside it.
- * @throws {ReleaseError} When the file does not exist or cannot be read,
- *   saying which.
- */
 export function readDocument(tree: Tree, repository: ReleaseRepository, file: string): TomlTable {
   if (!isOutside(file)) {
     return parseManifest(readTreeText(tree, file), file);
@@ -278,42 +226,23 @@ export function readDocument(tree: Tree, repository: ReleaseRepository, file: st
   return parseManifest(text, file);
 }
 
-/**
- * The path by which the run reads and writes a file inside the repository
- * in Nx's tree: where the file lies once symbolic links are followed,
- * relative to the real path of the repository root, with `/`. Nx stages the
- * paths that its tree changed, and git keeps a link apart from the file it
- * leads to, so a write through the path of a link would change the file
- * without putting it into the commit. A file that
- * lies outside the repository, which the run does not write, keeps its path.
- *
- * @param file Relative to the repository root.
- */
+// Resolve symlinks relative to the real repo root: Nx stages written tree paths, and git tracks a
+// symlink separately from its target, so writing through a link path would skip staging the file.
 export function treePath(root: string, file: string): string {
   if (isOutside(file)) {
     return file;
   }
   const real = relative(realPath(root), physicalPath(join(root, file)));
-  return real === "" || real === ".." || real.startsWith(`..${sep}`) || isAbsolute(real)
-    ? file
-    : real.split(sep).join("/");
+  return real === "" || leavesFolder(real) ? file : real.split(sep).join("/");
 }
 
-/**
- * The text of a file inside the repository, as the run's tree holds it at
- * the file's {@link treePath}.
- *
- * @param file Relative to the repository root.
- * @throws {ReleaseError} When the file does not exist or cannot be read,
- *   saying which: Nx's tree answers `null` for every file that it cannot
- *   read, so the file is read from disk once more to tell.
- */
 export function readTreeText(tree: Tree, file: string): string {
   const path = treePath(tree.root, file);
   const text = tree.read(path, "utf-8");
   if (text !== null) {
     return text;
   }
+  // Tree.read returns null for both missing and unreadable files; stat/read disk to distinguish.
   try {
     readFileSync(join(tree.root, path));
   } catch (error) {
@@ -324,18 +253,11 @@ export function readTreeText(tree: Tree, file: string): string {
   );
 }
 
-/**
- * Whether a failure to read a file says that the file does not exist. Every
- * other failure, such as a missing permission, says nothing about whether
- * it exists.
- */
 export function isAbsence(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  const code = errorCode(error);
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
-// The error for a file that the run cannot read: that it does not exist only
-// where reading it says so, and otherwise why it cannot be read.
 function readFailure(file: string, error: unknown): ReleaseError {
   return isAbsence(error)
     ? new ReleaseError(
@@ -346,83 +268,70 @@ function readFailure(file: string, error: unknown): ReleaseError {
       );
 }
 
-/** The message of an error, also of one from another realm, as Node's own errors are under Jest. */
+// Reads `.message` without `instanceof Error` so cross-realm Node errors under Jest work too.
 export function errorMessage(error: unknown): string {
   const message = (error as { message?: unknown } | null | undefined)?.message;
   return typeof message === "string" ? message : String(error);
 }
 
-/** An entry of a member's dependency tables, with what it names and writes, its own or inherited. */
 export interface MemberEntry extends DependencyEntry {
-  /** The real path of the folder it names, its own or that of the `[workspace.dependencies]` entry it inherits. */
+  manifest: string;
   folder?: string;
-  /** Its version requirement, its own or that of the entry it inherits. */
   requirement?: string;
-  /** The name of the registry it asks, its own `registry` or that of the entry it inherits. */
   registry?: string;
 }
 
-/**
- * The entries of a member's dependency tables, each with the folder that it
- * names, the requirement that it writes and the registry that it names, in
- * itself or in the `[workspace.dependencies]` entry of the same key that it
- * inherits.
- */
-export function memberEntries(
-  tree: Tree,
-  repository: ReleaseRepository,
-  crate: ReleaseCrate,
+export function resolveMemberEntries(
+  rootManifest: string,
+  crateManifest: string,
+  root: string,
+  read: (file: string) => TomlTable,
 ): MemberEntry[] {
-  const rootManifest = crate.workspace.rootManifest;
   const inherited = new Map(
-    dependencyEntries(readDocument(tree, repository, rootManifest))
+    dependencyEntries(read(rootManifest))
       .filter((entry) => entry.kind === "workspace")
       .map((entry) => [entry.key, entry]),
   );
-  return dependencyEntries(readDocument(tree, repository, crate.manifest))
+  return dependencyEntries(read(crateManifest))
     .filter((entry) => entry.kind !== "workspace")
     .map((entry) => {
       const [source, manifest] =
         entry.entry.workspace === true
           ? [inherited.get(entry.key), rootManifest]
-          : [entry, crate.manifest];
+          : [entry, crateManifest];
       const { path, version, registry } = source?.entry ?? {};
       return {
         ...entry,
+        manifest,
         folder:
-          typeof path === "string"
-            ? realPath(resolve(repository.root, dirname(manifest), path))
-            : undefined,
+          typeof path === "string" ? realPath(resolve(root, dirname(manifest), path)) : undefined,
         requirement: typeof version === "string" ? version : undefined,
         registry: typeof registry === "string" ? registry : undefined,
       };
     });
 }
 
-/**
- * Where a file that the run would write lies, links followed, where that is
- * outside the repository: the real path of the file, or of the deepest
- * folder of it that exists, compared with the real path of the repository
- * root. `undefined` inside.
- *
- * @param file Relative to the repository root.
- */
+export function memberEntries(
+  tree: Tree,
+  repository: ReleaseRepository,
+  crate: ReleaseCrate,
+): MemberEntry[] {
+  return resolveMemberEntries(
+    crate.workspace.rootManifest,
+    crate.manifest,
+    repository.root,
+    (file) => readDocument(tree, repository, file),
+  );
+}
+
 export function outsideDestination(root: string, file: string): string | undefined {
   const destination = realPath(join(root, file));
   const inside = relative(realPath(root), destination);
-  return inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))
-    ? undefined
-    : destination;
+  return inside === "" || !leavesFolder(inside) ? undefined : destination;
 }
 
-/**
- * A source as cargo compares a `[patch]` key with it: `crates-io` for
- * crates.io, otherwise the URL of the git repository or of the registry's
- * index without query, fragment, trailing slashes and `.git`, keeping
- * `sparse+` for a sparse index, because a plain URL does not name a sparse
- * registry for cargo.
- */
-export function sourceKey(source: string): string {
+// Keeps `sparse+` because cargo treats a plain URL and a sparse index as distinct sources.
+function sourceKey(source: string): string {
   const kind = /^(registry|sparse|git)\+/.exec(source);
   let url = kind === null ? source : source.slice(kind[0].length);
   const end = url.search(/[?#]/);
@@ -434,11 +343,6 @@ export function sourceKey(source: string): string {
     : key;
 }
 
-// Whether the `[patch.<source>]` table of `source` applies to a registry or
-// git dependency of `member`: `crates-io`, a URL, or a registry's name, which
-// the Cargo configuration of the workspace or `CARGO_REGISTRIES_<NAME>_INDEX`
-// maps to its index. A registry's name also applies where the dependency's
-// entry names that registry.
 function patchApplies(
   tree: Tree,
   repository: ReleaseRepository,
@@ -466,9 +370,6 @@ function patchApplies(
   );
 }
 
-// The index of the registry `name`, as cargo finds it for the workspace:
-// `CARGO_REGISTRIES_<NAME>_INDEX`, or `[registries.<name>].index` in the
-// first of the workspace's configuration files that sets it.
 function registryIndex(
   tree: Tree,
   repository: ReleaseRepository,
@@ -481,8 +382,8 @@ function registryIndex(
   }
   for (const file of workspace.configFiles) {
     const document = readDocument(tree, repository, repositoryPath(repository.root, file));
-    const registry = isTable(document.registries) ? document.registries[name] : undefined;
-    if (isTable(registry) && typeof registry.index === "string") {
+    const registry = isRecord(document.registries) ? document.registries[name] : undefined;
+    if (isRecord(registry) && typeof registry.index === "string") {
       return registry.index;
     }
   }

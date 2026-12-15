@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { compareText, formatList, messageOf } from "../common";
 import { CargoMetadata, CargoPackage } from "../cargo/metadata";
 import { ConfiguredTools, configuredTools } from "../cargo/configured-tools";
 import { cratesBelowPathsFolder } from "../cargo/paths-crates";
@@ -11,183 +12,69 @@ import { plainLine } from "../executors/cargo-output";
 import { shellQuote } from "./artifact-kinds";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports, crossesCargoHome } from "./computation-reports";
-import { realPath } from "./real-path";
+import { memoizedRealPath, realPath, relativeInside } from "./real-path";
 import {
   collectClippyConfiguration,
   type LinkedToolConfig,
   collectRustfmtConfiguration,
 } from "./tool-config";
 import { filesNxSees } from "./visibility";
+import { indexPackages, reportMembers, walkPathFolders } from "./workspace-index";
 
-/** A Cargo workspace, which may be a standalone crate: a workspace of one. */
-/**
- * A workspace as far as the comparison of artifact directories needs it:
- * its root folder and its report.
- */
 export interface ReportedWorkspace {
-  /** The folder of the root manifest, relative to the repository root: `.` for the root itself. */
   root: string;
-  /** The workspace's `cargo metadata` report. */
   report: CargoMetadata;
 }
 
 export interface CargoWorkspace {
-  /** The folder of the root manifest, relative to the repository root: `.` for the root itself. */
   root: string;
-  /** The root manifest, relative to the repository root. */
   rootManifest: string;
-  /**
-   * Whether Nx handed the root manifest to the plugin. A root manifest that
-   * is ignored or matched by `exclude` gives no project, like a member's.
-   */
   rootManifestHanded: boolean;
-  /** The workspace's `cargo metadata` report. */
   report: CargoMetadata;
-  /**
-   * The members whose manifests Nx handed to the plugin, sorted by manifest
-   * path. A member whose manifest Nx left out, because it is ignored or
-   * matched by `exclude`, is in the report but not here.
-   */
   members: CargoPackage[];
-  /**
-   * The crates that cargo may build in place of the workspace's registry and
-   * git dependencies, as its `[patch]`, `[replace]` and `paths` tables say
-   * ({@link readRedirections}).
-   */
   redirections: Redirection[];
-  /**
-   * The folders of the crates that each `paths` entry among
-   * {@link redirections} can redirect to, by the entry's folder as the entry
-   * names it: real paths of the crates that cargo finds below the folder
-   * ({@link cratesBelowPathsFolder}) and of their path dependencies of every
-   * kind, to any depth ({@link pathsCandidates}), without those whose report
-   * shows a virtual manifest. Absent where the workspace has no `paths`
-   * entry.
-   */
   pathsCrates?: ReadonlyMap<string, readonly string[]>;
-  /**
-   * The target triples that cargo builds for in the workspace root when a
-   * command names none, as Cargo's configuration and the `CARGO_BUILD_TARGET`
-   * of the graph's environment pick them ({@link pickedTriples}).
-   */
   triples: PickedTriples;
-  /**
-   * The triples that Cargo's configuration alone picks there, without
-   * `CARGO_BUILD_TARGET` ({@link configuredTriples}).
-   */
   configuredTriples: PickedTriples;
-  /**
-   * The programs that `build.rustc` and `build.rustdoc` in the Cargo
-   * configuration of the workspace root name, as graph creation reads them
-   * ({@link configuredTools}). The toolchain input asks them for their
-   * version where no variable of the task's environment names another.
-   */
   configuredTools: ConfiguredTools;
-  /**
-   * The configuration files that `include` adds for the workspace
-   * ({@link readRedirections}).
-   */
   configIncludes: string[];
-  /**
-   * Every configuration file that cargo reads for the workspace and that
-   * exists, with the keys it sets ({@link readRedirections}).
-   */
   configFiles: ConfigFile[];
-  /**
-   * The warnings, also in {@link CargoDiscovery.warnings}, about the
-   * workspace's redirections: an included file that is no valid TOML and a
-   * redirected crate that `cargo metadata` fails for. The projects of the
-   * workspace repeat them at the start of their tasks, and their keys hold
-   * a digest of them.
-   */
   warnings: string[];
-  /**
-   * The warnings, also in {@link CargoDiscovery.warnings}, about the files
-   * that cargo reads for the workspace and that Nx does not hash
-   * ({@link unhashedConfigurationWarnings}). The projects of the workspace
-   * repeat them at the start of their tasks, and no key holds them.
-   */
   configurationWarnings: string[];
-  /** Unhashed tool warnings by crate manifest. Only the affected tasks repeat them. */
   formattingWarnings: Map<string, string>;
   lintWarnings: Map<string, { always: string[]; allTargets: string[] }>;
-  /** Configuration links to read through when Nx hashes the task, by crate manifest. */
   linkedToolConfigs: Map<string, LinkedToolConfig[]>;
-  /**
-   * The folders that `CLIPPY_CONF_DIR` under `[env]` names in the Cargo
-   * configuration that cargo reads in the workspace root, which the runtime
-   * input of `lint` looks in (`configuredClippyFolders` in `clippy-input.ts`);
-   * absent where none does.
-   */
   clippyFolders?: string[];
 }
 
-/** The report of a crate without a project that a member may use. */
 export interface PathDependencyReport {
-  /** The manifest the report was requested for, relative to the repository root. */
   manifest: string;
-  /** Its report, which covers the workspace it belongs to, if any. */
   report: CargoMetadata;
 }
 
-/** A project's dependency path or a path needed only for workspace-wide inputs. */
 type PathScope = "path" | "workspace";
 
-/** Every Cargo workspace that one graph computation found. */
 export interface CargoDiscovery {
-  /** The absolute path of the repository root. */
   workspaceRoot: string;
-  /** The workspaces in the order they were found, shallowest root manifest first. */
   workspaces: CargoWorkspace[];
-  /**
-   * The reports requested on top of one per workspace: one for each crate
-   * that a member reaches through path dependencies or that a workspace's
-   * `[patch]`, `[replace]` or `paths` entry redirects to, that has no project
-   * and that no workspace report covers.
-   */
   pathDependencyReports: PathDependencyReport[];
-  /** What graph creation has to tell the user without failing, one message each. */
   warnings: string[];
-  /** Failures by real folder. Cache inference groups workspace warnings before printing them. */
   unreportedPathDependencies: Map<string, { scope: PathScope; message: string }>;
 }
 
-/**
- * Finds the Cargo workspaces among the manifests that Nx hands to the plugin
- * and reads each one's `cargo metadata` report as cargo gives it in the
- * workspace's root folder, where the workspace's tasks run cargo: where Nx
- * does not hand the root manifest, that takes a second request
- * ({@link readWorkspace}).
- *
- * Until every manifest is claimed, the shallowest unclaimed one is read, and
- * the workspace its report describes claims its root manifest and its
- * members whose own workspace search leads to that root. Standalone and
- * excluded crates remain unclaimed and become workspaces of one.
- * Each workspace's redirections are read from its root
- * manifest and the configuration files that apply to it.
- *
- * A manifest whose folder holds `.cargo-checksum.json` belongs to a package
- * of a directory source, such as a crate that `cargo vendor` wrote, and is
- * never read: such a crate gets a project only as a member of a workspace
- * that another manifest's report describes, as when a path dependency makes
- * cargo enrol it ({@link isDirectorySourcePackage}).
- *
- * Afterwards, every path dependency without a project, and every crate
- * without a project that `[patch]`, `[replace]` or `paths` redirects to,
- * whose crate no report covers yet gets a report of its own, so that the
- * path dependencies behind it are known. A package of a directory source
- * gets none. The crates of a `paths` entry are found below its folder as
- * cargo finds them, once per folder, and only where a workspace has such an
- * entry ({@link cratesBelowPathsFolder}), together with their path
- * dependencies of every kind ({@link pathsCandidates}).
- *
- * @param manifests The `Cargo.toml` files, relative to `workspaceRoot`.
- * @param workspaceRoot The absolute path of the repository root.
- * @param reports Where the reports come from: the reports of the graph
- *   computation, which other plugin entries may share.
- * @throws {Error} When cargo cannot be started or a report fails, naming the
- *   manifest, or when a manifest or configuration file is no valid TOML.
- */
+const buildTables = [
+  "build",
+  "target",
+  "host",
+  "profile",
+  "env",
+  "patch",
+  "source",
+  "paths",
+  "unstable",
+  "doc",
+];
+
 // @mara implements REQ-MULTI-WORKSPACE
 // @mara implements REQ-SKIP-CRATES
 export async function discoverWorkspaces(
@@ -206,11 +93,11 @@ export async function discoverWorkspaces(
     const found = await readRedirections(report.workspace_root);
     warnings.push(...found.warnings);
     workspaces.push({
-      root: repositoryPath(workspaceRoot, report.workspace_root) || ".",
+      root: relative(workspaceRoot, report.workspace_root) || ".",
       rootManifest,
       rootManifestHanded: handed.has(rootManifest),
       report,
-      members: memberPackages.sort((a, b) => compare(a.manifest_path, b.manifest_path)),
+      members: memberPackages.sort((a, b) => compareText(a.manifest_path, b.manifest_path)),
       redirections: found.redirections,
       triples: pickedTriples(report.workspace_root, process.env),
       configuredTriples: configuredTriples(report.workspace_root, process.env),
@@ -243,9 +130,11 @@ export async function discoverWorkspaces(
       );
     }
   }
-  warnings.push(...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)));
-  warnings.push(...(await collectClippyConfiguration(workspaces, workspaceRoot)));
-  warnings.push(...(await collectRustfmtConfiguration(workspaces, workspaceRoot)));
+  warnings.push(
+    ...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)),
+    ...(await collectClippyConfiguration(workspaces, workspaceRoot)),
+    ...(await collectRustfmtConfiguration(workspaces, workspaceRoot)),
+  );
   return {
     workspaceRoot,
     workspaces,
@@ -255,54 +144,59 @@ export async function discoverWorkspaces(
   };
 }
 
-/**
- * The workspaces that the manifests make up, each as its root folder and
- * report, found as {@link discoverWorkspaces} finds them: the shallowest
- * unclaimed manifest is read until every manifest is claimed. Nothing else
- * of the workspaces is read. For the workspaces that other entries of the
- * plugin receive, whose artifact directories graph creation compares with
- * its own.
- *
- * @throws {Error} As {@link discoverWorkspaces} does for a report.
- */
 export async function discoverReportedWorkspaces(
   manifests: readonly string[],
   workspaceRoot: string,
   reports: ComputationReports = new ComputationReports(),
+  options: { ignoreErrors?: boolean } = {},
 ): Promise<ReportedWorkspace[]> {
   const workspaces: ReportedWorkspace[] = [];
-  for await (const { report } of claimWorkspaces(manifests, workspaceRoot, reports)) {
-    workspaces.push({ root: repositoryPath(workspaceRoot, report.workspace_root) || ".", report });
+  const seenRoots = new Set<string>();
+  for await (const { report } of claimWorkspaces(
+    manifests,
+    workspaceRoot,
+    reports,
+    options.ignoreErrors,
+  )) {
+    const root = relative(workspaceRoot, report.workspace_root) || ".";
+    if (!seenRoots.has(root)) {
+      seenRoots.add(root);
+      workspaces.push({ root, report });
+    }
   }
   return workspaces;
 }
 
-// The workspaces that the manifests make up, in the order of discovery:
-// the shallowest unclaimed manifest is read, and the workspace that its
-// report describes claims its root manifest and its members. A manifest of
-// a directory source is never read (`isDirectorySourcePackage`).
 async function* claimWorkspaces(
   manifests: readonly string[],
   workspaceRoot: string,
   reports: ComputationReports,
+  ignoreErrors = false,
 ): AsyncGenerator<{ report: CargoMetadata; rootManifest: string; memberPackages: CargoPackage[] }> {
   const claimed = new Set<string>();
   const handed = new Set(manifests);
-  const readable = manifests.filter(
-    (manifest) => !isDirectorySourcePackage(join(workspaceRoot, manifest)),
-  );
-  for (const manifest of [...readable].sort(shallowestFirst)) {
+  const readable = manifests
+    .filter((manifest) => !isDirectorySourcePackage(join(workspaceRoot, manifest)))
+    .sort((a, b) => a.split("/").length - b.split("/").length || compareText(a, b));
+  for (const manifest of readable) {
     if (claimed.has(manifest)) {
       continue;
     }
-    const report = await readWorkspace(manifest, workspaceRoot, reports);
-    const memberPackages = await claimedMembers(report, handed, workspaceRoot, reports);
-    const rootManifest = repositoryPath(workspaceRoot, join(report.workspace_root, "Cargo.toml"));
+    let report: CargoMetadata;
+    let memberPackages: CargoPackage[];
+    try {
+      report = await readWorkspace(manifest, workspaceRoot, reports);
+      memberPackages = await claimedMembers(report, handed, workspaceRoot, reports);
+    } catch (error) {
+      if (ignoreErrors) {
+        continue;
+      }
+      throw error;
+    }
+    const rootManifest = relative(workspaceRoot, join(report.workspace_root, "Cargo.toml"));
     claimed.add(manifest);
     claimed.add(rootManifest);
-    for (const pkg of memberPackages) {
-      claimed.add(repositoryPath(workspaceRoot, pkg.manifest_path));
-    }
+    memberPackages.forEach((pkg) => claimed.add(relative(workspaceRoot, pkg.manifest_path)));
     yield { report, rootManifest, memberPackages };
   }
 }
@@ -315,11 +209,10 @@ export async function claimedMembers(
   workspaceRoot: string,
   reports: ComputationReports,
 ): Promise<CargoPackage[]> {
-  const members = new Set(report.workspace_members);
   const claimed: CargoPackage[] = [];
-  for (const pkg of report.packages) {
-    const manifest = repositoryPath(workspaceRoot, pkg.manifest_path);
-    if (!members.has(pkg.id) || !handed.has(manifest)) {
+  for (const pkg of reportMembers(report)) {
+    const manifest = relative(workspaceRoot, pkg.manifest_path);
+    if (!handed.has(manifest)) {
       continue;
     }
     const cwd = dirname(pkg.manifest_path);
@@ -339,45 +232,6 @@ export async function claimedMembers(
   return claimed;
 }
 
-/**
- * The top-level keys of a Cargo configuration file whose settings can
- * change what cargo builds or checks: the compiler, its flags and the
- * linker, the profiles, the environment, the sources and the unstable
- * features. `[resolver]`, `[registry]` and
- * `[registries]` change only what `Cargo.lock` records, which the keys
- * follow through the lockfile task's digests.
- */
-const buildTables = [
-  "build",
-  "target",
-  "host",
-  "profile",
-  "env",
-  "patch",
-  "source",
-  "paths",
-  "unstable",
-  "doc",
-];
-
-/**
- * One warning for each file that cargo reads for a workspace, that Nx does
- * not hash, and that sets something that can change a build or a check
- * ({@link buildTables}) or redirects dependencies: a configuration file
- * outside the repository, such as the Cargo home's, and a configuration
- * file or root manifest inside it that an ignore rule, such as one in
- * `.gitignore` or `.nxignore`, leaves out of the files that Nx reads
- * ({@link filesNxSees}). A result cached before a change to such a file can
- * be restored after it, and where the file redirects dependencies, the Nx
- * daemon keeps the graph's edges until it creates the graph again for
- * another reason (`RISK-HOST-ENVIRONMENT`).
- *
- * Each warning joins the {@link CargoWorkspace.configurationWarnings} of
- * the workspaces it names, and stays out of their projects' keys, so that a
- * Cargo configuration of one machine gives no keys of their own. It is
- * printed at the start of every task, so it is kept to a few lines, and
- * points to the caching guide for more.
- */
 // @mara implements REQ-DIAGNOSTICS
 async function unhashedConfigurationWarnings(
   workspaces: CargoWorkspace[],
@@ -399,32 +253,31 @@ async function unhashedConfigurationWarnings(
     for (const { file, keys } of workspace.configFiles) {
       const counted = keys.filter((key) => buildTables.includes(key));
       if (counted.length > 0) {
-        const found = entry(file, workspace);
-        counted.forEach((key) => found.tables.add(key));
+        counted.forEach((key) => entry(file, workspace).tables.add(key));
       }
     }
-    for (const { file, table } of workspace.redirections) {
-      entry(file, workspace).redirects.add(table);
-    }
+    workspace.redirections.forEach(({ file, table }) =>
+      entry(file, workspace).redirects.add(table),
+    );
   }
   const inside = [...byFile.keys()]
-    .filter((file) => !isOutside(workspaceRoot, file))
-    .map((file) => repositoryPath(workspaceRoot, file));
+    .map((file) => relativeInside(workspaceRoot, file))
+    .filter((file): file is string => file !== undefined);
   const seen = await filesNxSees(workspaceRoot, inside);
   const messages: string[] = [];
+  const tableList = (tables: string[]) =>
+    formatList(tables.map((table) => (table === "paths" ? table : `[${table}]`)));
   for (const [file, { concerned, tables, redirects }] of byFile) {
-    const outside = isOutside(workspaceRoot, file);
-    if (!outside && seen.has(repositoryPath(workspaceRoot, file))) {
+    const rel = relativeInside(workspaceRoot, file);
+    const outside = rel === undefined;
+    if (!outside && seen.has(rel)) {
       continue;
     }
-    const shown = displayPath(workspaceRoot, file);
+    const shown = rel ?? file;
     const subject = describeWorkspaces(concerned.map((workspace) => workspace.root));
-    const through = tableList(
-      ["patch", "replace", "paths"].filter((table) => redirects.has(table)),
-    );
+    const through = tableList(["patch", "replace", "paths"].filter((t) => redirects.has(t)));
     const graph = `with the Nx daemon, the graph keeps these edges until a file that Nx reads changes or the daemon restarts (\`nx reset\`)`;
     const guide = 'see "Cargo configuration that Nx does not hash" in the nx-rust caching guide';
-    // A root manifest sets nothing else that this warning names.
     const message = (
       tables.size === 0
         ? [
@@ -437,7 +290,7 @@ async function unhashedConfigurationWarnings(
               : "To let Nx follow the redirections, stop ignoring the file, or run `nx reset` after each change to it.",
           ]
         : [
-            `nx-rust: ${shown} sets ${tableList(buildTables.filter((table) => tables.has(table)))} for ${subject}, but ${outside ? "lies outside the repository" : "an ignore rule leaves it out of the files that Nx reads"}, so Nx does not hash it, and a result cached before a change to it can be restored afterwards.`,
+            `nx-rust: ${shown} sets ${tableList(buildTables.filter((t) => tables.has(t)))} for ${subject}, but ${outside ? "lies outside the repository" : "an ignore rule leaves it out of the files that Nx reads"}, so Nx does not hash it, and a result cached before a change to it can be restored afterwards.`,
             ...(redirects.size === 0
               ? []
               : [
@@ -456,22 +309,6 @@ async function unhashedConfigurationWarnings(
   return messages;
 }
 
-// "[build]", "[build] and paths", or "[build], [env] and paths".
-function tableList(tables: string[]): string {
-  const named = tables.map((table) => (table === "paths" ? table : `[${table}]`));
-  return named.length <= 1
-    ? named.join("")
-    : `${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
-}
-
-// Adds a warning to those that the workspace's projects repeat, once.
-function addWarning(workspace: CargoWorkspace, message: string): void {
-  if (!workspace.warnings.includes(message)) {
-    workspace.warnings.push(message);
-  }
-}
-
-/** "the Cargo workspace in rust", or "the Cargo workspaces in rust and shared". */
 export function describeWorkspaces(folders: string[]): string {
   const named = folders.map((folder) => (folder === "." ? "the repository root" : folder));
   if (named.length === 1) {
@@ -479,15 +316,9 @@ export function describeWorkspaces(folders: string[]): string {
       ? "the Cargo workspace at the repository root"
       : `the Cargo workspace in ${named[0]}`;
   }
-  return `the Cargo workspaces in ${named.slice(0, -1).join(", ")} and ${named[named.length - 1]}`;
+  return `the Cargo workspaces in ${formatList(named)}`;
 }
 
-/**
- * The folders of the crates that cargo finds below the folder of each
- * `paths` entry of the workspaces ({@link cratesBelowPathsFolder}), by the
- * real path of the entry's folder, each folder walked once. Without a
- * `paths` entry, nothing is walked.
- */
 // @mara implements REQ-DEPENDENCY-EDGES
 function pathsFolderCrates(workspaces: CargoWorkspace[]): Map<string, string[]> {
   const found = new Map<string, string[]>();
@@ -502,80 +333,6 @@ function pathsFolderCrates(workspaces: CargoWorkspace[]): Map<string, string[]> 
   return found;
 }
 
-/**
- * The crates that a `paths` entry can redirect to, by real folder: those
- * that cargo finds below its folder (`found`) and, as cargo takes them as
- * well, the path dependencies of each, of every kind, dev-dependencies and
- * those for other platforms included, to any depth, inside or outside the
- * folder, through crates with a project or without. A crate that no report describes counts,
- * but what it depends on is not known.
- *
- * This is not the walk that says what cargo builds with a crate, which
- * takes normal and build dependencies only (`projectsBehindDependency` in
- * `reached-projects.ts`): cargo takes these crates as candidates whether or
- * not it compiles the crate that names them.
- */
-function pathsCandidates(
-  found: readonly string[],
-  known: ReadonlyMap<string, CargoPackage>,
-): string[] {
-  const candidates: string[] = [];
-  const visited = new Set<string>();
-  const queue = [...found];
-  while (queue.length > 0) {
-    const folder = queue.shift() as string;
-    if (visited.has(folder)) {
-      continue;
-    }
-    visited.add(folder);
-    candidates.push(folder);
-    for (const dependency of known.get(folder)?.dependencies ?? []) {
-      if (typeof dependency.path === "string") {
-        queue.push(realPath(dependency.path));
-      }
-    }
-  }
-  return candidates;
-}
-
-/**
- * Requests a report for each crate that Cargo members reach through path
- * dependencies, directly or through other such crates, and for each crate
- * that a workspace's `[patch]` or `[replace]` entry redirects to, or that
- * cargo takes from the folder of a `paths` entry (`pathsFolders`), that has
- * no project and that no report covers yet; then for the crates that those
- * reach through path dependencies, of every kind. Then it returns, by the
- * real path of each `paths` folder, the crates that the entry can redirect
- * to ({@link pathsCandidates}), without a folder whose report describes no
- * package there, which holds a virtual manifest and no crate, as the root
- * folder of a workspace whose report lists no package there does. Cargo
- * starts in the root folder of the workspace whose member the walk started
- * from, or whose table redirects to the crate: there the member's tasks
- * run, and so there plain cargo reads the crate. A redirection to a folder
- * without a `Cargo.toml` gets no report: cargo fails when it applies one,
- * and the plugin leaves that failure to the cargo of the tasks. A crate,
- * whether a path or a redirection names it, is compared with the crates
- * that have projects and with those that a report describes by the real
- * path of its folder, through symbolic links, so a path through a link to a
- * crate with a project asks for no report.
- *
- * When cargo fails for a redirected crate, as for a crate inside a
- * workspace's folder that is not its member, which cargo builds as a patch
- * but does not report, graph creation goes on: a warning in `warnings` names
- * the manifest and cargo's message, and the crate has no report. So it does
- * for a path dependency whose report cargo refuses for a reason that it
- * checks only for the crate it reports, which it builds as a dependency all
- * the same ({@link isUnreportedPathDependency}). For workspace inputs alone,
- * a failure to load a workspace member also gives a warning. Cache inference
- * reports it for each affected workspace and disables caching there.
- * Path failures go into `unreported`, by the real path of the crate's folder, and
- * the warning of a redirected crate joins the {@link CargoWorkspace.warnings}
- * of each workspace whose table redirects to it.
- *
- * A package of a directory source that no workspace report lists as a
- * member gets no report ({@link isDirectorySourcePackage}); like any crate
- * without a project, its folder is an input of the crates that use it.
- */
 // @mara implements REQ-CROSS-WORKSPACE-DEPS
 // @mara implements REQ-DIAGNOSTICS
 async function readPathDependencies(
@@ -589,52 +346,38 @@ async function readPathDependencies(
   pathDependencyReports: PathDependencyReport[];
   candidates: Map<string, string[]>;
 }> {
-  // Crates by the real paths of their folders: a path names the crate at
-  // the real path of its folder, also where it passes a symbolic link.
-  const folderOf = (manifest: string) => realPath(dirname(manifest));
-  const withProject = new Set(
-    workspaces.flatMap((workspace) => workspace.members.map((pkg) => folderOf(pkg.manifest_path))),
+  const real = memoizedRealPath();
+  const { packages: known, folderOf } = indexPackages(
+    workspaces.map((workspace) => workspace.report),
+    real,
   );
-  const known = new Map<string, CargoPackage>();
-  for (const workspace of workspaces) {
-    for (const pkg of workspace.report.packages) {
-      known.set(folderOf(pkg.manifest_path), pkg);
-    }
-  }
-  // The root folders of the workspaces, whose reports describe any package there.
-  const workspaceRoots = new Set(
-    workspaces.map((workspace) => realPath(workspace.report.workspace_root)),
-  );
+  const withProject = new Set(workspaces.flatMap((w) => w.members.map(folderOf)));
+  const workspaceRoots = new Set(workspaces.map((w) => real(w.report.workspace_root)));
   const pathDependencyReports: PathDependencyReport[] = [];
   const noCrate = new Set<string>();
   const visited = new Set<string>();
-  // The warning for each crate whose report cargo refused, by its real folder.
   const failures = new Map<string, string>();
   const queue: { pkg: CargoPackage; cwd: string }[] = [];
-  // Requests the report of a crate without a project, unless one covers it
-  // already, and queues the crate so that its path dependencies follow. A
-  // failure of cargo that graph creation goes on after, for a crate reached
-  // by path or by redirection, becomes a warning and leaves the crate
-  // without a report.
+
   const reach = async (
     manifest: string,
     cwd: string,
     subject: () => string,
     via: PathScope | "redirection",
   ) => {
-    const folder = folderOf(manifest);
+    const folder = real(dirname(manifest));
     if (withProject.has(folder) || visited.has(folder)) {
       return;
     }
     visited.add(folder);
-    if (!known.has(folder) && workspaceRoots.has(folder)) {
-      noCrate.add(folder);
-      return;
-    }
-    if (!known.has(folder) && isDirectorySourcePackage(manifest)) {
-      return;
-    }
     if (!known.has(folder)) {
+      if (workspaceRoots.has(folder)) {
+        noCrate.add(folder);
+        return;
+      }
+      if (isDirectorySourcePackage(manifest)) {
+        return;
+      }
       const report = await readPathDependency(
         manifest,
         subject(),
@@ -653,10 +396,11 @@ async function readPathDependencies(
         }
         return;
       }
-      pathDependencyReports.push({ manifest: repositoryPath(workspaceRoot, manifest), report });
+      pathDependencyReports.push({ manifest: relative(workspaceRoot, manifest), report });
       for (const pkg of report.packages) {
-        if (!known.has(folderOf(pkg.manifest_path))) {
-          known.set(folderOf(pkg.manifest_path), pkg);
+        const pkgFolder = folderOf(pkg);
+        if (!known.has(pkgFolder)) {
+          known.set(pkgFolder, pkg);
         }
       }
     }
@@ -667,9 +411,10 @@ async function readPathDependencies(
       noCrate.add(folder);
     }
   };
+
   const drain = async (via: PathScope) => {
     while (queue.length > 0) {
-      const { pkg: dependent, cwd } = queue.shift();
+      const { pkg: dependent, cwd } = queue.shift() as { pkg: CargoPackage; cwd: string };
       for (const dependency of dependent.dependencies) {
         if (typeof dependency.path === "string") {
           await reach(
@@ -683,17 +428,16 @@ async function readPathDependencies(
       }
     }
   };
+
   // Finish every project's paths first, including paths through hidden members.
   // A workspace-only lookup must never mask a project's metadata error.
   for (const workspace of workspaces) {
-    for (const pkg of workspace.members) {
-      queue.push({ pkg, cwd: workspace.report.workspace_root });
-    }
+    workspace.members.forEach((pkg) => queue.push({ pkg, cwd: workspace.report.workspace_root }));
   }
   await drain("path");
   for (const workspace of workspaces) {
     for (const pkg of workspace.report.packages) {
-      const folder = folderOf(pkg.manifest_path);
+      const folder = folderOf(pkg);
       if (!withProject.has(folder) && !visited.has(folder)) {
         visited.add(folder);
         queue.push({ pkg, cwd: workspace.report.workspace_root });
@@ -705,9 +449,9 @@ async function readPathDependencies(
     for (const { table, folder, file } of workspace.redirections) {
       const manifests =
         table === "paths"
-          ? (pathsFolders.get(realPath(folder)) ?? []).map((crate) => join(crate, "Cargo.toml"))
+          ? (pathsFolders.get(real(folder)) ?? []).map((crate) => join(crate, "Cargo.toml"))
           : [join(folder, "Cargo.toml")];
-      for (const manifest of manifests.filter((manifest) => existsSync(manifest))) {
+      for (const manifest of manifests.filter((m) => existsSync(m))) {
         await reach(
           manifest,
           workspace.report.workspace_root,
@@ -715,46 +459,30 @@ async function readPathDependencies(
             `a crate that ${displayPath(workspaceRoot, file)} redirects dependencies of the Cargo workspace in ${workspace.root} to, which has no project of its own`,
           "redirection",
         );
-        const failure = failures.get(folderOf(manifest));
-        if (failure !== undefined) {
-          addWarning(workspace, failure);
+        const failure = failures.get(real(dirname(manifest)));
+        if (failure !== undefined && !workspace.warnings.includes(failure)) {
+          workspace.warnings.push(failure);
         }
         await drain("path");
       }
     }
   }
-  const candidates = new Map<string, string[]>();
-  for (const [folder, found] of pathsFolders) {
-    candidates.set(
+  // Cargo considers every transitive path dependency (including dev) as a `paths` candidate.
+  const candidates = new Map(
+    [...pathsFolders].map(([folder, found]) => [
       folder,
-      pathsCandidates(found, known).filter((crate) => !noCrate.has(crate)),
-    );
-  }
+      walkPathFolders(found, known, real).filter((crate) => !noCrate.has(crate)),
+    ]),
+  );
   return { pathDependencyReports, candidates };
 }
 
-/**
- * Whether the crate of a manifest, by its absolute path, is a package of a
- * directory source, such as one that `cargo vendor` wrote: its folder holds
- * `.cargo-checksum.json`, which `cargo vendor` writes for every crate it
- * vendors and without which cargo refuses such a package. It is a package of
- * the source that the directory replaces, not a crate of the repository,
- * whatever configuration names the folder and wherever it lies.
- */
 function isDirectorySourcePackage(manifest: string): boolean {
   return existsSync(join(dirname(manifest), ".cargo-checksum.json"));
 }
 
-/**
- * Reads the workspace of a manifest that Nx handed to the plugin. The
- * report requested in the manifest's folder names the workspace root. Where
- * that is another folder, because Nx did not hand the root manifest to the
- * plugin, one more report is requested in the root folder, where the
- * workspace's tasks run cargo, and replaces the first: cargo takes its
- * configuration files, a relative `CARGO_TARGET_DIR` and rustup its
- * toolchain from the folder it starts in, so only that report names the
- * artifact and build directories that the tasks use.
- */
+// Re-requests from the workspace root when the initial manifest was not there,
+// so Cargo picks up the root's config, relative CARGO_TARGET_DIR, and rustup toolchain.
 async function readWorkspace(
   manifest: string,
   workspaceRoot: string,
@@ -773,7 +501,6 @@ async function readWorkspace(
   );
 }
 
-// Makes one request of `readWorkspace`, with cargo started in `cwd`.
 async function requestWorkspace<T>(
   manifest: string,
   workspaceRoot: string,
@@ -793,32 +520,9 @@ async function requestWorkspace<T>(
   }
 }
 
-/**
- * Whether discovery can continue without a report. Cargo 1.91 and later
- * check these conditions for the crate they report, but not when building
- * it as a dependency:
- *
- * - "current package believes it's in a workspace when it's not": the crate
- *   lies in the folder of a workspace, or names one in `package.workspace`,
- *   without being its member;
- * - "root of a workspace inferred but wasn't a root": the manifest that the
- *   crate's `package.workspace`, or that of a crate above it, names has no
- *   `[workspace]` table;
- * - "failed to read" a manifest other than the crate's own: cargo cannot
- *   read that manifest, as where `package.workspace` names a missing folder.
- *
- * The last two count only as cargo's error itself, the first line of its
- * output that starts with `error:`. Cargo prints them also below another
- * error, as the cause of a manifest that it rejects, such as one that takes
- * a key from a workspace that it cannot read, and then it fails to build the
- * crate as a dependency as well. "failed to load manifest for workspace
- * member" stays an error for a project because the missing member may
- * itself be a required dependency. Workspace-only paths can defer that
- * check to Cargo by running the affected tasks uncached.
- *
- * @param manifest The absolute path of the crate's manifest, which cargo
- *   names where it cannot read that manifest itself.
- */
+// Cargo 1.91+ rejects these on direct `cargo metadata` calls even though it builds
+// the crate as a dependency. Only top-level `error:` lines match the last two so
+// secondary causes of genuine manifest errors stay fatal.
 function isUnreportedPathDependency(
   error: CargoError,
   manifest: string,
@@ -830,19 +534,16 @@ function isUnreportedPathDependency(
   }
   const failure = /^error: (.*)$/m.exec(stderr)?.[1].trim() ?? "";
   if (
-    scope === "workspace" &&
-    failure.startsWith("failed to load manifest for workspace member ")
+    (scope === "workspace" &&
+      failure.startsWith("failed to load manifest for workspace member ")) ||
+    failure.startsWith("root of a workspace inferred but wasn't a root: ")
   ) {
-    return true;
-  }
-  if (failure.startsWith("root of a workspace inferred but wasn't a root: ")) {
     return true;
   }
   const unread = /^failed to read `(.+)`$/.exec(failure)?.[1];
   return unread !== undefined && realPath(unread) !== realPath(manifest);
 }
 
-// Reads a crate without a project. A tolerated Cargo failure returns a warning.
 async function readPathDependency(
   manifest: string,
   subject: string,
@@ -883,7 +584,6 @@ async function readPathDependency(
   }
 }
 
-// A message that names what failed, for what, and what to do.
 function failureMessage(error: unknown, subject: string, fixes: string[]): string {
   if (error instanceof UnsupportedCargoError) {
     return error.messageFor(subject);
@@ -903,35 +603,12 @@ function failureMessage(error: unknown, subject: string, fixes: string[]): strin
       ...fixes,
     ].join("\n");
   }
-  const reason = error instanceof Error ? error.message : String(error);
   return [
-    `\`cargo metadata\` printed no report that nx-rust can read for ${subject}: ${reason}.`,
+    `\`cargo metadata\` printed no report that nx-rust can read for ${subject}: ${messageOf(error)}.`,
     "Check that the cargo on PATH is Cargo 1.91 or later.",
   ].join("\n");
 }
 
-// The path relative to the repository root, with `/` separators, or "" for
-// the root itself. A path outside the repository starts with "..".
-function repositoryPath(workspaceRoot: string, path: string): string {
-  return relative(workspaceRoot, path);
-}
-
-// A path for a message: relative to the repository root where it lies
-// inside, absolute otherwise.
 function displayPath(workspaceRoot: string, path: string): string {
-  return isOutside(workspaceRoot, path) ? path : repositoryPath(workspaceRoot, path);
-}
-
-// Whether the path lies outside the repository.
-function isOutside(workspaceRoot: string, path: string): boolean {
-  const inside = repositoryPath(workspaceRoot, path);
-  return inside === ".." || inside.startsWith("../") || isAbsolute(inside);
-}
-
-function shallowestFirst(a: string, b: string): number {
-  return a.split("/").length - b.split("/").length || compare(a, b);
-}
-
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
+  return relativeInside(workspaceRoot, path) ?? path;
 }

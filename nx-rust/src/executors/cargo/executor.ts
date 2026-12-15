@@ -11,8 +11,6 @@ import { declaredOptionsOf } from "../declared-options";
 import { runTask } from "../task";
 import type { PluginExecutor } from "../task-guards";
 
-// The two executors, with the options of their schema, read where graph
-// creation reads them (`declaredExecutorOptions`).
 const cargo: PluginExecutor = {
   name: cargoExecutor,
   shortName: "cargo",
@@ -20,6 +18,8 @@ const cargo: PluginExecutor = {
   serves: (target: InferredTargetName) =>
     !outputsTargets.has(target) && target !== "run" && target !== "lockfile",
 };
+
+// Separate executor name for `build`/`doc` so Nx batches and stores outputs before dependents (`ADR-TEST-AFTER-BUILD`).
 const cargoOutputs: PluginExecutor = {
   name: cargoOutputsExecutor,
   shortName: "cargo-outputs",
@@ -27,11 +27,6 @@ const cargoOutputs: PluginExecutor = {
   serves: (target: InferredTargetName) => outputsTargets.has(target),
 };
 
-/**
- * The executor of every inferred target but `build` and `doc`, `run` and
- * `lockfile`, `@convesoft/nx-rust:cargo`, for a task that Nx runs on its own:
- * the task runs its own cargo command.
- */
 // @mara implements REQ-INFERRED-TARGETS
 export default function cargoTask(
   options: CargoTargetOptions,
@@ -40,10 +35,6 @@ export default function cargoTask(
   return runTask(cargo, options, context);
 }
 
-/**
- * The batch implementation of `@convesoft/nx-rust:cargo`, for the tasks that
- * Nx runs together.
- */
 // @mara implements REQ-BATCHING
 export function batch(
   taskGraph: TaskGraph,
@@ -54,12 +45,6 @@ export function batch(
   return runBatch(cargo, taskGraph, inputs, context);
 }
 
-/**
- * The executor of `build` and `doc`, the targets whose files Nx stores,
- * `@convesoft/nx-rust:cargo-outputs`: the same implementation under a name of
- * its own, so that Nx batches and stores these tasks apart from those that
- * wait for them (`ADR-TEST-AFTER-BUILD`).
- */
 export function outputsTask(
   options: CargoTargetOptions,
   context: ExecutorContext,
@@ -67,7 +52,6 @@ export function outputsTask(
   return runTask(cargoOutputs, options, context);
 }
 
-/** The batch implementation of `@convesoft/nx-rust:cargo-outputs`. */
 export function outputsBatch(
   taskGraph: TaskGraph,
   inputs: Record<string, CargoTargetOptions>,

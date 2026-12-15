@@ -3,6 +3,7 @@ import { fork } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isRecord, messageOf } from "../common";
 import { nxVerdictFor } from "../compatibility/nx-version";
 import { type BuildInputCheck, checkBuildInputs } from "./input-check";
 import {
@@ -20,13 +21,10 @@ type Scan = Pick<ExecutorContext, "root" | "projectGraph" | "nxJsonConfiguration
 
 type Result = { kind: "passed" } | { kind: "failed" | "warning"; message: string };
 
-function failed(check: BuildInputCheck, error: unknown): Result {
-  const reason = error instanceof Error ? error.message : String(error);
-  return {
-    kind: "failed",
-    message: `${check.task}: the build input check failed (${reason}). Fix the inspection error and rerun the build so Nx can cache a verified result.`,
-  };
-}
+const failed = (check: BuildInputCheck, error: unknown): Result => ({
+  kind: "failed",
+  message: `${check.task}: the build input check failed (${messageOf(error)}). Fix the inspection error and rerun the build so Nx can cache a verified result.`,
+});
 
 async function inspect({ tasks, ...workspace }: Scan): Promise<Result[]> {
   return Promise.all(
@@ -37,8 +35,7 @@ async function inspect({ tasks, ...workspace }: Scan): Promise<Result[]> {
         );
         return failure === undefined ? { kind: "passed" } : { kind: "failed", message: failure };
       } catch (error) {
-        // Nx's directory error points at a setting we supply in the child.
-        // The user controls its parent through TMPDIR.
+        // Rewrite Nx's private-directory error to point at TMPDIR, which the user controls.
         const directory = process.env.NX_WORKSPACE_DATA_DIRECTORY;
         if (directory && error instanceof Error && error.message.includes(directory)) {
           return failed(
@@ -59,25 +56,16 @@ async function inspect({ tasks, ...workspace }: Scan): Promise<Result[]> {
 }
 
 if (require.main === module) {
-  process.once("message", async (scan: Scan) => {
-    process.send?.(await inspect(scan));
-  });
+  process.once("message", async (scan: Scan) => process.send?.(await inspect(scan)));
 }
 
-function isResult(value: unknown): value is Result {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "kind" in value &&
-    (value.kind === "passed" ||
-      ((value.kind === "failed" || value.kind === "warning") &&
-        "message" in value &&
-        typeof value.message === "string"))
-  );
-}
+const isResult = (value: unknown): value is Result =>
+  isRecord(value) &&
+  (value.kind === "passed" ||
+    ((value.kind === "failed" || value.kind === "warning") && typeof value.message === "string"));
 
 // Even a new process can reuse a pre-Cargo scan through nx_files.lock.
-// Give the inspector and glob one private workspace context for the group.
+// Give the inspector and glob one private workspace context in a forked child for the group.
 // @mara implements ADR-PRIVATE-BUILD-SCAN
 // @mara implements REQ-BUILD-INPUT-CHECK
 export async function scanBuildInputs(scan: Scan): Promise<Result[]> {
@@ -93,9 +81,8 @@ export async function scanBuildInputs(scan: Scan): Promise<Result[]> {
       });
       child.on("error", reject);
       child.once("close", (code, signal) => {
-        if (code !== 0) {
-          reject(new Error(`input scanner exited with ${signal ?? code}`));
-        } else if (
+        if (code !== 0) reject(new Error(`input scanner exited with ${signal ?? code}`));
+        else if (
           !Array.isArray(results) ||
           results.length !== scan.tasks.length ||
           !results.every(isResult)
@@ -116,8 +103,6 @@ export async function scanBuildInputs(scan: Scan): Promise<Result[]> {
   } catch (error) {
     return scan.tasks.map(({ check }) => failed(check, error));
   } finally {
-    if (directory !== undefined) {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    if (directory !== undefined) rmSync(directory, { recursive: true, force: true });
   }
 }
