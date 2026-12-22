@@ -174,11 +174,11 @@ importers:
         version: 1.9.0
     devDependencies:
       '@convesoft/mara':
-        specifier: 0.4.0-rc.1
-        version: 0.4.0-rc.1
+        specifier: 0.4.0
+        version: 0.4.0
       '@convesoft/zban':
-        specifier: 1.0.0-rc.1
-        version: 1.0.0-rc.1
+        specifier: 1.0.0
+        version: 1.0.0
       '@jest/test-sequencer':
         specifier: ~30.3.0
         version: 30.3.0
@@ -896,45 +896,45 @@ packages:
     resolution: {integrity: sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A==}
     engines: {node: '>= 20.12.0'}
 
-  '@convesoft/mara-linux-arm64-gnu@0.4.0-rc.1':
-    resolution: {integrity: sha512-QqjC9nWGpyjCWJrQqudswUt6Y03ncMttYrpjQ6uaxc/Uy0U5/eG8mjPiDN3+ZBzwDGWvoWmOP9tGA2K4oo8kbA==}
+  '@convesoft/mara-linux-arm64-gnu@0.4.0':
+    resolution: {integrity: sha512-rnroVr8dR2Pn1jOIR26JAE72pTrVSNEm0ivMXxWQp9fOkDABvmtLFRdYeIxyUIzdMoPo7m/c8pl07/GwQBvchg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@convesoft/mara-linux-x64-gnu@0.4.0-rc.1':
-    resolution: {integrity: sha512-YmjXA5eHAebIlC4DE51smH2wfo+0OJK9PCA6ebuUSGDwOF6QpioNGV1kNx9jzdVzfABzrsKgv9Z3lC6z6Xu2Yg==}
+  '@convesoft/mara-linux-x64-gnu@0.4.0':
+    resolution: {integrity: sha512-SsfUKDK3JPVV/7iuGXmjwXkEBbl9dF9IxQu0/ZTaJ+ytm9ru2dBBRlUww5ziAkhDNae0KT6VM1tQdae0xOT9yw==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@convesoft/mara@0.4.0-rc.1':
-    resolution: {integrity: sha512-yXp+eDCZO4Ue+lZNkAQMwmpYyHzAfbSGCcDa5QPClSRSmU+5F5C/xwwRMYeGdF4t8veXjbk6cS/OHJoI4mUo1w==}
-    engines: {node: '>=24'}
+  '@convesoft/mara@0.4.0':
+    resolution: {integrity: sha512-lD0bkcRrcd0l0GK47egnxaj+F7Lgr0bQ22H4vTKz3lJqiKNkmY7G8r/XRlhMgoYi9v8hgyONPQwx9G97zEtKqQ==}
+    engines: {node: '>=26.1.0'}
     hasBin: true
 
-  '@convesoft/zban-darwin-arm64@1.0.0-rc.1':
-    resolution: {integrity: sha512-COEGic4h0an4Pl0Ga79grgHKZb/PM95aPwrgbVBbss9S7cMKRuKdve9WjDoPfBOOzyGoGZLD9zEgGeKFyM9FaA==}
+  '@convesoft/zban-darwin-arm64@1.0.0':
+    resolution: {integrity: sha512-A1mbRPK6KHPkX+d5YmZsjauXD9mvItbCibaty11mhx0DoP1dwG99CFhJquxvr8F1QP+AVWqevFd70FzEUuhegg==}
     cpu: [arm64]
     os: [darwin]
 
-  '@convesoft/zban-darwin-x64@1.0.0-rc.1':
-    resolution: {integrity: sha512-kiLMUgWSlXMQh6EhoD7dszqwGBjk7WHvkhbb5iW5FwIHweMGeRe4FPKmIr2DyxAZJR6o3w1tn6/3SDdOtz8B1Q==}
+  '@convesoft/zban-darwin-x64@1.0.0':
+    resolution: {integrity: sha512-sptrwareG6pJ214Iu9lgIB3Xqvv3n+vuAClD1WXjhCgaUygEhFwL9GA2KcUZggOCgR13eXZm50tu4zQkrS+koA==}
     cpu: [x64]
     os: [darwin]
 
-  '@convesoft/zban-linux-arm64@1.0.0-rc.1':
-    resolution: {integrity: sha512-/T+LgG8Xvfag6K99ONR75HnVOP+mhDSd/vdaz71zLPVq5Pr5ZQbk9hGhUb2t9R8C0C3WqAis53I62t4ETQ7+5Q==}
+  '@convesoft/zban-linux-arm64@1.0.0':
+    resolution: {integrity: sha512-dBBskUoBWcyxToGS5kfH47T5HP5QcHWwkcZ02Z9rjL1UsztrfEv4ULO8DF3WKwndM6laFwOzh1VeOnQ/kiEC5Q==}
     cpu: [arm64]
     os: [linux]
 
-  '@convesoft/zban-linux-x64@1.0.0-rc.1':
-    resolution: {integrity: sha512-8xVSTykyOi4LDroq2ZIVnUFdeftGWHCuFZyuHqU0mATymhKBRIHFTVRgv5M82w8j8E9lN6fLrDTXDo7FYGucVQ==}
+  '@convesoft/zban-linux-x64@1.0.0':
+    resolution: {integrity: sha512-0xEMouiBy4X4gF6crovaifpwh7FY6PPB+9cH5XLJgcj7r5/nyrI9DstVWhDbRHextyn/W+oQ/VRDuDj8gElBHg==}
     cpu: [x64]
     os: [linux]
 
-  '@convesoft/zban@1.0.0-rc.1':
-    resolution: {integrity: sha512-dCBjcL0/HToiPJkoQUlAPjrLmU56hhLcicGo5jULKWjDVr63xZkrBQxd3RZvtUEW8r4RUf4XTk7wG/u3opzC+g==}
+  '@convesoft/zban@1.0.0':
+    resolution: {integrity: sha512-pmjYT0tJLma2Ln8gLWTVXJCmIfYiGgVsacGmmBdLpDP0aZOcA16rYA71i2D4t/TZ7HdrYiV3tq0Y/3EMVEX/ZQ==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -6776,35 +6776,35 @@ snapshots:
       fast-wrap-ansi: 0.2.0
       sisteransi: 1.0.5
 
-  '@convesoft/mara-linux-arm64-gnu@0.4.0-rc.1':
+  '@convesoft/mara-linux-arm64-gnu@0.4.0':
     optional: true
 
-  '@convesoft/mara-linux-x64-gnu@0.4.0-rc.1':
+  '@convesoft/mara-linux-x64-gnu@0.4.0':
     optional: true
 
-  '@convesoft/mara@0.4.0-rc.1':
+  '@convesoft/mara@0.4.0':
     optionalDependencies:
-      '@convesoft/mara-linux-arm64-gnu': 0.4.0-rc.1
-      '@convesoft/mara-linux-x64-gnu': 0.4.0-rc.1
+      '@convesoft/mara-linux-arm64-gnu': 0.4.0
+      '@convesoft/mara-linux-x64-gnu': 0.4.0
 
-  '@convesoft/zban-darwin-arm64@1.0.0-rc.1':
+  '@convesoft/zban-darwin-arm64@1.0.0':
     optional: true
 
-  '@convesoft/zban-darwin-x64@1.0.0-rc.1':
+  '@convesoft/zban-darwin-x64@1.0.0':
     optional: true
 
-  '@convesoft/zban-linux-arm64@1.0.0-rc.1':
+  '@convesoft/zban-linux-arm64@1.0.0':
     optional: true
 
-  '@convesoft/zban-linux-x64@1.0.0-rc.1':
+  '@convesoft/zban-linux-x64@1.0.0':
     optional: true
 
-  '@convesoft/zban@1.0.0-rc.1':
+  '@convesoft/zban@1.0.0':
     optionalDependencies:
-      '@convesoft/zban-darwin-arm64': 1.0.0-rc.1
-      '@convesoft/zban-darwin-x64': 1.0.0-rc.1
-      '@convesoft/zban-linux-arm64': 1.0.0-rc.1
-      '@convesoft/zban-linux-x64': 1.0.0-rc.1
+      '@convesoft/zban-darwin-arm64': 1.0.0
+      '@convesoft/zban-darwin-x64': 1.0.0
+      '@convesoft/zban-linux-arm64': 1.0.0
+      '@convesoft/zban-linux-x64': 1.0.0
 
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
