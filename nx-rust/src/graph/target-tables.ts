@@ -4,7 +4,7 @@ import type {
   TargetConfiguration,
 } from "@nx/devkit";
 import { formatList } from "../common";
-import { pluginVersionOption, targetTakes } from "../executors/command";
+import { pluginOptions, pluginVersionOption, targetTakes } from "../executors/command";
 import { declaredExecutorOptions } from "../executors/declared-options";
 import { nxGraphInternals } from "./nx-internals";
 import type { TargetNames } from "./options";
@@ -170,7 +170,7 @@ function optionProblems(
   const inferredName: InferredTargetName | undefined =
     inferred?.metadata?.[targetCargoMetadataKey]?.target;
   const takes = (option: string) =>
-    option !== pluginVersionOption &&
+    !pluginOptions.has(option) &&
     declared.has(option) &&
     (inferredName === undefined || targetTakes(inferredName, option));
   const offered = [...declared].filter(takes);
@@ -200,6 +200,12 @@ function optionProblems(
       if (key === pluginVersionOption && declared.has(key)) {
         problems.push(
           `${manifest}: ${place} sets the option ${option}, which only the plugin sets: it carries the plugin's version into the cache key, and a value set by hand would replace it, so that Nx could restore results of another version of the plugin. Remove it.`,
+        );
+        continue;
+      }
+      if (pluginOptions.has(key) && declared.has(key)) {
+        problems.push(
+          `${manifest}: ${place} sets the option ${option}, which only the plugin sets: ${pluginOptions.get(key)}. Remove it.`,
         );
         continue;
       }

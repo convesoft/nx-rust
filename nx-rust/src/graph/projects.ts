@@ -11,10 +11,11 @@ import {
 } from "./declared-files";
 import type { CargoDiscovery, CargoWorkspace } from "./discovery";
 import { Input, InputDefinition, InputSettings, namedInputs } from "./inputs";
+import { separateReports } from "./outputs";
 import { pluginPackageName } from "./plugin-package";
 import type { GraphSettings, ProjectSettings } from "./settings";
 import { applyTargetTables } from "./target-tables";
-import { inferTargets, nameTargets } from "./targets";
+import { cargoExecutor, inferTargets, nameTargets, targetCargoMetadataKey } from "./targets";
 import type { WorkspaceStrategy } from "./unification";
 import { warningsInput } from "./warnings";
 
@@ -166,7 +167,12 @@ export function inferProjects(
   );
   return projects.map((project, index) => ({
     ...project,
-    targets: targets[index],
+    targets: Object.fromEntries(
+      Object.entries(targets[index]).map(([name, target]) => [
+        name,
+        isInferredTest(target) ? separateReports(target) : target,
+      ]),
+    ),
     namedInputs: namedInputs(project, context, projectInputs[index]),
     warnings: projectWarnings(project, context),
     declaredPatterns: declared.get(project)?.patterns ?? [],
@@ -255,3 +261,6 @@ function toolWarnings({ pkg, workspace }: CargoProject) {
     ...(lint?.allTargets.length ? { allTargetsLintWarnings: lint.allTargets } : {}),
   };
 }
+
+const isInferredTest = (target: TargetConfiguration) =>
+  target.executor === cargoExecutor && target.metadata?.[targetCargoMetadataKey]?.target === "test";

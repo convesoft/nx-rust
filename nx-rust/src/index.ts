@@ -12,7 +12,7 @@ import { cargoMetadataKey, failOnNameCollisions } from "./graph/collisions";
 import { failOnUncoveredProjectFolders } from "./graph/declared-files";
 import { projectEdges } from "./graph/edges";
 import { nxSegmentMatcher } from "./graph/nx-glob";
-import { failOnPluginVersionOption } from "./graph/plugin-version";
+import { failOnPluginOptions } from "./graph/plugin-version";
 import { entryRegistration, Registration } from "./graph/registration";
 import { failOnTargetDefaults } from "./graph/target-defaults";
 import {
@@ -41,7 +41,7 @@ function createDependencies(
   failOnAffectedTestsOption(graph, context.projects);
   failOnReplacedWorkspaceChecks(graph, context.projects);
   const edges = projectEdges(graph, context.projects);
-  return failOnPluginVersionOption(graph, context, this)
+  return failOnPluginOptions(graph, context, this)
     .then(() => failOnTargetDefaults(graph, context, this, edges))
     .then((warnings) => {
       failOnCachedPublish(graph, context.projects);

@@ -1,7 +1,7 @@
 import type { Task } from "@nx/devkit";
 import { isDeepStrictEqual } from "node:util";
 import type { InferredTargetName } from "../graph/targets";
-import { type CargoTargetOptions, targetTakes } from "./command";
+import { type CargoTargetOptions, pluginOptions, targetTakes } from "./command";
 import { parseAsNx } from "./nx-command";
 import { SplitError, splitWords } from "./split-words";
 
@@ -60,6 +60,9 @@ export function taskOptions(subject: OptionSubject): TaskOptions {
     const declared = executor.declared.has(name);
     if (declared && targetTakes(target, name)) {
       taken[name] = value;
+    } else if (pluginOptions.has(name) && !passedOnCommandLine(subject, name, value)) {
+      // A task that forwards its options passes on what the plugin gave it.
+      continue;
     } else {
       warnings.push(ignoredOptionLine(subject, name, value, declared ? "not-taken" : "unknown"));
     }

@@ -21,6 +21,7 @@ import {
 import { printCommand, taskRunsVerbosely } from "./cargo-invocation";
 import {
   type CargoTargetOptions,
+  junitFolderOption,
   pluginVersionOption,
   runsNextest,
   selectedTestTarget,
@@ -320,6 +321,16 @@ export function prepareTask(
       `${task}: this run gives the option "pluginVersion" the value ${JSON.stringify(given)}, but only @convesoft/nx-rust sets that option, to carry its version into the cache key. The value comes from the command line, such as --pluginVersion, or from a task that forwards its options to this one: leave it out. The task does not run, so that Nx stores no result for it.`,
     );
   }
+  const reports = examined.options.junitFolder;
+  // Nx declares the report below the folder that a run gives, and may read that value differently.
+  if (
+    metadata.junitRoot !== undefined &&
+    !isDeepStrictEqual(reports, configured[junitFolderOption])
+  ) {
+    throw new TaskError(
+      `${task}: this run gives the option "junitFolder" the value ${JSON.stringify(reports)}, but only @convesoft/nx-rust sets that option, to keep the JUnit reports of each configuration apart. The value comes from the command line, such as --junitFolder, or from a task that forwards its options to this one, as "options": "forward" in dependsOn does between two configurations: leave it out. The task does not run, so that it replaces no other report.`,
+    );
+  }
   if (metadata.target === "test") {
     const roots =
       metadata.waitsForBuilds ??
@@ -504,8 +515,18 @@ export function prepareTask(
     ...(wasm === undefined ? {} : { wasm }),
     ...(setsFeatureSet(context.target?.options) ? { ownFeatureSet: true } : {}),
     ...(nextest ? { testRunner: "nextest" as const } : {}),
-    ...(nextest && metadata.junitReport !== undefined
-      ? { junitReport: resolve(context.root, metadata.junitReport) }
+    ...(nextest &&
+    metadata.junitRoot !== undefined &&
+    examined.options.junitFolder !== undefined &&
+    cargo.packageName !== undefined
+      ? {
+          junitReport: resolve(
+            context.root,
+            metadata.junitRoot,
+            examined.options.junitFolder,
+            `${cargo.packageName}.xml`,
+          ),
+        }
       : {}),
     ...(testModeDecision === undefined ? {} : { testMode: testModeDecision }),
     featureUnification: strategy,

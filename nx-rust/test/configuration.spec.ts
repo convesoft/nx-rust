@@ -562,8 +562,43 @@ describe("graph-creation errors", () => {
 
       expect(graph.projects.model.targets.test.options).toEqual({
         affectedTests: true,
+        junitFolder: "junit",
         ...pluginVersion,
       });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "leaves the option junitFolder of a target that it does not infer",
+    async () => {
+      const graph = await loadFixtureGraph("subfolder-workspace", {
+        files: {
+          "rust/Cargo.toml": appendTo('[workspace.metadata.nx]\ntestRunner = "nextest"'),
+          "rust/crates/model/Cargo.toml": appendTo(
+            '[package.metadata.nx.targets.e2e]\nexecutor = "nx:run-commands"\noptions = { command = "true", junitFolder = "own" }\nconfigurations.ci = { junitFolder = "own/ci" }',
+          ),
+        },
+      });
+      expect(graph.projects.model.targets.e2e).toMatchObject({
+        options: { junitFolder: "own" },
+        configurations: { ci: { junitFolder: "own/ci" } },
+      });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "refuses the report folder, which only the plugin sets",
+    async () => {
+      const error = await graphError("subfolder-workspace", {
+        "rust/crates/model/Cargo.toml": appendTo(
+          '[package.metadata.nx.targets.test.options]\njunitFolder = "mine"',
+        ),
+      });
+      expect(error).toContain(
+        'sets the option "junitFolder", which only the plugin sets: it names the folder',
+      );
     },
     HARNESS_TIMEOUT,
   );
