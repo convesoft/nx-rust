@@ -981,6 +981,10 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       rows
         .prepare("INSERT INTO test_regions VALUES ('app', 'tests::gone', ?, 1, 2, 'fp1', ?)")
         .run(file, head);
+      // So do those of another environment.
+      rows
+        .prepare("INSERT INTO test_regions VALUES ('app', 'tests::other', ?, 1, 2, 'fp2', ?)")
+        .run(file, collected);
       rows.close();
       const generated = join(fixture.rust, "crates/app/generated.txt");
       const missing = await attempt({
@@ -999,9 +1003,18 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         NX_RUST_STUB_COLLECT_WRITE: wal,
       });
       expectStatus(unsettled.run, 1);
-      expect(unsettled.run.output).toContain("Another process has the baseline open");
+      expect(unsettled.run.output).toContain(
+        "another process has rust/target/affected/coverage.db open",
+      );
       expect(unsettled.run.output).not.toContain("is up to date");
       expect(unsettled.kinds).toEqual(["diff"]);
+      // status settles a -wal file unless its process still runs.
+      const digest = readFileSync(join(fixture.rust, "target/affected/coverage.db"));
+      const open = await attempt({});
+      expectStatus(open.run, 1);
+      expect(open.run.output).toContain("so no collection started");
+      expect(open.kinds).toEqual([]);
+      expect(readFileSync(join(fixture.rust, "target/affected/coverage.db"))).toEqual(digest);
 
       // Its tests all run whatever the baseline holds.
       appendFileSync(

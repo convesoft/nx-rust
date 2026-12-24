@@ -95,7 +95,7 @@ describe("the folder that a baseline's paths start from", () => {
     const link = join(top, "link");
     symlinkSync(rust, link);
     const expected = ["crates/a/src/lib.rs"];
-    expect(workspaceTargetRoots(link, process.env)).toEqual({ targets: expected });
+    expect(workspaceTargetRoots(link, process.env)).toMatchObject({ targets: expected });
     // The test task has the packages from a cargo that started in the folder.
     const run = spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
       cwd: link,

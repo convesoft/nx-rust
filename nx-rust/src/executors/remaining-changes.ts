@@ -59,10 +59,14 @@ export function remainingChanges(
   const usable = usableCollections(report);
   const head = gitHead(cwd, env);
   if (typeof head !== "string") return head;
-  // cargo-affected reads no rows of commits that the repository does not hold.
-  const tests = storedTests(cwd, new Set([...usable, head]));
+  // cargo-affected reads no rows of another environment or of commits that the repository lacks.
+  const tests = storedTests(cwd, new Set([...usable, head]), report.fingerprint);
   if ("problem" in tests) return tests;
-  const selected = new Set(report.selected.map((test) => testKey(test.binary, test.name)));
+  const selected = new Set(
+    report.selected
+      .filter((test) => test.byRule !== true)
+      .map((test) => testKey(test.binary, test.name)),
+  );
   const kept = [...tests.entries()]
     .filter(([key]) => stage === "after" || !selected.has(key))
     .map(([, test]) => test);
@@ -86,10 +90,11 @@ export function remainingChanges(
   if (typeof covered !== "function") return covered;
   const expected: AffectedReport = {
     ...report,
-    changedFiles: report.changedFiles.map(({ path }) => ({
-      path,
-      trackedByCoverage: covered(path),
-    })),
+    // Without lines that changed since a kept collection, as after a change of the mode alone,
+    // cargo-affected no longer names the file.
+    changedFiles: report.changedFiles
+      .filter(({ hunkCommits }) => hunkCommits?.some((sha) => commits.includes(sha)) ?? true)
+      .map(({ path }) => ({ path, trackedByCoverage: covered(path) })),
     selected: [],
   };
   const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
@@ -189,13 +194,14 @@ export function hasUncommittedFiles({ context, cwd, env }: DiffCollection): bool
 function storedTests(
   workspaceRoot: string,
   commits: ReadonlySet<string>,
+  fingerprint: string | undefined,
 ): Map<string, StoredTest> | { problem: string } {
   return queryBaseline(workspaceRoot, (connection) => {
     const tests = new Map<string, StoredTest>();
     const rows = connection.prepare(
-      "SELECT DISTINCT binary_id, test_name, collect_sha, source_file FROM test_regions",
+      "SELECT DISTINCT binary_id, test_name, collect_sha, source_file FROM test_regions WHERE ? IS NULL OR env_fingerprint = ?",
     );
-    for (const row of rows.iterate()) {
+    for (const row of rows.iterate(fingerprint ?? null, fingerprint ?? null)) {
       if (!commits.has(String(row.collect_sha))) continue;
       const key = testKey(String(row.binary_id), String(row.test_name));
       const test = tests.get(key) ?? { commits: new Set<string>(), files: new Set<string>() };

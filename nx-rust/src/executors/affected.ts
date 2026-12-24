@@ -7,14 +7,20 @@ import { maxFiltersetBytes } from "./command";
 export interface SelectedTest {
   binary: string;
   name: string;
+  /** Selected by a rule of the repository, which `collect --diff` does not apply. */
+  byRule?: true;
 }
 
 export interface ReportedFile {
   path: string;
   trackedByCoverage: boolean;
+  /** The collections since which lines of the file changed; none for a new file. */
+  hunkCommits?: string[];
 }
 
 export interface AffectedReport {
+  /** The environment whose rows the selection reads. */
+  fingerprint?: string;
   collectShas: { sha: string; relation: string }[];
   changedFiles: ReportedFile[];
   selected: SelectedTest[];
@@ -140,7 +146,11 @@ export function readAffectedReport(
     "cargo-affected's report names a selected test without binary_id or test_name",
     (e) =>
       typeof e.binary_id === "string" && typeof e.test_name === "string"
-        ? { binary: e.binary_id, name: e.test_name }
+        ? {
+            binary: e.binary_id,
+            name: e.test_name,
+            ...(e.kind === "config_rule" ? { byRule: true as const } : {}),
+          }
         : undefined,
   );
   if ("problem" in selected) return selected;
@@ -150,7 +160,11 @@ export function readAffectedReport(
     "cargo-affected's report names a changed file without path or tracked_by_coverage",
     (e) =>
       typeof e.path === "string" && typeof e.tracked_by_coverage === "boolean"
-        ? { path: e.path, trackedByCoverage: e.tracked_by_coverage }
+        ? {
+            path: e.path,
+            trackedByCoverage: e.tracked_by_coverage,
+            ...hunkCommits(e.hunks_by_sha),
+          }
         : undefined,
   );
   if ("problem" in changedFiles) return changedFiles;
@@ -164,7 +178,22 @@ export function readAffectedReport(
         : undefined,
   );
   if ("problem" in collectShas) return collectShas;
-  return { report: { collectShas, changedFiles, selected } };
+  const fingerprint = parsed.cache.current_fingerprint;
+  return {
+    report: {
+      ...(typeof fingerprint === "string" ? { fingerprint } : {}),
+      collectShas,
+      changedFiles,
+      selected,
+    },
+  };
+}
+
+function hunkCommits(value: unknown): { hunkCommits?: string[] } {
+  const commits = (Array.isArray(value) ? value : []).flatMap((entry) =>
+    isRecord(entry) && typeof entry.sha === "string" ? [entry.sha] : [],
+  );
+  return commits.length === 0 ? {} : { hunkCommits: commits };
 }
 
 export function usableCollections(report: AffectedReport): string[] {

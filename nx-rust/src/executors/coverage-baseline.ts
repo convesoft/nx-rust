@@ -161,6 +161,7 @@ export async function collectBaseline(
     const previous = fullCollect
       ? undefined
       : previousRecordProblem(cwd, collected, executableCoverage);
+    const isOpenElsewhere = () => existsSync(join(cwd, `${baselineDatabase}-wal`));
     let choice: CollectionChoice | { kind: "stopped"; signal: string };
     let diffCollection: DiffCollection | undefined;
     if (fullCollect) {
@@ -192,6 +193,12 @@ export async function collectBaseline(
           diffCollection = { context, cwd, workspaceRoot, env, members, paths, report, placements };
         }
       }
+    }
+    // status settles what an earlier process left, so this one is still running.
+    if (choice.kind !== "stopped" && !fullCollect && previous === undefined && isOpenElsewhere()) {
+      return fail(
+        `${task}: another process has ${join(workspaceRoot, baselineDatabase)} open (it has a -wal file), so no collection started, and the baseline and the record of its context stay as they are. Close it and run the target again.`,
+      );
     }
     if (choice.kind === "stopped") {
       return fail(
@@ -239,6 +246,11 @@ export async function collectBaseline(
     const store = (record: BaselineContext, warning?: string) => {
       if (warning !== undefined) console.warn(warning);
       writeContextRecord(cwd, record);
+      if (isOpenElsewhere()) {
+        return fail(
+          `${task}: the coverage is collected, but another process has ${join(workspaceRoot, baselineDatabase)} open (it has a -wal file), so the file may miss rows, and affected runs take the full suite. Close it and run the target again.`,
+        );
+      }
       console.log(
         `${task}: the baseline ${join(workspaceRoot, baselineDatabase)} is up to date, and ${join(workspaceRoot, contextRecordFile)} records the context it was collected in. Save both together.`,
       );
@@ -311,14 +323,11 @@ export async function collectBaseline(
       : recorded(kept);
     const left = storedNothing && refuses ? { reason: undefined } : remaining("after", record);
     if ("problem" in left) {
-      const unchecked = `${task}: the plugin cannot tell whether affected runs still take whole crates after cargo affected collect --diff (${left.problem})`;
-      if (existsSync(join(cwd, `${baselineDatabase}-wal`))) {
-        writeContextRecord(cwd, record);
-        return fail(
-          `${unchecked}. Another process has the baseline open, so coverage.db may miss rows. Close it and run the target again.`,
+      if (!isOpenElsewhere()) {
+        console.warn(
+          `${task}: the plugin cannot tell whether affected runs still take whole crates after cargo affected collect --diff (${left.problem}).`,
         );
       }
-      console.warn(`${unchecked}.`);
     }
     const reason = "reason" in left ? left.reason : undefined;
     if (reason !== undefined && !diffOnly) return await collectInstead(reason, record);

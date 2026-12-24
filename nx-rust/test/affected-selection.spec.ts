@@ -45,9 +45,14 @@ describe("reading cargo-affected's report", () => {
     const read = readAffectedReport({ code: 0 }, JSON.stringify(reports["hit-exact"]), "");
     expect(read).toEqual({
       report: {
+        fingerprint: "2ec683aad1075193f6ea0be3897237e9d3d0442032c14e858165d29f850f61fd",
         collectShas: [{ sha: "4d7f4fe350914a22a12c549f135a0742db1885b7", relation: "equal" }],
         changedFiles: [
-          { path: "core/src/lib.rs", trackedByCoverage: true },
+          {
+            path: "core/src/lib.rs",
+            trackedByCoverage: true,
+            hunkCommits: ["4d7f4fe350914a22a12c549f135a0742db1885b7"],
+          },
           { path: "Cargo.lock", trackedByCoverage: false },
         ],
         selected: [

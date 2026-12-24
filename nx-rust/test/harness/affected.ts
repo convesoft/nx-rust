@@ -165,7 +165,7 @@ export function affectedReport(options: {
     command: "status",
     cache: {
       status: options.status ?? "hit-exact",
-      current_fingerprint: "f".repeat(64),
+      current_fingerprint: "fp1",
       current_components: [],
       stored_fingerprints: [
         {
