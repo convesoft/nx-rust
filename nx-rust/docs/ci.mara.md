@@ -147,12 +147,13 @@ workspace project is `rust`:
 - run: pnpm nx affected -t test
   env:
     NX_RUST_TEST_MODE: affected
-    NEXTEST_TEST_THREADS: "4"
 ```
 
 More parallel jobs use more memory. The example caps build jobs and test
-threads at four. Match `NEXTEST_TEST_THREADS` in both pipelines because the
-context includes all `NEXTEST_*` variables. `CARGO_BUILD_JOBS` can differ.
+threads of the collection at four. `CARGO_BUILD_JOBS`, `NEXTEST_TEST_THREADS`,
+and `NEXTEST_RETRIES` can differ between the collection and a test run, unless `envInputs` or `runtimeInputs` reads them. Match every
+other `NEXTEST_*` variable, such as `NEXTEST_PROFILE`, because the context
+includes it.
 Restore only the database and context record. The fallback keys can return
 an older baseline, which widens the diff.
 

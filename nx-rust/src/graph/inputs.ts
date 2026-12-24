@@ -417,9 +417,16 @@ export function toolchainCommand(
     ...(nonShellNames.length === 0
       ? []
       : [`echo names ${createHash("sha256").update(JSON.stringify(nonShellNames)).digest("hex")}`]),
-    variablesCommand(nextest ? "^(CARGO_(PROFILE|TARGET)_|NEXTEST_)" : "^CARGO_(PROFILE|TARGET)_"),
+    variablesCommand(nextest ? nextestVariables : "^CARGO_(PROFILE|TARGET)_"),
     "true",
   ].join("; ");
+}
+
+const nextestVariables = "^(CARGO_(PROFILE|TARGET)_|NEXTEST_)";
+
+/** Whether `command` is the plugin's own toolchain probe that lists `NEXTEST_*` variables. */
+export function isNextestToolchainCommand(command: string): boolean {
+  return command.endsWith(`; ${variablesCommand(nextestVariables)}; true`);
 }
 
 /** Trailing sentinel so Nx's trailing-whitespace trim cannot strip spaces from the last variable value. */

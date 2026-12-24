@@ -136,7 +136,8 @@ Nx hashes these variables by default.
   `CLIPPY_CONF_DIR`. With `CLIPPY_CONF_DIR`, Clippy searches that directory
   and its ancestors for `.clippy.toml` or `clippy.toml`. The key includes the
   configuration it finds, even when Cargo's `[env]` sets the directory.
-- Tests with nextest include all `NEXTEST_*` variables.
+- Tests with nextest include all `NEXTEST_*` variables. A coverage baseline
+  ignores [those that only schedule a run](ci.mara.md#the-coverage-baseline).
 
 If a build script or test depends on another variable or an external tool,
 add the variable or a command whose output identifies the tool.

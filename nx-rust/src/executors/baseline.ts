@@ -6,7 +6,7 @@ import {
   type BaselineContext,
   contextDifferences,
   contextRecordFile,
-  contextVariablePrefixes,
+  isContextVariable,
   readContextRecord,
 } from "./baseline-context";
 import { type CargoTargetOptions, compilingFlags, workspaceUnificationFlags } from "./command";
@@ -130,13 +130,9 @@ export function previousRecordProblem(
   }
   const differences = contextDifferences(previous.context, collected);
   const dropped = [
-    // Prefix variables are already checked in `contextDifferences`.
+    // Variables that belong by name are already checked in `contextDifferences`.
     ...Object.keys(previous.context.env)
-      .filter(
-        (name) =>
-          !(name in collected.env) &&
-          !contextVariablePrefixes.some((prefix) => name.startsWith(prefix)),
-      )
+      .filter((name) => !(name in collected.env) && !isContextVariable(name))
       .map((name) => `the variable ${name}`),
     ...Object.keys(previous.context.runtime)
       .filter((command) => !(command in collected.runtime))
