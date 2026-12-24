@@ -202,7 +202,7 @@ export function targetRoots(
   packages: readonly { targets: readonly { src_path?: string }[] }[],
   workspaceRoot: string,
 ): string[] {
-  // cargo resolves symbolic links in the paths that it prints.
+  // cargo prints the workspace root resolved when it starts from its working directory.
   const root = realPath(workspaceRoot);
   return packages.flatMap((pkg) =>
     pkg.targets.flatMap((target) =>
@@ -217,7 +217,8 @@ export function workspaceTargetRoots(
 ): { targets: string[] } | { problem: string } {
   try {
     const { report } = runMetadataSync(
-      metadataArguments(join(workspaceRoot, "Cargo.toml")),
+      // With --manifest-path, cargo keeps the symbolic links of that path in the ones it prints.
+      metadataArguments(join(realPath(workspaceRoot), "Cargo.toml")),
       workspaceRoot,
       env,
       (message) => new Error(message),

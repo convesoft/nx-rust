@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +9,7 @@ import {
   diffPathsProblem,
   reportedPathsProblem,
   targetRoots,
+  workspaceTargetRoots,
 } from "../src/executors/coverage-paths";
 import { addCrateRoot, initGitRepository } from "./harness";
 
@@ -84,11 +86,22 @@ describe("the folder that a baseline's paths start from", () => {
     expect(paths(["crates/a/tests/gone.rs"], "a".repeat(40))).toEqual(unclear);
   });
 
-  it("compares the paths of cargo, which hold no symbolic link, with the folder behind one", () => {
+  it("finds cargo's targets in a workspace behind a symbolic link", () => {
+    writeFileSync(join(rust, "Cargo.toml"), '[workspace]\nmembers = ["crates/a"]\n');
+    writeFileSync(
+      join(rust, "crates/a/Cargo.toml"),
+      '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\nautotests = false\n',
+    );
     const link = join(top, "link");
     symlinkSync(rust, link);
-    const packages = [{ targets: [{ src_path: join(rust, "crates/a/src/lib.rs") }, {}] }];
-    expect(targetRoots(packages, link)).toEqual(["crates/a/src/lib.rs"]);
+    const expected = ["crates/a/src/lib.rs"];
+    expect(workspaceTargetRoots(link, process.env)).toEqual({ targets: expected });
+    // The test task has the packages from a cargo that started in the folder.
+    const run = spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
+      cwd: link,
+      encoding: "utf8",
+    });
+    expect(targetRoots(JSON.parse(run.stdout).packages, link)).toEqual(expected);
   });
 
   it("needs no look at the baseline of a workspace at the top of its repository", () => {
