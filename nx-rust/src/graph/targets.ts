@@ -105,6 +105,8 @@ export interface TargetCargoMetadata {
   sharedLibrary?: string;
   testRunner?: "nextest";
   affectedTests?: true;
+  /** Where `test` keeps the crate's JUnit report: relative to the repository, or absolute outside it. */
+  junitReport?: string;
   declaredFiles?: string[];
 }
 

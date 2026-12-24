@@ -1,13 +1,18 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CargoPackage } from "../src/cargo/metadata";
 import type { OutputCrate, OutputScope } from "../src/executors/cargo-output";
 import { cargoArguments, cargoSteps, nextestListArguments } from "../src/executors/command";
 import {
   binaryPackage,
+  keepCrateReports,
   type JunitReport,
   type ListedTests,
   nextestEnd,
   parseJunit,
   parseNextestList,
+  removeCrateReports,
   suiteKind,
   readNextestStep,
 } from "../src/executors/nextest";
@@ -43,7 +48,7 @@ function junit(suites: Record<string, Record<string, Result>>): string {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<testsuites name="nextest-run" tests="0" failures="0" errors="0">',
     ...Object.entries(suites).flatMap(([suite, cases]) => [
-      `    <testsuite name="${suite}" tests="${Object.keys(cases).length}">`,
+      `    <testsuite name="${suite}" tests="${Object.keys(cases).length}" skipped="${Object.values(cases).filter((r) => r === "skipped").length}" errors="0" failures="${Object.values(cases).filter((r) => r === "fail").length}">`,
       ...Object.entries(cases).map(([name, result]) =>
         result === "pass"
           ? `        <testcase name="${name}" classname="${suite}" time="0.001"/>`
@@ -450,5 +455,71 @@ describe("the suites of a report that are no test binary", () => {
       missing: "/r.xml",
     });
     expect(noReport.message).toMatch(/status 105, which it gives where a setup script failed/);
+  });
+});
+
+describe("the JUnit report of each crate", () => {
+  let folder: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), "nx-rust-junit-"));
+  });
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  const kept = (name: string) => ({
+    crate: name,
+    junitReport: join(folder, "kept", `${name}.xml`),
+  });
+
+  // @mara verifies REQ-TEST-REPORTS
+  it("holds the suites of the crate's binaries as nextest wrote them, those of setup scripts, and their counts", () => {
+    const run = join(folder, "run.xml");
+    writeFileSync(
+      run,
+      junit({
+        "@setup-script:db": { db: "pass" },
+        a: { x: "fail", y: "flaky" },
+        "a::it": { z: "pass", w: "skipped" },
+        "a-b": { other: "pass" },
+      }).replace('name="nextest-run"', 'name="a &amp; &quot;b&quot;" uuid="u-1" time="9.5"'),
+    );
+    expect(keepCrateReports(run, [kept("a"), kept("a-b"), kept("empty")])).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    const text = readFileSync(kept("a").junitReport, "utf8");
+    expect(text).toContain(
+      '<testsuites name="a &amp; &quot;b&quot;" uuid="u-1" tests="5" failures="1" errors="0" skipped="1">',
+    );
+    expect(text).toContain("boom &lt;/testcase&gt;&lt;failure&gt;</failure>");
+    const names = (name: string) => {
+      const cases = parseJunit(readFileSync(kept(name).junitReport, "utf8"));
+      if (typeof cases === "string") throw new Error(cases);
+      return cases.map((test) => `${test.binary} ${test.name}${test.failed ? " failed" : ""}`);
+    };
+    expect(names("a")).toEqual(["@setup-script:db db", "a x failed", "a y", "a::it z", "a::it w"]);
+    expect(names("a-b")).toEqual(["@setup-script:db db", "a-b other"]);
+    expect(names("empty")).toEqual(["@setup-script:db db"]);
+  });
+
+  it("is absent where nextest wrote no report, and its problems are reported per crate", () => {
+    const run = join(folder, "run.xml");
+    const crates = [kept("a"), { crate: "b", junitReport: join(run, "b.xml") }];
+    expect(keepCrateReports(run, crates)).toEqual([undefined, undefined]);
+    expect(existsSync(kept("a").junitReport)).toBe(false);
+
+    writeFileSync(run, junit({ a: { x: "pass" }, b: { y: "pass" } }));
+    // b's folder is a file, so only b's report cannot be written.
+    expect(keepCrateReports(run, crates)).toEqual([
+      undefined,
+      expect.stringMatching(/^could not write the report .*b\.xml: /),
+    ]);
+    expect(removeCrateReports([kept("a")])).toEqual([undefined]);
+    expect(existsSync(kept("a").junitReport)).toBe(false);
+
+    writeFileSync(run, "<testsuites>");
+    expect(keepCrateReports(run, [kept("a")])).toEqual([
+      expect.stringMatching(/^could not read the report that nextest wrote: it ends while/),
+    ]);
   });
 });

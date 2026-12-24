@@ -294,6 +294,10 @@ export interface CargoStep {
   listArgs?: string[];
 }
 
+export function runsNextest(step: CargoStep): boolean {
+  return step.args[0] === "nextest" && step.args[1] === "run";
+}
+
 export function nextestListArguments(runArgs: readonly string[]): string[] {
   return [
     "nextest",

@@ -35,16 +35,21 @@ import {
   type CargoStep,
   nextestListArguments,
   reportsLibrary,
+  runsNextest,
   withToolConfiguration,
 } from "./command";
 import { type StepWarnings, withDeniedWarnings } from "./denied-warnings";
 import {
+  junitReportFailure,
+  keepCrateReports,
+  keepEmptyReports,
   type ListedTests,
   type NextestToolConfiguration,
   nextestEnd,
   parseNextestList,
   readJunitReport,
   readNextestStep,
+  removeCrateReports,
   removeToolConfiguration,
   writeToolConfiguration,
 } from "./nextest";
@@ -109,15 +114,26 @@ export async function runGroup(
       ? undefined
       : { members: first.invocation.workspaceMembers, root: cwd };
   const state = members.map(() => ({ failed: false, lines: [] as string[] }));
+  const reports = members.map((member) => member.prepared);
+  const failReports = (problems: readonly (string | undefined)[]) =>
+    problems.forEach((problem, index) => {
+      if (problem === undefined) return;
+      state[index].lines.push(junitReportFailure(members[index].prepared.task, problem));
+      state[index].failed = true;
+    });
+  // An earlier run's report must not pass for this run's, also where this one fails before its tests.
+  failReports(removeCrateReports(reports));
   const label = members.map((member) => member.prepared.task).join(", ");
   const selected = await selectAffected(members, steps, state, verbose);
+  if (selected === "none") failReports(keepEmptyReports(reports));
   for (const [index, step] of steps.entries()) {
     if (state.every((entry) => entry.failed)) break;
     if (selected === "none" && (step.kind === "nextest" || index === 0)) continue;
     const record =
       step.kind === "test-binaries" ? mkdtempSync(join(tmpdir(), "nx-rust-record-")) : undefined;
-    const toolConfiguration: NextestToolConfiguration | undefined =
-      step.kind === "nextest" ? writeToolConfiguration() : undefined;
+    const toolConfiguration: NextestToolConfiguration | undefined = runsNextest(step)
+      ? writeToolConfiguration()
+      : undefined;
     const packages = `:${crates.map((crate) => crate.name).join(":")}:`;
     const invocation: CargoInvocation = {
       args:
@@ -145,7 +161,8 @@ export async function runGroup(
             .join(", ")} (step ${index + 1} of ${steps.length})\n`,
         );
       }
-      if (verbose) await printCommand(label, invocation);
+      // Without the plugin's temporary tool configuration, which is gone once the step has ended.
+      if (verbose) await printCommand(label, { ...invocation, args: step.args });
       const run = await runCaptured(invocation, first.prepared.env, live === "lines");
       let unexplained: string | undefined;
       let outcomes: CrateOutcome[];
@@ -154,7 +171,7 @@ export async function runGroup(
         denied: () => deniedWarnings(cwd, stepEnv()),
         setting: () => denyingSetting(cwd, stepEnv()),
       };
-      if (toolConfiguration !== undefined) {
+      if (toolConfiguration !== undefined && step.kind === "nextest") {
         const end = nextestEnd(run.code, run.signal, run.failure);
         unexplained = end.kind === "unexplained" ? end.reason : undefined;
         const report = readJunitReport(toolConfiguration.report);
@@ -200,6 +217,9 @@ export async function runGroup(
         if (outcome.message !== undefined) entry.lines.push(outcome.message);
         if (!outcome.passed) entry.failed = true;
       });
+      if (toolConfiguration !== undefined) {
+        failReports(keepCrateReports(toolConfiguration.report, reports));
+      }
     } finally {
       if (record !== undefined) removeRecord(record);
       if (toolConfiguration !== undefined) removeToolConfiguration(toolConfiguration);

@@ -332,6 +332,16 @@ describeCacheKeyMatrix("keys must differ after", [
     keys: { "api:test": "must differ", "api:build": "must not differ" },
   },
   {
+    // The key covers the outputs, so a hit cannot restore the report into the old directory.
+    change: "a new artifact directory, for a test that nextest runs",
+    fixture: "subfolder-workspace",
+    base: {
+      files: { "rust/Cargo.toml": appended('\n[workspace.metadata.nx]\ntestRunner = "nextest"\n') },
+    },
+    after: { files: { "rust/.cargo/config.toml": '[build]\ntarget-dir = "out"\n' } },
+    keys: { "api:test": "must differ" },
+  },
+  {
     change: "a variable that starts with NEXTEST_, for a test that cargo runs",
     fixture: "subfolder-workspace",
     after: { env: { NEXTEST_PROFILE: "ci" } },

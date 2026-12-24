@@ -2,6 +2,7 @@ import type { TargetConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { junitReportPath } from "../src/graph/outputs";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
   expectStatus,
@@ -543,6 +544,36 @@ describe("caching", () => {
         } finally {
           workspace.remove();
         }
+      },
+      HARNESS_TIMEOUT,
+    );
+
+    // @mara verifies REQ-TEST-REPORTS
+    it(
+      "name the crate's JUnit report for a test that nextest runs, and none outside the repository",
+      async () => {
+        const workspace = FixtureWorkspace.create("subfolder-workspace", {
+          "rust/Cargo.toml": (manifest) =>
+            `${manifest}\n[workspace.metadata.nx]\ntestRunner = "nextest"\n`,
+        });
+        try {
+          const inside = (await workspace.graph()).projects.api.targets.test;
+          expect(inside.outputs).toEqual(["{workspaceRoot}/rust/target/nx-rust/junit/api.xml"]);
+
+          const target = join(workspace.root, "..", "target-outside");
+          const outside = (await workspace.graph({ CARGO_TARGET_DIR: target })).projects.api.targets
+            .test;
+          expect(outside).toMatchObject({ cache: true, outputs: [] });
+          expect(outside.metadata.cargo.junitReport).toMatch(
+            /^\/.*\/target-outside\/nx-rust\/junit\/api\.xml$/,
+          );
+        } finally {
+          workspace.remove();
+        }
+        // Crates of two workspaces can have one name, so a shared directory separates them.
+        const shared = { inside: true, path: "target", shared: true } as const;
+        expect(junitReportPath(shared, ".", "app")).toBe("target/nx-rust/junit/app.xml");
+        expect(junitReportPath(shared, "tools", "app")).toBe("target/nx-rust/junit/tools/app.xml");
       },
       HARNESS_TIMEOUT,
     );

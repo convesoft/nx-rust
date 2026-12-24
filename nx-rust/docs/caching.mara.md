@@ -459,6 +459,9 @@ nx affected -t test --verbose --skip-nx-cache   # tasks with a cached result too
   `Compiling` lines show it. `--skip-nx-cache` runs the task, shows its
   command and stores nothing.
 - `--verbose` changes no cache key.
+- The line of a nextest run leaves out a `--tool-config-file` that exists only
+  while the task runs and tells nextest where to write its
+  [JUnit report](testing.mara.md#junit-reports).
 - The `lockfile` task prints its own `cargo update --workspace`. The lookups
   that a task makes first, such as the `cargo metadata` call that gives the
   package ID specification, are not printed.
@@ -561,17 +564,18 @@ change. `--skip-nx-cache` bypasses the cache for one command.
 
 ## What is stored
 
-| Target                                                                 | Cached | Stored                                                            |
-| ---------------------------------------------------------------------- | ------ | ----------------------------------------------------------------- |
-| `check`, `lint`, `fmt-check`, `test`                                   | Yes    | Nothing but the result and the terminal output                    |
-| `build`                                                                | Yes    | Final artifacts only: executables, `cdylib` and `staticlib` files |
-| `doc`, on the workspace project                                        | Yes    | The workspace's whole doc folder                                  |
-| `lockfile`, on the workspace project                                   | No     | Nothing; its digests stay in `.nx/workspace-data`                 |
-| `hakari-check`, on the workspace project                               | No     | Nothing                                                           |
-| `fmt`, `bench`, `run`, `audit`, `deny`, `update`, `nx-release-publish` | No     | Nothing                                                           |
+| Target                                                                 | Cached | Stored                                                                                |
+| ---------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------- |
+| `check`, `lint`, `fmt-check`                                           | Yes    | Nothing but the result and the terminal output                                        |
+| `test`                                                                 | Yes    | The same and, with nextest, the crate's [JUnit report](testing.mara.md#junit-reports) |
+| `build`                                                                | Yes    | Final artifacts only: executables, `cdylib` and `staticlib` files                     |
+| `doc`, on the workspace project                                        | Yes    | The workspace's whole doc folder                                                      |
+| `lockfile`, on the workspace project                                   | No     | Nothing; its digests stay in `.nx/workspace-data`                                     |
+| `hakari-check`, on the workspace project                               | No     | Nothing                                                                               |
+| `fmt`, `bench`, `run`, `audit`, `deny`, `update`, `nx-release-publish` | No     | Nothing                                                                               |
 
 A cache hit on `test` means "these tests passed for exactly these inputs", and
-nothing is copied. A cache hit on `build` restores the declared final files.
+at most its report is copied. A cache hit on `build` restores the declared final files.
 For `wasm32-unknown-unknown`, a `cdylib` named `core_lib` produces
 `core_lib.wasm`. A binary named `my-cli` keeps its hyphen, so a cache hit
 restores `my-cli.wasm`. Nx leaves Cargo's dependency records (`.d` files),
@@ -750,8 +754,8 @@ or `NX_PROJECT_GRAPH_CACHE_DIRECTORY` disables automatic sharing. Otherwise
 
 What a hit restores follows [What is stored](#what-is-stored):
 
-- `check`, `lint`, `fmt-check` and `test` restore a result and the terminal
-  output, which can name the other checkout's folders, as cargo's
+- `check`, `lint`, `fmt-check` and `test` restore a result, the JUnit report
+  of a nextest run and the terminal output, which can name the other checkout's folders, as cargo's
   `Compiling` lines do.
 - `build` restores the final artifacts only: executables, `cdylib` and
   `staticlib` files. Never the `.d` files beside them, nor anything of Cargo's
