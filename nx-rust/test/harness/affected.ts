@@ -99,6 +99,7 @@ export class StubCargoAffected {
         "    fs.mkdirSync(affected, { recursive: true });",
         '    fs.copyFileSync(process.env.NX_RUST_STUB_COLLECT_DB, path.join(affected, "coverage.db"));',
         "  }",
+        '  if (process.env.NX_RUST_STUB_COLLECT_WRITE) fs.writeFileSync(process.env.NX_RUST_STUB_COLLECT_WRITE, "ok");',
         '  process.stderr.write("stub cargo-affected collect\\n");',
         '  process.exit(Number(process.env.NX_RUST_STUB_COLLECT_STATUS || "0"));',
         "} else {",

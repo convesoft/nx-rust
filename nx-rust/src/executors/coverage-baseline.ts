@@ -1,4 +1,5 @@
 import type { ExecutorContext } from "@nx/devkit";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
 import { formatList, messageOf, pushMap } from "../common";
@@ -61,7 +62,7 @@ import {
 } from "./dependency-coverage";
 import { collectorDigest, coveredExecutables } from "./executable-coverage";
 import { NxTaskFilesError } from "./nx-task-files";
-import { type DiffCollection, remainingChanges } from "./remaining-changes";
+import { type DiffCollection, hasUncommittedFiles, remainingChanges } from "./remaining-changes";
 import { type PreparedTask, prepareTask } from "./task";
 import { singleCargoEnvironment } from "./task-dotenv";
 import { cargoExitCode } from "./task-execution";
@@ -254,15 +255,21 @@ export async function collectBaseline(
     // For a baseline that is still valid, which a failed collection must not lose.
     const collectInstead = async (reason: string, valid: BaselineContext) => {
       const aside = setBaselineAside(cwd, valid);
-      if ((await collect("full", reason)) !== 0) {
-        aside.restore();
-        return fail(
-          `${task}: the full collection failed or was stopped, as its output above says. The earlier baseline and the record of its context are back, so test runs in affected mode go on using them. A failing test fails the collection too: fix it, commit, and run the target again.`,
-        );
+      let stored = false;
+      try {
+        if ((await collect("full", reason)) === 0) {
+          const { record, warning } = recorded();
+          const result = store(record, warning);
+          stored = true;
+          return result;
+        }
+      } finally {
+        if (stored) aside.discard();
+        else aside.restore();
       }
-      aside.discard();
-      const { record, warning } = recorded();
-      return store(record, warning);
+      return fail(
+        `${task}: the full collection failed or was stopped, as its output above says. The earlier baseline and the record of its context are back, so test runs in affected mode go on using them. A failing test fails the collection too: fix it, commit, and run the target again.`,
+      );
     };
 
     if (choice.kind === "full") {
@@ -278,14 +285,18 @@ export async function collectBaseline(
     const diffOnly = prepared.options.diffOnly === true;
     const remaining = (stage: "before" | "after", record: BaselineContext) =>
       diffCollection === undefined
-        ? undefined
+        ? { reason: undefined }
         : remainingChanges(
             diffCollection,
             stage,
             executableCoverage ? (record.executables ?? []) : [],
           );
-    const foreseen = diffOnly ? undefined : remaining("before", kept);
-    if (foreseen !== undefined) return await collectInstead(foreseen, kept);
+    // cargo-affected refuses such a tree, and leaves the baseline as it is.
+    const refuses = diffCollection !== undefined && hasUncommittedFiles(diffCollection);
+    const foreseen = diffOnly || refuses ? { reason: undefined } : remaining("before", kept);
+    if ("reason" in foreseen && foreseen.reason !== undefined) {
+      return await collectInstead(foreseen.reason, kept);
+    }
 
     const before = databaseDigest(cwd);
     // Write the new record only after collection succeeds.
@@ -298,11 +309,22 @@ export async function collectBaseline(
     const { record, warning } = storedNothing
       ? { record: kept, warning: undefined }
       : recorded(kept);
-    const left = remaining("after", record);
-    if (left !== undefined && !diffOnly) return await collectInstead(left, record);
-    if (left !== undefined) {
+    const left = storedNothing && refuses ? { reason: undefined } : remaining("after", record);
+    if ("problem" in left) {
+      const unchecked = `${task}: the plugin cannot tell whether affected runs still take whole crates after cargo affected collect --diff (${left.problem})`;
+      if (existsSync(join(cwd, `${baselineDatabase}-wal`))) {
+        writeContextRecord(cwd, record);
+        return fail(
+          `${unchecked}. Another process has the baseline open, so coverage.db may miss rows. Close it and run the target again.`,
+        );
+      }
+      console.warn(`${unchecked}.`);
+    }
+    const reason = "reason" in left ? left.reason : undefined;
+    if (reason !== undefined && !diffOnly) return await collectInstead(reason, record);
+    if (reason !== undefined) {
       console.warn(
-        `${task}: ${left}. That needs a full collection, which the option diffOnly leaves to a run with --fullCollect.`,
+        `${task}: ${reason}. That needs a full collection, which the option diffOnly leaves to a run with --fullCollect.`,
       );
     }
     if (storedNothing) {

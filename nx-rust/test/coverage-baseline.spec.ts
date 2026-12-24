@@ -974,6 +974,35 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       expect("context" in fixture.record()).toBe(true);
       expect(fixture.exists("target/affected/coverage.db.previous")).toBe(false);
 
+      // Rows of a commit that the repository does not hold count for nothing, and neither does a
+      // file that a test left behind.
+      await prepare();
+      const rows = openBaseline(fixture.rust);
+      rows
+        .prepare("INSERT INTO test_regions VALUES ('app', 'tests::gone', ?, 1, 2, 'fp1', ?)")
+        .run(file, head);
+      rows.close();
+      const generated = join(fixture.rust, "crates/app/generated.txt");
+      const missing = await attempt({
+        NX_RUST_STUB_COLLECT_DB: "",
+        NX_RUST_STUB_COLLECT_WRITE: generated,
+      });
+      expect(missing.run.output).toContain(reason);
+      expect(missing.kinds).toEqual(["diff", "full"]);
+      rmSync(generated);
+
+      // Rows in a -wal file cannot be checked, or saved with coverage.db.
+      await prepare();
+      const wal = join(fixture.rust, "target/affected/coverage.db-wal");
+      const unsettled = await attempt({
+        NX_RUST_STUB_COLLECT_DB: "",
+        NX_RUST_STUB_COLLECT_WRITE: wal,
+      });
+      expectStatus(unsettled.run, 1);
+      expect(unsettled.run.output).toContain("Another process has the baseline open");
+      expect(unsettled.run.output).not.toContain("is up to date");
+      expect(unsettled.kinds).toEqual(["diff"]);
+
       // Its tests all run whatever the baseline holds.
       appendFileSync(
         join(fixture.rust, "crates/app/Cargo.toml"),

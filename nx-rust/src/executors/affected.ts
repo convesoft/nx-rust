@@ -220,6 +220,11 @@ export function gitPrefix(cwd: string, env: NodeJS.ProcessEnv): string | { probl
   return "problem" in run ? run : run.stdout.replace(/\n$/, "");
 }
 
+export function gitHead(cwd: string, env: NodeJS.ProcessEnv): string | { problem: string } {
+  const run = git(["rev-parse", "HEAD"], cwd, env);
+  return "problem" in run ? run : run.stdout.trim();
+}
+
 /** Whether git holds each `<commit>:<path>`, in the order of `objects`. */
 export function gitHolds(
   cwd: string,
@@ -240,12 +245,16 @@ export interface ChangedFiles {
   top: string;
 }
 
-/** Changed and untracked files across the repository against `commits`, relative to `repositoryRoot`. */
+/**
+ * Changed files across the repository against `commits`, relative to `repositoryRoot`: those of the
+ * working tree with untracked ones, or only those committed up to `HEAD`.
+ */
 export function gitChangedFiles(
   workspaceRoot: string,
   repositoryRoot: string,
   commits: readonly string[],
   env: NodeJS.ProcessEnv,
+  upTo: "working tree" | "HEAD" = "working tree",
 ): ChangedFiles | { problem: string } {
   const topRun = git(["rev-parse", "--show-toplevel"], workspaceRoot, env);
   if ("problem" in topRun) return topRun;
@@ -254,7 +263,16 @@ export function gitChangedFiles(
   const noQuote = ["-c", "core.quotePath=false"];
   for (const commit of commits) {
     const diff = git(
-      [...noQuote, "diff", "--raw", "--no-renames", "--no-relative", "-z", commit],
+      [
+        ...noQuote,
+        "diff",
+        "--raw",
+        "--no-renames",
+        "--no-relative",
+        "-z",
+        commit,
+        ...(upTo === "HEAD" ? ["HEAD"] : []),
+      ],
       top,
       env,
     );
@@ -269,9 +287,11 @@ export function gitChangedFiles(
     }
     for (const entry of entries) files.add(entry.path);
   }
-  const untracked = git([...noQuote, "ls-files", "--others", "--exclude-standard", "-z"], top, env);
-  if ("problem" in untracked) return untracked;
-  for (const path of untracked.stdout.split("\0").filter(Boolean)) files.add(path);
+  if (upTo === "working tree") {
+    const others = git([...noQuote, "ls-files", "--others", "--exclude-standard", "-z"], top, env);
+    if ("problem" in others) return others;
+    for (const path of others.stdout.split("\0").filter(Boolean)) files.add(path);
+  }
   return {
     top,
     fromTop: [...files].sort(),

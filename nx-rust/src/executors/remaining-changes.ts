@@ -7,6 +7,7 @@ import {
   type AffectedReport,
   firstReasons,
   gitChangedFiles,
+  gitHead,
   gitHolds,
   packageOf,
   usableCollections,
@@ -41,7 +42,7 @@ interface StoredTest {
  * committed since a collection whose tests `--diff` keeps. Only a full collection takes these
  * changes out of the range that affected runs compare. Leaves out what a full collection does not
  * change: uncommitted files, crates that opted out, and crates without coverage, whose tests are
- * new in every run.
+ * new in every run. Leaves out the tests that cargo-affected's own rules select, too.
  *
  * @param stage `before` predicts the baseline that `--diff` leaves; `after` reads it
  * @param executables the crates whose started binaries the baseline's coverage follows
@@ -52,34 +53,37 @@ export function remainingChanges(
   collection: DiffCollection,
   stage: "before" | "after",
   executables: readonly string[],
-): string | undefined {
+): { reason: string | undefined } | { problem: string } {
   const { context, cwd, workspaceRoot, env, members, paths, report } = collection;
-  const tests = storedTests(cwd);
-  if ("problem" in tests) return undefined;
+  const none = { reason: undefined };
+  const usable = usableCollections(report);
+  const head = gitHead(cwd, env);
+  if (typeof head !== "string") return head;
+  // cargo-affected reads no rows of commits that the repository does not hold.
+  const tests = storedTests(cwd, new Set([...usable, head]));
+  if ("problem" in tests) return tests;
   const selected = new Set(report.selected.map((test) => testKey(test.binary, test.name)));
   const kept = [...tests.entries()]
     .filter(([key]) => stage === "after" || !selected.has(key))
     .map(([, test]) => test);
-  const usable = usableCollections(report);
   const keptCommits = new Set(kept.flatMap((test) => [...test.commits]));
   const commits = usable.filter((commit) => keptCommits.has(commit));
-  if (commits.length === 0) return undefined;
-  // cargo-affected refuses a working tree with changes, and a full collection would not remove them.
-  const uncommitted = gitChangedFiles(cwd, context.root, ["HEAD"], env);
-  if ("problem" in uncommitted || uncommitted.files.length > 0) return undefined;
+  if (commits.length === 0) return none;
   const leaves = "cargo affected collect --diff leaves affected runs taking";
-  const changed = gitChangedFiles(cwd, context.root, commits, env);
+  const changed = gitChangedFiles(cwd, context.root, commits, env, "HEAD");
   if ("problem" in changed) {
-    return `${leaves} the full suite: git cannot name the changed files: ${changed.problem}`;
+    return {
+      reason: `${leaves} the full suite: git cannot name the changed files: ${changed.problem}`,
+    };
   }
-  if (changed.files.length === 0) return undefined;
+  if (changed.files.length === 0) return none;
 
   const keptFiles = new Set(kept.flatMap((test) => [...test.files]));
   const covered =
     stage === "after"
       ? (path: string) => keptFiles.has(path)
       : coveredAfterDiff(collection, usable, keptFiles);
-  if (typeof covered !== "function") return undefined;
+  if (typeof covered !== "function") return covered;
   const expected: AffectedReport = {
     ...report,
     changedFiles: report.changedFiles.map(({ path }) => ({
@@ -90,7 +94,7 @@ export function remainingChanges(
   };
   const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
   const unread = reportedPathsProblem(expected, changed.files, workspaceFolder, paths);
-  if (unread !== undefined) return `${leaves} the full suite: ${unread}`;
+  if (unread !== undefined) return { reason: `${leaves} the full suite: ${unread}` };
 
   const withCoverage = new Set([...tests.keys()].map((key) => packageOf(key.split("\0")[0])));
   const projects = projectsOfMembers(context, members, workspaceRoot);
@@ -124,19 +128,21 @@ export function remainingChanges(
         executables,
       }),
     );
-    if (widened.kind === "full") return `${leaves} the full suite: ${widened.reason}`;
+    if (widened.kind === "full") return { reason: `${leaves} the full suite: ${widened.reason}` };
     for (const [name, selection] of widened.crates) {
       if (selection.kind !== "all") continue;
       whole.add(name);
       for (const reason of selection.reasons) reasons.add(reason);
     }
   }
-  if (whole.size === 0) return undefined;
+  if (whole.size === 0) return none;
   // One file can have a reason for each crate; name as many files as fit.
   const byFile = changed.files.flatMap(
     (path) => [...reasons].find((reason) => reason.startsWith(`${path} changed, `)) ?? [],
   );
-  return `${leaves} all tests of ${formatList([...whole].sort())}: ${firstReasons(byFile)}`;
+  return {
+    reason: `${leaves} all tests of ${formatList([...whole].sort())}: ${firstReasons(byFile)}`,
+  };
 }
 
 /**
@@ -174,13 +180,23 @@ function coveredAfterDiff(
 
 const testKey = (binary: string, name: string) => `${binary}\0${name}`;
 
-function storedTests(workspaceRoot: string): Map<string, StoredTest> | { problem: string } {
+/** Whether git lists uncommitted or untracked files, with which cargo-affected refuses to collect. */
+export function hasUncommittedFiles({ context, cwd, env }: DiffCollection): boolean {
+  const uncommitted = gitChangedFiles(cwd, context.root, ["HEAD"], env);
+  return "problem" in uncommitted || uncommitted.files.length > 0;
+}
+
+function storedTests(
+  workspaceRoot: string,
+  commits: ReadonlySet<string>,
+): Map<string, StoredTest> | { problem: string } {
   return queryBaseline(workspaceRoot, (connection) => {
     const tests = new Map<string, StoredTest>();
     const rows = connection.prepare(
       "SELECT DISTINCT binary_id, test_name, collect_sha, source_file FROM test_regions",
     );
     for (const row of rows.iterate()) {
+      if (!commits.has(String(row.collect_sha))) continue;
       const key = testKey(String(row.binary_id), String(row.test_name));
       const test = tests.get(key) ?? { commits: new Set<string>(), files: new Set<string>() };
       tests.set(key, test);

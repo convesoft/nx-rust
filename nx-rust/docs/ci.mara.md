@@ -103,10 +103,13 @@ collection:
 - without [coverage of started binaries](#coverage-of-started-binaries), an
   input of a crate with a binary, where tests of another crate can start it
 
-Such a full collection happens once for each change. If it fails, the earlier
-baseline stays in use. With `diffOnly` the target runs `--diff` and warns
+Such a full collection happens once for each change, except in a Cargo
+workspace below the top of its git repository: there, tests whose coverage
+cargo-affected can never read make each run without changed files collect
+everything. If the collection fails, the earlier baseline stays in use. With `diffOnly` the target runs `--diff` and warns
 instead. Crates with `affectedTests = false` do not count. A change that makes
-only the integration tests of a binary's own crate run does not count either.
+only the integration tests of a binary's own crate run does not count either,
+nor do tests selected by a `[[workspace.metadata.affected.rule]]`.
 
 In a Cargo workspace below the top of its git repository, a change from
 cargo-affected 0.4.1 to a build with
@@ -140,7 +143,7 @@ Save and restore both files together. A failed or interrupted collection
 leaves no valid context record, so pull requests run the full suite until
 the next successful collection.
 
-One failure keeps the baseline: cargo-affected ends `collect --diff` with an
+A failed `--diff` keeps the baseline in one case: cargo-affected ends `collect --diff` with an
 error of its own, such as "refusing to overwrite stored coverage", and the
 stored coverage is as it was before. That happens where the only tests to collect are
 ones whose coverage cargo-affected can never read, for example because they
