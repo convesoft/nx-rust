@@ -562,7 +562,7 @@ describe("caching", () => {
             outputs: ["{workspaceRoot}/rust/target/nx-rust/{options.junitFolder}/api.xml"],
             options: { junitFolder: "junit" },
             configurations: {
-              "all-features": { junitFolder: "junit/configuration=all-features" },
+              "all-features": { junitFolder: "junit/configurations/all-features" },
             },
           });
 
@@ -578,16 +578,34 @@ describe("caching", () => {
         const shared = { inside: true, path: "target", shared: true } as const;
         expect(junitPlace(shared, ".")).toEqual({ root: "target/nx-rust", folder: "junit" });
         expect(junitPlace(shared, "tools")?.folder).toBe("junit/tools");
+        expect(junitPlace(shared, "a/configurations/ci")?.folder).toBe(
+          "junit/a/configurations%/ci",
+        );
+        expect(junitPlace(shared, "Configurations%")?.folder).toBe("junit/Configurations%%");
+        expect(junitPlace(shared, "my-configurations")?.folder).toBe("junit/my-configurations");
+        // The file system may ignore case.
+        expect(
+          separateReports({
+            options: { junitFolder: "junit" },
+            configurations: { CI: {}, ci: {}, Release: {} },
+          }).configurations,
+        ).toEqual({
+          CI: { junitFolder: "junit/configurations/%43%49" },
+          ci: { junitFolder: "junit/configurations/ci" },
+          Release: { junitFolder: "junit/configurations/Release" },
+        });
         // Neither a glob pattern nor two folders, and no two names give one folder.
         expect(
           separateReports({
             options: { junitFolder: "junit" },
-            configurations: { "a/b": {}, "a*": { test: "it" }, "a%2f": {} },
+            configurations: { "a/b": {}, "a*": { test: "it" }, "a%2f": {}, "..": {}, "a=b": {} },
           }).configurations,
         ).toEqual({
-          "a/b": { junitFolder: "junit/configuration=a%2fb" },
-          "a*": { test: "it", junitFolder: "junit/configuration=a%2a" },
-          "a%2f": { junitFolder: "junit/configuration=a%252f" },
+          "a/b": { junitFolder: "junit/configurations/a%2fb" },
+          "a*": { test: "it", junitFolder: "junit/configurations/a%2a" },
+          "a%2f": { junitFolder: "junit/configurations/a%252f" },
+          "..": { junitFolder: "junit/configurations/%2e%2e" },
+          "a=b": { junitFolder: "junit/configurations/a%3db" },
         });
       },
       HARNESS_TIMEOUT,

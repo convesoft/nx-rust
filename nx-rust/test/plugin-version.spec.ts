@@ -101,6 +101,26 @@ describe("a pluginVersion that the plugin did not set fails graph creation", () 
   );
 
   it(
+    "and so does a junitFolder, also in a configuration",
+    async () => {
+      const output = await inPluginWorkers.failed({
+        "rust/Cargo.toml": (manifest) =>
+          `${manifest}\n[workspace.metadata.nx]\ntestRunner = "nextest"\n`,
+        "rust/crates/api/project.json": JSON.stringify({
+          targets: { test: { configurations: { "all-features": { junitFolder: "mine" } } } },
+        }),
+      });
+      expect(output).toContain(
+        'The file rust/crates/api/project.json sets the option "junitFolder" on targets that nx-rust infers. Only nx-rust sets this option: it names the folder',
+      );
+      expect(output).toContain(
+        '  - api (rust/crates/api/Cargo.toml): "test" (configuration "all-features")',
+      );
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
     "from another plugin, with the command that shows where it comes from",
     async () => {
       const output = await inPluginWorkers.failed({

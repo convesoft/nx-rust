@@ -17,8 +17,9 @@ Context: `junitReportPath` (`nx-rust/src/graph/outputs.ts`) names the report by 
 
 ## Summary of Changes
 
-- A configuration of `test` keeps its reports in `<artifact directory>/nx-rust/junit/configuration=<name>/`. The default run's path is unchanged. Special characters of the name are percent-encoded, because Nx reads some of them as a glob pattern.
-- The plugin sets the folder in a new option, `junitFolder`, and the declared output reads it, as Nx can vary an output by configuration only through an option. Cargo metadata cannot set it.
+- A configuration of `test` keeps its reports in `<artifact directory>/nx-rust/junit/configurations/<name>/`. The default run's path is unchanged. Special characters of the name are percent-encoded, because Nx reads some of them as a glob pattern.
+- The plugin sets the folder in a new option, `junitFolder`, and the declared output reads it, as Nx can vary an output by configuration only through an option. Neither Cargo metadata nor the Nx configuration can set it, and a run that gives it another value, on the command line or through forwarded options, fails before Cargo runs.
+- Folders stay apart also where workspaces share an artifact directory, and where two names differ only in case.
 - A configuration that only `nx.json` or a `project.json` defines still writes to the default file, because the plugin does not know it when it creates the target. The guide says so.
 - Updated `REQ-TEST-REPORTS`, `ADR-CRATE-TEST-REPORTS`, `REQ-UNKNOWN-METADATA-OPTIONS` and the testing page.
 

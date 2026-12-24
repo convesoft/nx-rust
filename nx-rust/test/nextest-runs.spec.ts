@@ -423,19 +423,49 @@ describeWithNextest("the JUnit reports of test tasks", () => {
         expect(reports(workspace)).toEqual(whole);
         await run("-p", "a", "-c", "only-it");
         expect(reports(workspace)).toEqual(whole);
-        expect(reports(workspace, "configuration=only-it")).toEqual(only);
+        expect(reports(workspace, "configurations/only-it")).toEqual(only);
         await run("-p", "a,b", "-c", "all-features");
-        expect(reports(workspace, "configuration=all-features")).toEqual(whole);
+        expect(reports(workspace, "configurations/all-features")).toEqual(whole);
 
         // Each result from the cache brings back its own report and no other.
         rmSync(folder(workspace), { recursive: true });
         workspace.cargo.clear();
         await run("-p", "a", "-c", "only-it");
         expect(reports(workspace)).toEqual({});
-        expect(reports(workspace, "configuration=only-it")).toEqual(only);
+        expect(reports(workspace, "configurations/only-it")).toEqual(only);
         await run("-p", "a,b");
         expect(reports(workspace)).toEqual(whole);
         expect(calls(workspace)).toEqual([]);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 2,
+  );
+
+  it(
+    "go to no other folder: a run that gives one fails before cargo runs, also through forwarded options",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        ...nextestRunner,
+        "rust/crates/a/Cargo.toml": (manifest) =>
+          `${manifest}\n[package.metadata.nx.targets.test]\ndependsOn = [{ projects = ["rust"], target = "lockfile" }, { projects = ["b"], target = "test", options = "forward" }]\n[package.metadata.nx.targets.test.configurations.only-it]\ntest = "it"\n`,
+      });
+      try {
+        const env = workspace.cargo.environment(testEnvironment());
+        const refused = 'b:test: this run gives the option "junitFolder" the value ';
+        for (const flag of ["--junitFolder=mine", "--junit-folder=mine", "--junitFolder=/mine"]) {
+          const run = await runNx(workspace, ["run", "b:test", flag], env);
+          expectStatus(run, 1);
+          expect(run.output).toContain(refused);
+        }
+        const forwarded = await runNx(workspace, ["run", "a:test:only-it"], env);
+        expectStatus(forwarded, 1);
+        expect(forwarded.output).toContain(`${refused}"junit/configurations/only-it"`);
+        expect(calls(workspace)).toEqual([]);
+        // The same configuration has the same folder.
+        expectStatus(await runNx(workspace, ["run", "a:test"], env), 0);
+        expect(Object.keys(reports(workspace))).toEqual(["a.xml", "b.xml"]);
       } finally {
         workspace.remove();
       }

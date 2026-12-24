@@ -94,7 +94,11 @@ export function junitPlace(
   workspaceRoot: string,
 ): { root: string; folder: string } | undefined {
   if (artifacts.path === undefined) return undefined;
-  const folder = artifacts.shared === true ? toPosix(workspaceRoot) : ".";
+  // A workspace's folder must not be that of a configuration.
+  const folder =
+    artifacts.shared === true
+      ? toPosix(workspaceRoot).replace(/(?<=^|\/)configurations%*(?=\/|$)/gi, "$&%")
+      : ".";
   return {
     root: posix.join(toPosix(artifacts.path), "nx-rust"),
     folder: posix.join("junit", folder),
@@ -109,22 +113,35 @@ export function junitPlace(
 export function separateReports(target: TargetConfiguration): TargetConfiguration {
   const folder: unknown = target.options?.junitFolder;
   if (typeof folder !== "string" || target.configurations === undefined) return target;
+  const names = Object.keys(target.configurations);
+  // The file system may ignore case, as on macOS.
+  const differsInCase = (name: string) =>
+    names.some((other) => other !== name && other.toLowerCase() === name.toLowerCase());
   return {
     ...target,
     configurations: Object.fromEntries(
       Object.entries(target.configurations).map(([name, options]) => [
         name,
-        { ...options, junitFolder: `${folder}/configuration=${folderName(name)}` },
+        {
+          ...options,
+          junitFolder: `${folder}/configurations/${folderName(name, differsInCase(name))}`,
+        },
       ]),
     ),
   };
 }
 
 // Nx reads some characters of an output as a glob pattern, and a slash would nest folders.
-function folderName(configuration: string): string {
-  return configuration.replace(/[^\w.-]/gu, (character) =>
-    [...Buffer.from(character)].map((byte) => `%${byte.toString(16).padStart(2, "0")}`).join(""),
-  );
+function folderName(configuration: string, encodeCapitals: boolean): string {
+  // `.` and `..` name other folders.
+  if (/^\.+$/.test(configuration)) return configuration.replace(/\./g, percentEncoded);
+  return configuration.replace(encodeCapitals ? /[^a-z\d_.-]/gu : /[^\w.-]/gu, percentEncoded);
+}
+
+function percentEncoded(character: string): string {
+  return [...Buffer.from(character)]
+    .map((byte) => `%${byte.toString(16).padStart(2, "0")}`)
+    .join("");
 }
 
 /** Final artifacts declared by build, including the macOS `.dylib` spelling of a cdylib. */

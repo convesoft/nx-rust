@@ -203,6 +203,12 @@ function optionProblems(
         );
         continue;
       }
+      if (pluginOptions.has(key) && declared.has(key)) {
+        problems.push(
+          `${manifest}: ${place} sets the option ${option}, which only the plugin sets: ${pluginOptions.get(key)}. Remove it.`,
+        );
+        continue;
+      }
       const similar = offered.find((c) => loose(c) === loose(key));
       problems.push(
         [

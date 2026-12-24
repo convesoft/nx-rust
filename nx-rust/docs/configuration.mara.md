@@ -333,4 +333,4 @@ Ignore unsupported options from Nx configuration or the command line. Warn once 
 | Enforcement    | behavioral                                                       |
 | Contributes to | [GOAL-FAST-FEEDBACK](product.mara.md#01M78FHG7FME1CA6KC45BJAH4E) |
 
-For nx-rust executors, reject unknown options and user-supplied `pluginVersion` and `junitFolder` in Cargo metadata. Also reject options the inferred target does not take. Fail graph creation and name the manifest, target, configuration if present, and key.
+For nx-rust executors, reject unknown options and user-supplied `pluginVersion` and `junitFolder` in Cargo metadata, and these two also in the Nx configuration. Also reject options the inferred target does not take. Fail graph creation and name the manifest, target, configuration if present, and key.
