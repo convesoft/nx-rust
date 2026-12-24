@@ -413,10 +413,13 @@ cache key of `test` because they can change a test's result.
 
 After a failed `--diff`, keep the previous record only where cargo-affected
 exits with 1, its status for errors of its own, and the database holds the same
-bytes as before. The record then still describes the data. A failing test exits
-with nextest's status and leaves no record. We rejected matching cargo-affected's
-message, because the plugin would have to capture the output of the tests and
-the wording can change.
+bytes as before. The record then still describes the data, and changes are still
+compared with the commits of the earlier collections. This includes a failing
+test where no test's coverage could be read: cargo-affected reports its own error
+and stores nothing. Any other failing test ends with nextest's status and leaves
+no record, because its coverage can be incomplete. We rejected matching
+cargo-affected's message, because the plugin would have to capture the output of
+the tests and the wording can change.
 
 We rejected an option for the threads of a collection because the context
 would still hold the variable for everyone who sets it.

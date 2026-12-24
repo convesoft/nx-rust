@@ -220,7 +220,8 @@ export async function collectBaseline(
       verbose ? task : undefined,
     );
     if (exitCode !== 0) {
-      // cargo-affected exits with 1 on its own errors, and with nextest's status on failing tests.
+      // cargo-affected exits with 1 on its own errors, and with nextest's status once it has stored
+      // coverage. An unchanged database is still what the previous record describes.
       if (
         exitCode === 1 &&
         kept !== undefined &&
