@@ -319,7 +319,7 @@ describeWithNextest("affected runs with a report in hand", () => {
         );
         fixture.report([], [{ binary: "basics", test: "tests::double_works" }]);
         expect(await full(env)).toContain(
-          "basics:test: runs the full suite, because git names the changed file crates/basics/src/math.rs, which cargo-affected's report does not list.",
+          "basics:test: runs the full suite, because git names the changed file rust/crates/basics/src/math.rs, which cargo-affected's report does not list.",
         );
         // In a batch, every task of the group says so.
         const batch = await fixture.run(["run-many", "-t", "test", "-p", "basics,app"], env);

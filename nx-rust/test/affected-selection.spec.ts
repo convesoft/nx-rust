@@ -16,7 +16,6 @@ import {
   widenSelection,
 } from "../src/executors/affected";
 import { previousRecordProblem } from "../src/executors/baseline";
-import { unreportedFiles } from "../src/executors/affected-run";
 import {
   type BaselineContext,
   contextDifferences,
@@ -136,26 +135,6 @@ describe("reading cargo-affected's report", () => {
       `rests on the collection ${"a".repeat(40)}, which the baseline did not hold when the task started`,
     );
   });
-
-  it("needs every changed file of the workspace folder in the report, apart from .profraw files", () => {
-    const report = {
-      collectShas: [],
-      changedFiles: [{ path: "crates/a/src/lib.rs", trackedByCoverage: true }],
-      selected: [],
-    };
-    expect(
-      unreportedFiles(
-        report,
-        [
-          "rust/crates/a/src/lib.rs",
-          "rust/default_1.profraw",
-          "README.md",
-          "rust/crates/a/data.txt",
-        ],
-        "rust",
-      ),
-    ).toEqual(["crates/a/data.txt"]);
-  });
 });
 
 // @mara verifies REQ-SELECTION-SAFETY
@@ -191,6 +170,7 @@ describe("widening the selection", () => {
   };
   const context = (overrides: Partial<WideningContext> = {}): WideningContext => ({
     workspaceFolder: "rust",
+    storedPrefix: "",
     members,
     crates: ["core", "gen", "pm", "app", "cli", "user"].map((name) => ({ name, optedOut: false })),
     owners(path) {

@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS fingerprint_components (
 );
 `;
 
+// The end of a crate root's range, i64::MAX.
+const crateRootEnd = BigInt("9223372036854775807");
+
 export function openBaseline(workspaceRoot: string): DatabaseSync {
   const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
   const file = join(workspaceRoot, "target", "affected", "coverage.db");
@@ -40,17 +43,28 @@ export function addCoverage(
   connection: DatabaseSync,
   commits: readonly string[],
   fingerprint = "fp1",
+  folder = "",
 ) {
   const insert = connection.prepare(
     "INSERT OR IGNORE INTO test_regions VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
-  commits.forEach((commit, index) =>
-    insert.run("a", `t${index}`, "src/lib.rs", 1, 3, fingerprint, commit),
-  );
+  commits.forEach((commit, index) => {
+    insert.run("a", `t${index}`, "src/lib.rs", 1, 3, fingerprint, commit);
+    // The crate root of the test's binary.
+    insert.run(
+      "a",
+      `t${index}`,
+      `${folder}crates/a/src/lib.rs`,
+      1,
+      crateRootEnd,
+      fingerprint,
+      commit,
+    );
+  });
 }
 
-/** Adds the crate root row that cargo-affected stores for a test that started a binary. */
-export function addStartedBinary(
+/** Adds the row that cargo-affected stores for a crate root under a test. */
+export function addCrateRoot(
   workspaceRoot: string,
   commit: string,
   test: { binary: string; name: string },
@@ -58,13 +72,21 @@ export function addStartedBinary(
 ): void {
   const connection = openBaseline(workspaceRoot);
   connection
-    .prepare("INSERT INTO test_regions VALUES (?, ?, ?, 1, 9223372036854775807, 'fp1', ?)")
-    .run(test.binary, test.name, crateRoot, commit);
+    .prepare("INSERT INTO test_regions VALUES (?, ?, ?, 1, ?, 'fp1', ?)")
+    .run(test.binary, test.name, crateRoot, crateRootEnd, commit);
   connection.close();
 }
 
-export function writeBaseline(workspaceRoot: string, commits: readonly string[]): void {
+/**
+ * @param folder what the paths start with: nothing as cargo-affected 0.4.1 files them, or the folder
+ *   of the Cargo workspace in its git repository, as `rust/`, as later builds do
+ */
+export function writeBaseline(
+  workspaceRoot: string,
+  commits: readonly string[],
+  folder = "",
+): void {
   const connection = openBaseline(workspaceRoot);
-  addCoverage(connection, commits);
+  addCoverage(connection, commits, "fp1", folder);
   connection.close();
 }

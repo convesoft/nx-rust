@@ -1,5 +1,5 @@
 import type { ExecutorContext } from "@nx/devkit";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { formatList, messageOf, pushMap } from "../common";
 import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
@@ -14,9 +14,14 @@ import {
   type OptionalToolId,
   requireTool,
 } from "../tools/optional-tools";
-import { diffRelativeVariables } from "./affected";
+import {
+  diffRelativeVariables,
+  gitChangedFiles,
+  readAffectedReport,
+  usableCollections,
+} from "./affected";
 import { inputPlacement, type TaskInputs } from "./affected-inputs";
-import { contextTriple, runAffectedStatus } from "./affected-run";
+import { contextTriple, runAffectedStatus, type StatusRunResult } from "./affected-run";
 import {
   baselineStatusArguments,
   collectArguments,
@@ -37,6 +42,7 @@ import {
 } from "./baseline-context";
 import { taskRunsVerbosely } from "./cargo-invocation";
 import type { CargoTargetOptions } from "./command";
+import { coveragePaths, reportedPathsProblem } from "./coverage-paths";
 import { declaredOptionsOf } from "./declared-options";
 import {
   configuredWrapper,
@@ -160,6 +166,12 @@ export async function collectBaseline(
         run.signal !== null
           ? { kind: "stopped", signal: run.signal }
           : collectionChoice(run, run.text, run.stderr, threshold);
+      if (choice.kind === "diff") {
+        const other = otherPathsProblem(run, cwd, context.root, workspaceRoot, env);
+        if (other !== undefined) {
+          choice = { kind: "full", reason: `${other}, so the coverage it holds cannot be kept` };
+        }
+      }
     }
     if (choice.kind === "stopped") {
       return fail(
@@ -243,6 +255,28 @@ export async function collectBaseline(
   } finally {
     lock.release();
   }
+}
+
+/**
+ * Why `--diff` could file its rows from another folder than the rows it keeps. A test that keeps
+ * such a row would then never be selected.
+ */
+function otherPathsProblem(
+  run: StatusRunResult,
+  cwd: string,
+  root: string,
+  workspaceRoot: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const paths = coveragePaths(cwd, env);
+  if ("problem" in paths) return paths.problem;
+  if (paths.gitPrefix === "") return undefined;
+  const status = readAffectedReport(run, run.text, run.stderr);
+  if ("problem" in status) return status.problem;
+  const changed = gitChangedFiles(cwd, root, usableCollections(status.report), env);
+  if ("problem" in changed) return `git cannot name the changed files: ${changed.problem}`;
+  const folder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
+  return reportedPathsProblem(status.report, changed.files, folder, paths);
 }
 
 async function collectionContext(

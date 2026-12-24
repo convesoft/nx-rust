@@ -25,7 +25,7 @@ import {
 import { coveredExecutables } from "../src/executors/executable-coverage";
 import { contextRecordFile, readContextRecord } from "../src/executors/baseline-context";
 import {
-  addStartedBinary,
+  addCrateRoot,
   affectedReport,
   expectStatus,
   FixtureWorkspace,
@@ -80,6 +80,8 @@ describe("the collection's commands", () => {
       "status",
       "--report-json",
       "/r.json",
+      "--report-detail",
+      "full",
       "--",
       "--workspace",
       "--all-features",
@@ -469,6 +471,8 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         "status",
         "--report-json",
         expect.any(String),
+        "--report-detail",
+        "full",
         "--",
         "--workspace",
         "--features",
@@ -599,8 +603,11 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         "the baseline does not show for runner that coverage follows each started binary";
       fixture.report("hit-exact");
 
+      // Builds that follow a started binary file paths from the top of the git repository.
+      rmSync(template, { recursive: true });
+      writeBaseline(template, [fixture.head], "rust/");
       // The unit tests of the binary itself hold its crate root without starting it.
-      addStartedBinary(
+      addCrateRoot(
         template,
         fixture.head,
         { binary: "runner::bin/runner", name: "tests::own" },
@@ -612,7 +619,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       expect(executables()).toEqual([]);
 
       // --diff keeps rows that were collected without following the binary.
-      addStartedBinary(
+      addCrateRoot(
         template,
         fixture.head,
         { binary: "runner::cli", name: "prints_four" },
@@ -650,6 +657,54 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
     HARNESS_TIMEOUT * 4,
   );
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
+  it(
+    "collects everything where another build of cargo-affected would file its paths from another folder",
+    async () => {
+      const source = "crates/basics/src/math.rs";
+      const file = join(fixture.rust, source);
+      writeFileSync(file, readFileSync(file, "utf8").replace("x * 3", "x + x + x"));
+      const collect = async (path: string) => {
+        fixture.stub.writeReport(
+          affectedReport({
+            collect: [{ sha: fixture.head }],
+            changed: [{ path, tracked: false }],
+            selected: [],
+          }),
+        );
+        const run = await fixture.collect();
+        expectStatus(run, 0);
+        return {
+          output: run.output,
+          diff: fixture.stub.collections().at(-1)?.args.includes("--diff"),
+        };
+      };
+      await fixture.earlierBaseline();
+      expect(await collect(source)).toMatchObject({ diff: true });
+      expect(await collect(`rust/${source}`)).toEqual({
+        diff: false,
+        output: expect.stringContaining(
+          "because cargo-affected names files relative to the top of the git repository, and the baseline relative to the Cargo workspace, as after a change to another build of cargo-affected, so the coverage it holds cannot be kept.",
+        ),
+      });
+
+      // A baseline that holds both, as --diff leaves it where no file of the workspace changed.
+      addCrateRoot(
+        fixture.rust,
+        fixture.head,
+        { binary: "app", name: "new" },
+        "rust/crates/app/src/lib.rs",
+      );
+      expect(await collect(source)).toEqual({
+        diff: false,
+        output: expect.stringContaining(
+          "because the coverage baseline holds paths relative to the Cargo workspace and paths relative to the top of the git repository",
+        ),
+      });
+    },
+    HARNESS_TIMEOUT * 3,
+  );
+
   it(
     "with executableCoverage takes no proof from a binary that shares its crate root, or for a crate with another unproven binary",
     async () => {
@@ -657,7 +712,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       const manifest = join(fixture.rust, "crates/runner/Cargo.toml");
       const original = readFileSync(manifest, "utf8");
       const env = fixture.workspace.cargo.environment(fixture.env());
-      addStartedBinary(
+      addCrateRoot(
         template,
         fixture.head,
         { binary: "runner::cli", name: "prints_four" },
