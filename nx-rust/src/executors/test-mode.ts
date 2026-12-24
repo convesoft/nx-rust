@@ -2,11 +2,12 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { compareText, errorCode, messageOf } from "../common";
+import { compareText, errorCode, isRecord, messageOf } from "../common";
 import { commandIdVariable, workspaceSegment } from "../graph/lockfile-task";
 
 export const testModeVariable = "NX_RUST_TEST_MODE";
 export const baselineDatabase = join("target", "affected", "coverage.db");
+export const contextRecordFile = join("target", "affected", "nx-rust-context.json");
 
 const ciTrueVars = "TF_BUILD GITHUB_ACTIONS BUILDKITE CIRCLECI CIRRUS_CI TRAVIS".split(" ");
 const ciTruthyVars =
@@ -122,7 +123,7 @@ function fileState(path: string): string | undefined {
 
 export type TestMode =
   | { kind: "full"; reason: string }
-  | { kind: "affected"; commits: string[]; reason: string }
+  | { kind: "affected"; commits: string[]; executables?: string[]; reason: string }
   | { kind: "invalid"; value: string };
 
 /** Resolves test mode from `env` and the workspace's coverage baseline. */
@@ -136,15 +137,39 @@ export function testMode(
   const asked = askedTestMode(env);
   if (asked.kind !== "affected") return asked;
   const baseline = baselineCommits(workspaceRoot, steps);
-  return "commits" in baseline
-    ? { kind: "affected", commits: baseline.commits, reason: asked.reason }
-    : { kind: "full", reason: `${asked.reason}, but ${baseline.problem}` };
+  if ("problem" in baseline) {
+    return { kind: "full", reason: `${asked.reason}, but ${baseline.problem}` };
+  }
+  const executables = recordedExecutables(workspaceRoot);
+  return {
+    kind: "affected",
+    commits: baseline.commits,
+    ...(executables.length === 0 ? {} : { executables }),
+    reason: asked.reason,
+  };
+}
+
+/** The crates that the context record names in `executables`; the selection validates the record. */
+function recordedExecutables(workspaceRoot: string): string[] {
+  try {
+    const record: unknown = JSON.parse(
+      readFileSync(join(workspaceRoot, contextRecordFile), "utf8"),
+    );
+    const names = isRecord(record) ? record.executables : undefined;
+    return Array.isArray(names) && names.every((name) => typeof name === "string") ? names : [];
+  } catch {
+    return [];
+  }
 }
 
 // Invalid values include the value itself so `NX_CACHE_FAILURES=true` never restores them for a valid mode.
 export function testModeText(mode: TestMode): string {
   if (mode.kind === "full") return "full";
-  if (mode.kind === "affected") return `affected:${mode.commits.join(",")}`;
+  if (mode.kind === "affected") {
+    // These crates narrow the selection, so a run without them must not restore this one's result.
+    const executables = mode.executables ? `;executables=${mode.executables.join(",")}` : "";
+    return `affected:${mode.commits.join(",")}${executables}`;
+  }
   return `invalid ${testModeVariable}=${JSON.stringify(mode.value)}`;
 }
 

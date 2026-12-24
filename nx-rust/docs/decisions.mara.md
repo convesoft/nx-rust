@@ -340,6 +340,23 @@ We rejected one file per group. The crates of a group depend on which results th
 
 Widen for known changes outside runtime coverage, including build scripts and declared files. If the selection cannot be validated, run the full suite.
 
+A change to an input of a crate with a binary runs every test that can start
+that binary. Leave those tests to coverage only where the repository sets
+`executableCoverage`, the baseline shows that tests' coverage reached every
+binary of the crate, and coverage can narrow the changed file. This holds for
+the binary's own integration tests and for the tests of crates that link the
+crate through normal or dev dependencies. cargo-affected does not file the
+library roots behind a started binary under the tests of any other crate.
+
+Put the crates that this applies to in the test mode's cache key, because the
+commit of a baseline does not tell whether its coverage follows binaries.
+
+We rejected deciding by cargo-affected's version, because builds with and
+without the coverage of started binaries both report 0.4.1. We rejected
+deciding by the baseline alone, because it cannot show a test whose binary
+dropped its profile. We rejected the option alone, because an older
+cargo-affected would then leave out tests without notice.
+
 Check the baseline context before `cargo affected status`. Read file inputs
 again after Git lists changes. Check both lists for ignored inputs because
 Git cannot report one that appeared or disappeared during status.

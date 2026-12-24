@@ -19,6 +19,7 @@ export interface CargoTargetOptions {
   diffOnly?: boolean;
   fullCollectThreshold?: number;
   separateBuildDir?: boolean;
+  executableCoverage?: boolean;
   pluginVersion?: string;
 }
 
@@ -51,6 +52,7 @@ export const optionTargets: Readonly<Record<TargetOptionName, ReadonlySet<Inferr
   diffOnly: baselineOnly,
   fullCollectThreshold: baselineOnly,
   separateBuildDir: baselineOnly,
+  executableCoverage: baselineOnly,
   pluginVersion: new Set(inferredTargetNames),
 };
 

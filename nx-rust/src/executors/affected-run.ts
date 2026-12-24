@@ -109,6 +109,9 @@ export async function affectedSelection(
   if ("problem" in initial) return full(initial.problem);
   const context = contextProblem(first.prepared, members, initial, mode, root);
   if ("problem" in context) return full(context.problem);
+  if (!isDeepStrictEqual(context.record.executables ?? [], mode.executables ?? [])) {
+    return full("the record of the baseline's context changed after the plugin read the test mode");
+  }
   const statusRun = await runAffectedStatus(
     "nx-rust-affected-",
     cwd,
@@ -182,6 +185,7 @@ export async function affectedSelection(
         (file) => file.startsWith(`${below}/`) && file !== `${below}/Cargo.toml`,
       );
     },
+    coveredExecutables: new Set(mode.executables),
     declared: declaredFilesets(first.context, workspaceMembers, projects, testTarget),
   });
   if (widened.kind === "full") return widened;
@@ -242,6 +246,9 @@ function wideningMember(pkg: CargoPackage, root: string): WideningMember {
           .map((dependency) => dependency.name),
       ),
     ],
+    linksInTests: (pkg.dependencies ?? [])
+      .filter((dependency) => typeof dependency.path === "string" && dependency.kind !== "build")
+      .map((dependency) => dependency.name),
   };
 }
 

@@ -175,12 +175,13 @@ selection. A fallback to the full suite measures no savings from selection.
 The instrumented build lives in `target/affected/build` by default, so a
 pipeline that caches `target` also caches that build.
 
-| Option                 | Default | Use                                                                                                 |
-| ---------------------- | ------- | --------------------------------------------------------------------------------------------------- |
-| `fullCollectThreshold` | `100`   | Maximum age of the oldest collection in commits before a full collection replaces `--diff`          |
-| `fullCollect`          | `false` | Always collect into an empty database, for example on a nightly run                                 |
-| `diffOnly`             | `false` | Keep the baseline when a full collection is necessary. Schedule a separate run with `--fullCollect` |
-| `separateBuildDir`     | `false` | Use `target/affected/build` even when Cargo sets `build.build-dir`                                  |
+| Option                 | Default | Use                                                                                                  |
+| ---------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
+| `fullCollectThreshold` | `100`   | Maximum age of the oldest collection in commits before a full collection replaces `--diff`           |
+| `fullCollect`          | `false` | Always collect into an empty database, for example on a nightly run                                  |
+| `diffOnly`             | `false` | Keep the baseline when a full collection is necessary. Schedule a separate run with `--fullCollect`  |
+| `separateBuildDir`     | `false` | Use `target/affected/build` even when Cargo sets `build.build-dir`                                   |
+| `executableCoverage`   | `false` | Let coverage select the tests that start a workspace binary ([below](#coverage-of-started-binaries)) |
 
 Tests that overlap a baseline change run the full suite. A second collection
 in the same checkout fails while the first is running. After an interrupted
@@ -188,6 +189,56 @@ collection, the next run can take over `target/affected/nx-rust-collect.lock`.
 If that takeover also stops, a stale lock and `nx-rust-collect.lock.takeover`
 can block the next attempt. When the error names both files, check that no
 collection is running, then remove both. A lone takeover marker stays until someone removes it.
+
+### Coverage of started binaries
+
+By default, a change to an input of a crate with a binary runs all its
+integration tests and all tests of the crates that can start the binary. Set
+`executableCoverage` to run only the tests that cargo-affected selects:
+
+```toml
+# rust/Cargo.toml
+[workspace.metadata.nx.project.targets.coverage-baseline.options]
+executableCoverage = true
+```
+
+It needs a cargo-affected with
+[max-sixty/cargo-affected#183](https://github.com/max-sixty/cargo-affected/pull/183).
+Version 0.4.1 on crates.io does not have it, and builds that do can report the
+same version. Those builds select nothing yet where the Cargo workspace lies
+below the top of its git repository: every affected run there takes the full
+suite.
+
+With the option you state that every workspace binary that a test starts:
+
+- is the one that the collection built, as `CARGO_BIN_EXE_<name>` names it, not
+  one from `cargo run` or a fixed path such as `target/debug/<name>`;
+- keeps `LLVM_PROFILE_FILE` in its environment, so the test does not start it
+  after `env_clear()`;
+- exits normally. A process that a signal stops, or that replaces itself with
+  `exec`, records nothing.
+
+Coverage misses a test that breaks one of these rules, and a change to the
+binary can then leave it out. Set `affectedTests = false` for a crate with
+such tests, and its whole suite runs:
+
+```toml
+# rust/crates/server/Cargo.toml
+[package.metadata.nx.targets.test.options]
+affectedTests = false
+```
+
+The first run with the option collects everything. The record then names the
+crates for which the baseline shows that tests started each of their binaries,
+and the test's cache key holds these names. The target warns about every other
+crate with a binary, and changes to its inputs still run all tests that can
+start it. So does a crate that reaches the binary only through a build
+dependency or a file input: its tests keep running in full.
+
+Another cargo-affected executable makes the next run collect everything. A
+version manager's shim hides such a change, so run the target with
+`--fullCollect` after you change the version behind it. Do the same after you
+add the first test that starts a binary.
 
 ## Requirements
 

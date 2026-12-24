@@ -166,6 +166,7 @@ describe("widening the selection", () => {
     buildScript: [],
     hasBinary: false,
     dependsOn: [],
+    linksInTests: extra.dependsOn ?? [],
     ...extra,
   });
   const members = [
@@ -201,6 +202,7 @@ describe("widening the selection", () => {
       return crate === undefined ? [] : (dependents[crate] ?? []);
     },
     holdsFileBelow: () => false,
+    coveredExecutables: new Set(),
     declared: (path) => path === "rust/crates/app/src/schema.rs",
     ...overrides,
   });
@@ -249,6 +251,63 @@ describe("widening the selection", () => {
       cli: ["integration"],
       user: "all",
     });
+  });
+
+  it("leaves a binary's tests to coverage where the baseline follows it, and only for a file that coverage narrows", () => {
+    const covered = context({ coveredExecutables: new Set(["cli"]) });
+    const widen = (path: string, tracked: boolean, selected: [string, string][] = []) =>
+      summary(
+        widenSelection(report([{ path: path.slice(5), tracked }], selected), [path], covered),
+      );
+    expect(widen("rust/crates/core/src/util.rs", true, [["cli::it", "starts_cli"]])).toEqual({
+      cli: ["cli::it starts_cli"],
+    });
+    expect(widen("rust/crates/cli/src/main.rs", true, [["user", "tests::starts_cli"]])).toEqual({
+      user: ["user tests::starts_cli"],
+    });
+    // Without rows, and for a build script, every test that can start the binary still runs.
+    expect(widen("rust/crates/cli/src/new.rs", false)).toEqual({ cli: "all", user: "all" });
+    expect(widen("rust/crates/core/build.rs", true)).toEqual({
+      core: "all",
+      app: "all",
+      cli: "all",
+      user: "all",
+    });
+    // A crate that reaches the binary only as a build dependency or through a file input has no rows
+    // of the binary's libraries, so it keeps all its tests.
+    const unlinked = members.map((entry) =>
+      entry.name === "user" ? { ...entry, linksInTests: [] } : entry,
+    );
+    const viaLibrary = [
+      member("mid", { dependsOn: ["cli"] }),
+      member("far", { dependsOn: ["mid"] }),
+    ];
+    const result = (extra: Partial<WideningContext>) =>
+      summary(
+        widenSelection(
+          report([{ path: "crates/core/src/util.rs", tracked: true }]),
+          ["rust/crates/core/src/util.rs"],
+          { ...covered, ...extra },
+        ),
+      );
+    expect(result({ members: unlinked })).toEqual({ user: "all" });
+    expect(
+      result({
+        members: [...members, ...viaLibrary],
+        crates: [{ name: "far", optedOut: false }],
+        holdsFileBelow: () => true,
+      }),
+    ).toEqual({});
+    // Another crate's binary, which the baseline does not follow, still widens.
+    expect(
+      summary(
+        widenSelection(
+          report([{ path: "crates/core/src/util.rs", tracked: true }]),
+          ["rust/crates/core/src/util.rs"],
+          context({ coveredExecutables: new Set(["other"]) }),
+        ),
+      ),
+    ).toEqual({ cli: ["integration"], user: "all" });
   });
 
   it("widens build scripts, proc-macro source, declared files, non-Rust files, files without rows and files outside the workspace folder", () => {

@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,8 +22,10 @@ import {
   takeCollectionLock,
   takeoverMarkerFile,
 } from "../src/executors/baseline";
+import { coveredExecutables } from "../src/executors/executable-coverage";
 import { contextRecordFile, readContextRecord } from "../src/executors/baseline-context";
 import {
+  addStartedBinary,
   affectedReport,
   expectStatus,
   FixtureWorkspace,
@@ -580,6 +584,98 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       expect(fixture.stub.collections().at(-1)?.present).toEqual(["coverage.db"]);
     },
     HARNESS_TIMEOUT * 4,
+  );
+
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
+  it(
+    "with executableCoverage records the crates whose started binaries the baseline shows, and keeps to those of the last full collection",
+    async () => {
+      const template = join(fixture.stub.folder, "template");
+      const executables = () => {
+        const record = fixture.record();
+        return "context" in record ? record.context.executables : record.problem;
+      };
+      const warning =
+        "the baseline does not show for runner that coverage follows each started binary";
+      fixture.report("hit-exact");
+
+      // The unit tests of the binary itself hold its crate root without starting it.
+      addStartedBinary(
+        template,
+        fixture.head,
+        { binary: "runner::bin/runner", name: "tests::own" },
+        "rust/crates/runner/src/main.rs",
+      );
+      const unseen = await fixture.collect(["--executableCoverage"]);
+      expectStatus(unseen, 0);
+      expect(unseen.output).toContain(warning);
+      expect(executables()).toEqual([]);
+
+      // --diff keeps rows that were collected without following the binary.
+      addStartedBinary(
+        template,
+        fixture.head,
+        { binary: "runner::cli", name: "prints_four" },
+        "rust/crates/runner/src/main.rs",
+      );
+      const diff = await fixture.collect(["--executableCoverage"]);
+      expect(fixture.stub.collections().at(-1)?.args).toContain("--diff");
+      expect(diff.output).toContain(warning);
+      expect(executables()).toEqual([]);
+
+      const full = await fixture.collect(["--executableCoverage", "--fullCollect"]);
+      expect(full.output).not.toContain(warning);
+      expect(executables()).toEqual(["runner"]);
+      await fixture.collect(["--executableCoverage"]);
+      expect(fixture.stub.collections().at(-1)?.args).toContain("--diff");
+      expect(executables()).toEqual(["runner"]);
+
+      // Another build of cargo-affected, whatever its version, collects everything.
+      appendFileSync(join(fixture.stub.folder, "cargo-affected"), "// another build\n");
+      const other = await fixture.collect(["--executableCoverage"]);
+      expect(other.output).toContain(
+        "because another cargo-affected executable ran the last collection",
+      );
+      expect(executables()).toEqual(["runner"]);
+
+      // Without the option the record states nothing, and turning it on again collects everything.
+      await fixture.collect();
+      expect(executables()).toBeUndefined();
+      const again = await fixture.collect(["--executableCoverage"]);
+      expect(again.output).toContain(
+        "because the last collection ran without the option executableCoverage, so the coverage it holds cannot be kept.",
+      );
+      expect(executables()).toEqual(["runner"]);
+    },
+    HARNESS_TIMEOUT * 4,
+  );
+
+  it(
+    "with executableCoverage takes no proof from a binary that shares its crate root, or for a crate with another unproven binary",
+    async () => {
+      const template = join(fixture.stub.folder, "template");
+      const manifest = join(fixture.rust, "crates/runner/Cargo.toml");
+      const original = readFileSync(manifest, "utf8");
+      const env = fixture.workspace.cargo.environment(fixture.env());
+      addStartedBinary(
+        template,
+        fixture.head,
+        { binary: "runner::cli", name: "prints_four" },
+        "rust/crates/runner/src/main.rs",
+      );
+      mkdirSync(join(fixture.rust, "target", "affected"), { recursive: true });
+      copyFileSync(fixture.collectedDb, join(fixture.rust, "target", "affected", "coverage.db"));
+      expect(coveredExecutables(fixture.rust, env)).toEqual({ crates: ["runner"], missing: [] });
+      for (const path of ["src/main.rs", "src/other.rs"]) {
+        writeFileSync(join(fixture.rust, "crates/runner/src/other.rs"), "fn main() {}\n");
+        writeFileSync(
+          manifest,
+          `${original}\n[[bin]]\nname = "runner"\npath = "src/main.rs"\n\n[[bin]]\nname = "other"\npath = "${path}"\n`,
+        );
+        expect(coveredExecutables(fixture.rust, env)).toEqual({ crates: [], missing: ["runner"] });
+      }
+    },
+    HARNESS_TIMEOUT,
   );
 
   for (const kind of ["full", "--diff"] as const) {

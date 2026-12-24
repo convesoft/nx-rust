@@ -108,12 +108,22 @@ export function collectionChoice(
 export function previousRecordProblem(
   workspaceRoot: string,
   collected: BaselineContext,
+  executableCoverage: boolean,
 ): string | undefined {
   const previous = readContextRecord(workspaceRoot);
   if ("problem" in previous) {
     return previous.problem.startsWith("the baseline has no record")
       ? "the baseline has no record of the context of its last collection, as on the first run or after a collection that failed or was stopped, so the coverage it holds cannot be kept"
       : `${previous.problem.replace(/; collect the baseline again$/, "")}, so the coverage it holds cannot be kept`;
+  }
+  if (executableCoverage && previous.context.executables === undefined) {
+    return "the last collection ran without the option executableCoverage, so the coverage it holds cannot be kept";
+  }
+  if (
+    executableCoverage &&
+    (collected.collector === undefined || previous.context.collector !== collected.collector)
+  ) {
+    return "another cargo-affected executable ran the last collection, which may not have collected the coverage of started binaries, so the coverage it holds cannot be kept";
   }
   const differences = contextDifferences(previous.context, collected);
   const dropped = [

@@ -49,6 +49,20 @@ export function addCoverage(
   );
 }
 
+/** Adds the crate root row that cargo-affected stores for a test that started a binary. */
+export function addStartedBinary(
+  workspaceRoot: string,
+  commit: string,
+  test: { binary: string; name: string },
+  crateRoot: string,
+): void {
+  const connection = openBaseline(workspaceRoot);
+  connection
+    .prepare("INSERT INTO test_regions VALUES (?, ?, ?, 1, 9223372036854775807, 'fp1', ?)")
+    .run(test.binary, test.name, crateRoot, commit);
+  connection.close();
+}
+
 export function writeBaseline(workspaceRoot: string, commits: readonly string[]): void {
   const connection = openBaseline(workspaceRoot);
   addCoverage(connection, commits);

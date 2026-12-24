@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { errorCode, formatList, isRecord, messageOf } from "../common";
 import { recordedProbe } from "../graph/script-input";
 import type { CargoTargetOptions } from "./command";
+import { contextRecordFile } from "./test-mode";
 
-export const contextRecordFile = join("target", "affected", "nx-rust-context.json");
+export { contextRecordFile };
 
 // Prefixes hashed by nextest's toolchain input (`CARGO_TARGET_DIR` excluded: artifact path only).
 export const contextVariablePrefixes = ["CARGO_PROFILE_", "CARGO_TARGET_", "NEXTEST_"] as const;
@@ -26,6 +27,10 @@ export interface BaselineContext {
   triple: string;
   env: Record<string, string | null>;
   runtime: Record<string, string>;
+  /** Crates whose started binaries the coverage follows; absent without `executableCoverage`. */
+  executables?: string[];
+  /** Digest of the cargo-affected that collected with `executableCoverage`. */
+  collector?: string;
 }
 
 // Excluded from context records because the test selector verifies the mode key separately.
@@ -168,7 +173,13 @@ export function readContextRecord(
     !(cargo.profile === null || typeof cargo.profile === "string") ||
     !(cargo.target === null || typeof cargo.target === "string") ||
     !isStringRecord(record.env, true) ||
-    !isStringRecord(record.runtime, false)
+    !isStringRecord(record.runtime, false) ||
+    !(record.collector === undefined || typeof record.collector === "string") ||
+    !(
+      record.executables === undefined ||
+      (Array.isArray(record.executables) &&
+        record.executables.every((crate) => typeof crate === "string"))
+    )
   ) {
     return fail(
       `the record of the baseline's context, ${contextRecordFile}, is not of the form that this version of @convesoft/nx-rust writes`,
