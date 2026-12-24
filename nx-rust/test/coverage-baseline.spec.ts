@@ -811,6 +811,48 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
       HARNESS_TIMEOUT * 2,
     );
   }
+
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
+  it(
+    "keeps the record after an error of cargo-affected only where --diff left the database as it was",
+    async () => {
+      const recordFile = join(fixture.rust, contextRecordFile);
+      const kept = "The baseline and the record of its context stay as they were";
+      fixture.report("hit-exact");
+      const attempt = async (args: string[], env: Record<string, string>) => {
+        await fixture.earlierBaseline();
+        const before = readFileSync(recordFile, "utf8");
+        const run = await fixture.collect(args, fixture.env(env));
+        expectStatus(run, 1);
+        return { run, before };
+      };
+
+      const nothing = { NX_RUST_STUB_COLLECT_STATUS: "1", NX_RUST_STUB_COLLECT_DB: "" };
+      const refused = await attempt([], nothing);
+      expect(fixture.stub.collections().at(-1)?.args).toContain("--diff");
+      expect(fixture.stub.collections().at(-1)?.present).toEqual(["coverage.db"]);
+      expect(refused.run.output).toContain(kept);
+      expect(readFileSync(recordFile, "utf8")).toBe(refused.before);
+
+      const other = join(fixture.stub.folder, "other");
+      writeBaseline(other, [fixture.head, head]);
+      const lost: [string, string[], Record<string, string>][] = [
+        [
+          "changed database",
+          [],
+          { ...nothing, NX_RUST_STUB_COLLECT_DB: join(other, "target/affected/coverage.db") },
+        ],
+        ["failing test", [], { ...nothing, NX_RUST_STUB_COLLECT_STATUS: "100" }],
+        ["full collection", ["--fullCollect"], nothing],
+      ];
+      for (const [name, args, env] of lost) {
+        const { run } = await attempt(args, env);
+        expect(run.output).not.toContain(kept);
+        expect({ name, record: existsSync(recordFile) }).toEqual({ name, record: false });
+      }
+    },
+    HARNESS_TIMEOUT * 4,
+  );
 });
 
 describeWithNextest("the coverage baseline target without its tools", () => {

@@ -411,6 +411,13 @@ them. They schedule a run and change neither the
 build, the set of tests, nor the code that a test reaches. They stay in the
 cache key of `test` because they can change a test's result.
 
+After a failed `--diff`, keep the previous record only where cargo-affected
+exits with 1, its status for errors of its own, and the database holds the same
+bytes as before. The record then still describes the data. A failing test exits
+with nextest's status and leaves no record. We rejected matching cargo-affected's
+message, because the plugin would have to capture the output of the tests and
+the wording can change.
+
 We rejected an option for the threads of a collection because the context
 would still hold the variable for everyone who sets it.
 

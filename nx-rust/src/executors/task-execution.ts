@@ -69,13 +69,22 @@ export async function checksAfterCargo(
   return results;
 }
 
-// Unlike `runCargoForGraph`, leaves `RUSTUP_AUTO_INSTALL` unset so rustup matches plain cargo.
-// @mara implements REQ-INFERRED-TARGETS
 export async function runCargo(
   invocation: CargoInvocation,
   taskEnv: NodeJS.ProcessEnv,
   shownFor?: string,
 ): Promise<boolean> {
+  return (await cargoExitCode(invocation, taskEnv, shownFor)) === 0;
+}
+
+/** Runs cargo and returns its exit code, or null where it did not start or a signal ended it. */
+// Unlike `runCargoForGraph`, leaves `RUSTUP_AUTO_INSTALL` unset so rustup matches plain cargo.
+// @mara implements REQ-INFERRED-TARGETS
+export async function cargoExitCode(
+  invocation: CargoInvocation,
+  taskEnv: NodeJS.ProcessEnv,
+  shownFor?: string,
+): Promise<number | null> {
   if (shownFor !== undefined) {
     await printCommand(shownFor, invocation);
   }
@@ -86,9 +95,9 @@ export async function runCargo(
       stdio: "inherit",
     });
     const stopForwarding = forwardSignals(child);
-    const finish = (success: boolean) => {
+    const finish = (code: number | null) => {
       stopForwarding();
-      resolve(success);
+      resolve(code);
     };
     child.on("error", (error: NodeJS.ErrnoException) => {
       console.error(
@@ -96,8 +105,8 @@ export async function runCargo(
           ? `cargo was not found on PATH (${error.message}).`
           : `cargo could not be started: ${error.message}`,
       );
-      finish(false);
+      finish(null);
     });
-    child.on("close", (code) => finish(code === 0));
+    child.on("close", finish);
   });
 }
