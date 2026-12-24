@@ -1,11 +1,12 @@
 import type { ExecutorContext, ProjectConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { hostTriple } from "../src/cargo/host-triple";
 import { type CargoTargetOptions, cargoSteps } from "../src/executors/command";
 import { declaredOptionsOf } from "../src/executors/declared-options";
+import { parseJunit } from "../src/executors/nextest";
 import { formGroups, planGroups } from "../src/executors/groups";
 import { type PluginExecutor, type PreparedTask, prepareTask } from "../src/executors/task";
 import { cargoExecutor } from "../src/graph/targets";
@@ -233,7 +234,7 @@ const failingBesideIt: FileChanges = {
 function testCalls(workspace: FixtureWorkspace): string[] {
   return taskCalls(workspace)
     .filter((call) => call.args[0] === "test" || call.args[0] === "nextest")
-    .map((call) => call.args.join(" "))
+    .map((call) => call.args.join(" ").replace(/nx-rust:\/\S+\/nextest\.toml/, "nx-rust:FILE"))
     .sort();
 }
 
@@ -361,20 +362,31 @@ describeWithNextest("test tasks with the test option and the nextest runner", ()
         const it = await runNx(workspace, ["run", "a:test", "--test=it", "--profile=release"], env);
         expectStatus(it, 0);
         expect(testCalls(workspace)).toEqual([
-          `nextest run --no-tests=pass -p ${a} --test it --cargo-profile release`,
+          `nextest run --tool-config-file nx-rust:FILE --no-tests=pass -p ${a} --test it --cargo-profile release`,
         ]);
         expect(it.output).toMatch(/PASS .* a::it a_integration_test/);
         expect(it.output).not.toMatch(/a_unit_test|a_other_test|Doc-tests/);
+        // A run of one crate keeps its report as a group's does.
+        const report = () =>
+          readFileSync(join(workspace.root, "rust/target/nx-rust/junit/a.xml"), "utf8");
+        expect(parseJunit(report())).toEqual([
+          { binary: "a::it", name: "a_integration_test", failed: false, skipped: false },
+        ]);
 
         const other = await runNx(workspace, ["run", "a:test", "--test=other"], env);
         expectStatus(other, 1);
         expect(other.output).toContain("a's other target fails");
+        expect(parseJunit(report())).toEqual([
+          { binary: "a::other", name: "a_other_test", failed: true, skipped: false },
+        ]);
 
         const unknown = await runNx(workspace, ["run", "a:test", "--test=nosuch"], env);
         expectStatus(unknown, 1);
         expect(unknown.output).toMatch(
           /no test target named `nosuch` in `\S+\/crates\/a#0\.1\.0` package/,
         );
+        // No test ran, so the report of the run before does not stay.
+        expect(report).toThrow(/ENOENT/);
       } finally {
         workspace.remove();
       }

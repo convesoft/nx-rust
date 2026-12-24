@@ -1,5 +1,5 @@
 import type { ExecutorContext } from "@nx/devkit";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { BuildRecordSource } from "../graph/build-records";
 import { cargoMetadataOf } from "../graph/collisions";
@@ -18,13 +18,26 @@ import {
   type OptionalToolId,
   requireTool,
 } from "../tools/optional-tools";
-import { taskRunsVerbosely } from "./cargo-invocation";
-import { type CargoTargetOptions, pluginVersionOption, selectedTestTarget } from "./command";
+import { printCommand, taskRunsVerbosely } from "./cargo-invocation";
+import {
+  type CargoTargetOptions,
+  pluginVersionOption,
+  runsNextest,
+  selectedTestTarget,
+  withToolConfiguration,
+} from "./command";
 import { heldMembers } from "./digests";
 import { type GroupInvocation, groupInvocations } from "./group-invocations";
 import { hasLibrary } from "./group-run";
 import { type PlannedGroup, planGroups } from "./groups";
 import { type NapiTask, NapiTaskError, prepareNapiTask } from "./napi-build";
+import {
+  junitReportFailure,
+  keepCrateReports,
+  removeCrateReports,
+  removeToolConfiguration,
+  writeToolConfiguration,
+} from "./nextest";
 import { commandIdOf, recordedNxCommand } from "./nx-command";
 import { failedInputWarnings, incompleteProbe } from "./runtime-input-check";
 import { sharedArtifact, sharedArtifactMessage } from "./shared-artifacts";
@@ -146,9 +159,29 @@ export async function runTask(
     }
     return { success: result.success };
   }
+  const reports = [prepared];
+  const [stale] = removeCrateReports(reports);
+  if (stale !== undefined) {
+    console.error(junitReportFailure(task, stale));
+    return { success: false };
+  }
   for (const step of invocation.steps.filter(
     (entry) => entry.kind !== "doctests" || hasLibrary(invocation.package),
   )) {
+    if (runsNextest(step)) {
+      const configuration = writeToolConfiguration();
+      try {
+        if (verbose) await printCommand(task, { ...invocation, args: step.args });
+        const args = withToolConfiguration(step.args, configuration.file);
+        const passed = await runCargo({ ...invocation, args }, env);
+        const [problem] = keepCrateReports(configuration.report, reports);
+        if (problem !== undefined) console.error(junitReportFailure(task, problem));
+        if (!passed || problem !== undefined) return { success: false };
+      } finally {
+        removeToolConfiguration(configuration);
+      }
+      continue;
+    }
     if (!(await runCargo({ ...invocation, args: step.args }, env, verbose ? task : undefined))) {
       if (prepared.target === "hakari-check") {
         console.error(hakariCheckFailure(task, step.args));
@@ -184,6 +217,8 @@ export interface PreparedTask {
   featureUnification?: "hakari" | "cargo" | "workspace-build";
   hakariPlatforms?: string[];
   testMode?: { mode: TestMode; selects: boolean; note?: string };
+  /** Absolute path at which a nextest run keeps the crate's JUnit report. */
+  junitReport?: string;
   hakariPackage?: string;
   env: NodeJS.ProcessEnv;
 }
@@ -469,6 +504,9 @@ export function prepareTask(
     ...(wasm === undefined ? {} : { wasm }),
     ...(setsFeatureSet(context.target?.options) ? { ownFeatureSet: true } : {}),
     ...(nextest ? { testRunner: "nextest" as const } : {}),
+    ...(nextest && metadata.junitReport !== undefined
+      ? { junitReport: resolve(context.root, metadata.junitReport) }
+      : {}),
     ...(testModeDecision === undefined ? {} : { testMode: testModeDecision }),
     featureUnification: strategy,
     ...(cargo.hakariPlatforms === undefined ? {} : { hakariPlatforms: cargo.hakariPlatforms }),

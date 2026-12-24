@@ -34,7 +34,13 @@ import {
 } from "./inputs";
 import { recordedInput } from "./script-input";
 import { digestFolder, lockfileDependency } from "./lockfile-task";
-import { ArtifactDirectory, targetOutputs, uncachedByDesign, uncachedReason } from "./outputs";
+import {
+  ArtifactDirectory,
+  junitReportPath,
+  targetOutputs,
+  uncachedByDesign,
+  uncachedReason,
+} from "./outputs";
 import { napiAddon, napiHeaderFile, napiInputs, napiOutputFiles } from "./napi";
 import { wasmInputs, wasmPackageFolder } from "./wasm";
 import { crateInputs, findCrateFolders, unseenPathDependencyWarning } from "./path-dependencies";
@@ -194,13 +200,9 @@ export async function cacheContext(
   );
   const artifactDirectories = new Map<string, ArtifactDirectory>(
     compared.map((workspace) => {
-      const folder = repositoryFolder(workspace.report.target_directory, workspaceRoot);
-      return [
-        workspace.root,
-        folder.inside
-          ? { inside: true, path: folder.path, shared: (sharers.get(workspace) ?? []).length > 0 }
-          : { inside: false },
-      ];
+      const { inside, path } = repositoryFolder(workspace.report.target_directory, workspaceRoot);
+      const shared = (sharers.get(workspace) ?? []).length > 0;
+      return [workspace.root, { inside, path, shared }];
     }),
   );
   const directoryOf = (workspace: ReportedWorkspace) => {
@@ -364,6 +366,10 @@ export function configureCaching(
   const members = reportMembers(subject.workspace.report)
     .map(({ name, version }) => ({ name, version }))
     .sort((a, b) => compareText(a.name, b.name));
+  const junitReport =
+    settings.testRunner === "nextest" && subject.pkg !== undefined
+      ? junitReportPath(artifacts, workspaceRoot, subject.pkg.name)
+      : undefined;
   const napi = targets.has("napi-build") ? napiAddon(subject, context) : undefined;
   const header =
     targets.has("napi-build") && subject.pkg !== undefined
@@ -459,6 +465,9 @@ export function configureCaching(
       if (name === "lockfile") {
         metadata.members = members;
       }
+      if (name === "test" && junitReport !== undefined) {
+        metadata.junitReport = junitReport;
+      }
     }
     if (name === "hakari-check") {
       target.dependsOn = [lockfile];
@@ -495,7 +504,11 @@ export function configureCaching(
             ? target.cache
               ? [`{projectRoot}/${wasmPackageFolder}`]
               : []
-            : targetOutputs(name, subject.pkg, artifacts, target.cache, triples);
+            : name === "test"
+              ? target.cache && artifacts.inside && junitReport !== undefined
+                ? [`{workspaceRoot}/${junitReport}`]
+                : []
+              : targetOutputs(name, subject.pkg, artifacts, target.cache, triples);
     if (context.plugin.kind === "option") {
       target.options = { ...target.options, pluginVersion: context.plugin.version };
     }

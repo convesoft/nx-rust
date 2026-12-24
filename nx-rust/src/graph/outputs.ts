@@ -1,9 +1,14 @@
+import { posix } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
 import type { PickedTriples } from "../cargo/target-triples";
 import { namedArtifacts } from "./artifact-names";
+import { toPosix } from "./real-path";
 import type { InferredTargetName } from "./targets";
 
-export type ArtifactDirectory = { inside: true; path: string; shared: boolean } | { inside: false };
+/** `path` is relative to the repository when the directory is inside it, and absolute otherwise. */
+export type ArtifactDirectory =
+  | { inside: true; path: string; shared: boolean }
+  | { inside: false; path?: string; shared?: boolean };
 
 // Interpolates targetTriple or falls back to configured triples; unnamed/empty picks yield `{options.targetTriple}` (dropped if unset).
 function tripleFolders(triples: PickedTriples): string[] {
@@ -76,6 +81,21 @@ export function targetOutputs(
   if (target !== "build" || pkg === undefined) return [];
   const files = finalFileNames(pkg);
   return folders.flatMap((folder) => files.map((file) => `${folder}/${profileFolder}/${file}`));
+}
+
+/**
+ * Where `test` keeps the JUnit report of a crate that nextest tests. Crate names are unique only within
+ * a Cargo workspace, so workspaces that share an artifact directory get a folder each.
+ */
+// @mara implements REQ-TEST-REPORTS
+export function junitReportPath(
+  artifacts: ArtifactDirectory,
+  workspaceRoot: string,
+  crate: string,
+): string | undefined {
+  if (artifacts.path === undefined) return undefined;
+  const folder = artifacts.shared === true ? workspaceRoot : ".";
+  return posix.join(toPosix(artifacts.path), "nx-rust/junit", toPosix(folder), `${crate}.xml`);
 }
 
 /** Final artifacts declared by build, including the macOS `.dylib` spelling of a cdylib. */

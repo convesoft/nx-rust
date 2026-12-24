@@ -67,6 +67,54 @@ whole workspace, of which it keeps its own results; a runner that you
 configured for your host makes each crate's tests run on their own instead
 ([Tests under `workspace-build`](execution.mara.md#tests-under-workspace-build)).
 
+## JUnit reports
+
+With nextest, each `test` task keeps the JUnit report of its crate in Cargo's
+artifact directory, whether the crate shared its nextest run with others or not:
+
+```text
+<artifact directory>/nx-rust/junit/<crate>.xml     # rust/target/nx-rust/junit/api.xml
+```
+
+After `nx run-many -t test`, the files together hold every test that nextest
+ran. A file holds:
+
+- the test suites of the crate's own test binaries, as nextest wrote them;
+- the suites of the setup scripts that ran, which are in the file of every
+  crate of that run.
+
+The `uuid` of the root element is nextest's run ID, so crates that shared a run
+have the same one. Doctests are not in the reports, because Cargo runs them.
+
+The report is an output of the task: Nx stores it and restores it with the
+result. Each run of a crate's `test` replaces the file, also one with `--test`
+or with selected tests, and removes it first. No file therefore means that
+nextest wrote no report in the last run, as where the build failed. A crate
+without tests, or with none selected, has a report without cases.
+
+| Setup                                                   | What changes                                                                                                                          |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| The artifact directory lies outside the repository      | The reports are written there, but Nx cannot store them, so a result from the cache restores none. Run with `--skip-nx-cache`.        |
+| Workspaces share an artifact directory, or nest theirs  | Each workspace in a subfolder of the repository has its own folder, such as `nx-rust/junit/tools/<crate>.xml` for the one in `tools`. |
+| `.config/nextest.toml` sets `junit.path` in the profile | nextest follows your setting, and the plugin keeps no reports of its own.                                                             |
+
+Only a `junit.path` of the profile that the run uses counts: the default profile,
+or the one that `NEXTEST_PROFILE` chooses, which inherits from the default
+profile. A path that only another profile sets changes nothing.
+
+With your own `junit.path`, every nextest run writes the same file,
+`<artifact directory>/nextest/<profile>/<path>` for a relative path, so after a command with several
+groups it holds only the cases of the group that ran last. A result from the
+cache does not restore it. Remove `junit.path` to get the report of every crate.
+When you add the setting, delete `<artifact directory>/nx-rust/junit` once: Nx
+does not remove an older report when it restores a result that has none.
+
+The plugin uses the artifact directory that Cargo reported when Nx created the
+graph. Where only a task's own `.env` file moves it, or a Cargo configuration
+outside the repository changes while the Nx daemon keeps the graph, the reports
+stay in the directory that the graph names. `nx show target api:test --json`
+shows the path under `outputs`.
+
 ## One test target
 
 The `test` option runs one test target of the crate, such as the integration
@@ -261,6 +309,25 @@ Graph creation rejects `affectedTests` without nextest and names both options.
 With selection enabled, `NX_RUST_TEST_MODE` defaults to `affected` locally and
 `full` in CI. A crate or a run can opt out with `affectedTests=false`. Each task
 reports which tests it ran and why.
+
+---
+
+<a id="01MAKSFYTA8YHJCYKRW69P76D4"></a>
+
+### Keep a JUnit report for each crate that nextest tests
+
+| Type           | Requirement                                                      |
+| -------------- | ---------------------------------------------------------------- |
+| ID             | REQ-TEST-REPORTS                                                 |
+| Status         | Accepted                                                         |
+| Enforcement    | behavioral                                                       |
+| Contributes to | [GOAL-TRUSTED-CACHE](product.mara.md#01M78FHG7F44E8BAFK3ZZJRQT7) |
+
+After a nextest run, each crate's report is at a documented path and holds the
+tests of no other crate. A later run of other crates leaves it in place. A cache
+hit restores it where the artifact directory lies inside the repository. The
+repository's own `junit.path` takes precedence, and the plugin then keeps no
+report.
 
 ---
 

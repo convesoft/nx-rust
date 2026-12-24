@@ -309,6 +309,23 @@ We rejected package filters because they change feature resolution.
 
 ---
 
+<a id="01MAKSFYTAE1VZJYP07R2E32QX"></a>
+
+### Split nextest reports by crate
+
+| Type        | Decision                                                       |
+| ----------- | -------------------------------------------------------------- |
+| ID          | ADR-CRATE-TEST-REPORTS                                         |
+| Status      | Accepted                                                       |
+| Enforcement | behavioral                                                     |
+| Justifies   | [REQ-TEST-REPORTS](testing.mara.md#01MAKSFYTA8YHJCYKRW69P76D4) |
+
+Split the report of each nextest run into one file per crate, and declare the file as an output of the crate's `test`.
+
+We rejected one file per group. The crates of a group depend on which results the cache holds, so its name would change between commands, old files would repeat cases, and no single task could restore it.
+
+---
+
 <a id="01M7J59DN6SH9F9NGK13ETDBVZ"></a>
 
 ### Use coverage only for changes it can explain

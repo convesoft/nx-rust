@@ -83,7 +83,8 @@ batching off for the tasks of every plugin.
 `build`, `napi-build`, `wasm-build` and `doc`, whose files Nx stores, run through an
 executor of their own, `@convesoft/nx-rust:cargo-outputs`; the other batched
 targets run
-`@convesoft/nx-rust:cargo`. Nx batches each executor's tasks apart and stores a
+`@convesoft/nx-rust:cargo`, also `test`, of which Nx stores at most a
+[JUnit report](testing.mara.md#junit-reports). Nx batches each executor's tasks apart and stores a
 batch only when it ends, so the `build` batch is stored before a `test` batch
 that waits for it starts, and no `cargo test` can change what Nx stores for a
 `build` ([Targets](targets.mara.md#tests-that-build-a-crates-binaries)). A

@@ -1,6 +1,7 @@
 import type { ExecutorContext, ProjectConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { declaredOptionsOf } from "../src/executors/declared-options";
 import { type GroupMember, runGroup } from "../src/executors/group-run";
@@ -11,6 +12,7 @@ import {
   type PreparedTask,
   prepareTask,
 } from "../src/executors/task";
+import { parseJunit } from "../src/executors/nextest";
 import { cargoExecutor } from "../src/graph/targets";
 import {
   expectStatus,
@@ -334,6 +336,156 @@ describeWithNextest("nextest through Nx", () => {
         expect(calls(workspace)).toEqual([groupCommand("package(=b)"), doctestCommand]);
       } finally {
         workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+});
+
+describeWithNextest("the JUnit reports of test tasks", () => {
+  const folder = (workspace: FixtureWorkspace) => join(workspace.root, "rust/target/nx-rust/junit");
+  /** The cases in a report, as `binary name`, with failures marked. */
+  const cases = (file: string): string[] => {
+    const parsed = parseJunit(readFileSync(file, "utf8"));
+    if (typeof parsed === "string") throw new Error(parsed);
+    return parsed
+      .map(({ binary, name, failed }) => `${binary} ${name}${failed ? " failed" : ""}`)
+      .sort();
+  };
+  const reports = (workspace: FixtureWorkspace): Record<string, string[]> =>
+    Object.fromEntries(
+      readdirSync(folder(workspace))
+        .sort()
+        .map((file) => [file, cases(join(folder(workspace), file))]),
+    );
+
+  // @mara verifies REQ-TEST-REPORTS
+  // @mara verifies ADR-CRATE-TEST-REPORTS
+  it(
+    "keep every crate's cases across the groups of a command, and come back with a result from the cache",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        ...nextestRunner,
+        ...failingMustRun,
+        // A feature set of its own puts b in a nextest run of its own.
+        "rust/crates/b/Cargo.toml": (manifest) =>
+          `${manifest}\n[package.metadata.nx.targets.test.options]\nallFeatures = true\n`,
+      });
+      try {
+        const env = workspace.cargo.environment(testEnvironment());
+        const command = ["run-many", "-t", "test", "-p", "a,b,shared"];
+        workspace.cargo.clear();
+        const first = await runNx(workspace, command, env);
+        expectStatus(first, 1);
+        expect(calls(workspace).filter((call) => call.startsWith("nextest run"))).toHaveLength(2);
+        const expected = {
+          "a.xml": ["a t::must_run failed", "a tests::a_unit_test", "a::it a_integration_test"],
+          "b.xml": ["b tests::b_unit_test", "b::it b_integration_test"],
+          "shared.xml": [],
+        };
+        expect(reports(workspace)).toEqual(expected);
+
+        // b and shared are restored with their reports, and a runs again.
+        rmSync(folder(workspace), { recursive: true });
+        workspace.cargo.clear();
+        expectStatus(await runNx(workspace, command, env), 1);
+        expect(calls(workspace).filter((call) => call.startsWith("nextest run"))).toEqual([
+          groupCommand("package(=a)"),
+        ]);
+        expect(reports(workspace)).toEqual(expected);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "leave a repository's own junit.path to nextest, which keeps the last run's cases there",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        ...nextestRunner,
+        "rust/.config/nextest.toml": '[profile.default.junit]\npath = "junit.xml"\n',
+        // b runs in a group of its own.
+        "rust/crates/b/Cargo.toml": (manifest) =>
+          `${manifest}\n[package.metadata.nx.targets.test.options]\nallFeatures = true\n`,
+      });
+      try {
+        const env = workspace.cargo.environment(testEnvironment());
+        const run = await runNx(workspace, ["run-many", "-t", "test", "-p", "a,b"], env);
+        expectStatus(run, 0);
+        // The group of the whole workspace runs first, so b's cases replace a's.
+        expect(cases(join(workspace.root, "rust/target/nextest/default/junit.xml"))).toEqual([
+          "b tests::b_unit_test",
+          "b::it b_integration_test",
+        ]);
+        expect(existsSync(folder(workspace))).toBe(false);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-TEST-REPORTS
+  it(
+    "follow the profile that NEXTEST_PROFILE chooses: only a junit.path of that profile replaces them",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        ...nextestRunner,
+        "rust/.config/nextest.toml":
+          '[profile.plain]\nretries = 1\n\n[profile.own.junit]\npath = "own.xml"\n',
+      });
+      try {
+        const own = join(workspace.root, "rust/target/nextest/own/own.xml");
+        const kept = {
+          "a.xml": ["a tests::a_unit_test", "a::it a_integration_test"],
+          "b.xml": ["b tests::b_unit_test", "b::it b_integration_test"],
+        };
+        const run = async (profile?: string) => {
+          const env = workspace.cargo.environment(
+            testEnvironment(profile === undefined ? {} : { NEXTEST_PROFILE: profile }),
+          );
+          expectStatus(await runNx(workspace, ["run-many", "-t", "test", "-p", "a,b"], env), 0);
+        };
+        // The default profile ignores the path that another profile sets.
+        await run();
+        expect(reports(workspace)).toEqual(kept);
+        rmSync(folder(workspace), { recursive: true });
+        // A named profile inherits the plugin's path.
+        await run("plain");
+        expect(reports(workspace)).toEqual(kept);
+        expect(existsSync(own)).toBe(false);
+        // A named profile's own path wins, and the earlier reports do not stay.
+        await run("own");
+        expect(cases(own)).toEqual([...kept["a.xml"], ...kept["b.xml"]]);
+        expect(reports(workspace)).toEqual({});
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "are written to an artifact directory outside the repository, from which the cache restores none",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", nextestRunner);
+      const target = mkdtempSync(join(tmpdir(), "nx-rust-target-"));
+      try {
+        const env = workspace.cargo.environment(testEnvironment({ CARGO_TARGET_DIR: target }));
+        const file = join(target, "nx-rust/junit/b.xml");
+        const expected = ["b tests::b_unit_test", "b::it b_integration_test"];
+        expectStatus(await runNx(workspace, ["run", "b:test", "--batch=false"], env), 0);
+        expect(cases(file)).toEqual(expected);
+        rmSync(file);
+        workspace.cargo.clear();
+        expectStatus(await runNx(workspace, ["run", "b:test", "--batch=false"], env), 0);
+        expect(calls(workspace)).toEqual([]);
+        expect(existsSync(file)).toBe(false);
+      } finally {
+        workspace.remove();
+        rmSync(target, { recursive: true, force: true });
       }
     },
     HARNESS_TIMEOUT,

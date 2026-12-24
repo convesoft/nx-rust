@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { parseJunit } from "../src/executors/nextest";
 import {
   affectedReport,
   expectStatus,
@@ -145,6 +146,41 @@ describeWithNextest("affected runs with a report in hand", () => {
       HARNESS_TIMEOUT,
     );
   });
+
+  // @mara verifies REQ-TEST-REPORTS
+  it(
+    "keeps a report without cases where no test is selected, which a cache hit puts over a full run's report",
+    async () => {
+      const fixture = new AffectedFixture();
+      try {
+        await fixture.baseline();
+        fixture.report([], []);
+        const count = () => {
+          const parsed = parseJunit(
+            readFileSync(join(fixture.rust, "target/nx-rust/junit/macros.xml"), "utf8"),
+          );
+          if (typeof parsed === "string") throw new Error(parsed);
+          return parsed.length;
+        };
+        const test = async (mode: string) => {
+          fixture.workspace.cargo.clear();
+          const env = fixture.env({ NX_RUST_TEST_MODE: mode });
+          expectStatus(await runNx(fixture.workspace, ["run", "macros:test"], env), 0);
+          return fixture.testCalls().map((args) => args.slice(0, 2).join(" "));
+        };
+        expect(await test("affected")).not.toContain("nextest run");
+        expect(count()).toBe(0);
+        expect(await test("full")).toContain("nextest run");
+        expect(count()).toBeGreaterThan(0);
+        // From the cache: cargo does not run, and the full run's cases do not stay.
+        expect(await test("affected")).toEqual([]);
+        expect(count()).toBe(0);
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
 
   it(
     "runs the selected tests in one nextest run, says what each task runs, and passes a crate with none selected",
