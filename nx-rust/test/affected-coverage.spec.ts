@@ -704,32 +704,32 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
     "keeps the baseline where cargo-affected ends with an error before it stores anything",
     async () => {
       // cargo-affected cannot read this test's profile, so the test is new in every collection.
+      // status and collect --diff each store the second of their selection, after they list the
+      // tests. The listing takes longer than a second here, as in a large workspace.
       // Below the top of the repository, a commit without changes needs a full collection instead.
       const fixture = new CollectedFixture("top", {
-        "rust/crates/basics/tests/unreadable.rs": `#[test]
-fn leaves_an_unreadable_profile() {
-    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        "rust/crates/basics/Cargo.toml": (manifest) =>
+          `${manifest}\n[[test]]\nname = "unreadable"\nharness = false\n`,
+        "rust/crates/basics/tests/unreadable.rs": `fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let has = |name: &str| args.iter().any(|arg| arg == name);
+    if has("--list") {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        if !has("--ignored") {
+            println!("leaves_an_unreadable_profile: test");
+        }
+    } else if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         let folder = std::path::Path::new(&profile).parent().unwrap();
         std::fs::write(folder.join("unreadable.profraw"), "unreadable").unwrap();
     }
 }
 `,
       });
-      // status and collect --diff each store the second of their selection. In a large workspace the
-      // listing of the tests lies between the two, so here a collection starts a second later.
-      const delayed = mkdtempSync(join(tmpdir(), "nx-rust-delayed-affected-"));
-      writeFileSync(
-        join(delayed, "cargo-affected"),
-        `#!/bin/sh\n[ "$2" = collect ] && sleep 1.1\nexec "${affectedFolder}/cargo-affected" "$@"\n`,
-        { mode: 0o755 },
-      );
-      const env = realEnv();
-      env.PATH = [delayed, env.PATH].join(delimiter);
       const collect = () =>
         runNx(
           fixture.workspace,
           ["run-many", "-t", "coverage-baseline"],
-          fixture.workspace.cargo.environment(env),
+          fixture.workspace.cargo.environment(realEnv()),
         );
       try {
         expectStatus(await collect(), 0);
@@ -754,7 +754,6 @@ fn leaves_an_unreadable_profile() {
         expectStatus(extended, 0);
         expect(extended.output).toContain("with cargo affected collect --diff");
       } finally {
-        rmSync(delayed, { recursive: true, force: true });
         fixture.remove();
       }
     },
