@@ -412,9 +412,13 @@ build, the set of tests, nor the code that a test reaches. They stay in the
 cache key of `test` because they can change a test's result.
 
 After a failed `--diff`, keep the previous record only where cargo-affected
-exits with 1, its status for errors of its own, and the database holds the same
-bytes as before. The record then still describes the data, and changes are still
-compared with the commits of the earlier collections. This includes a failing
+exits with 1, its status for errors of its own, and every table of the database
+holds the same rows as before. The record then still describes the data, and
+changes are still compared with the commits of the earlier collections. The
+comparison leaves out `fingerprints.last_seen`, which cargo-affected sets at each
+selection and reads only to evict old data. We rejected comparing the file's
+bytes, because that time changes them, and comparing only counts and commits,
+because other coverage can have the same. This includes a failing
 test where no test's coverage could be read: cargo-affected reports its own error
 and stores nothing. Any other failing test ends with nextest's status and leaves
 no record, because its coverage can be incomplete. We rejected matching

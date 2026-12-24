@@ -704,11 +704,21 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
     "keeps the baseline where cargo-affected ends with an error before it stores anything",
     async () => {
       // cargo-affected cannot read this test's profile, so the test is new in every collection.
+      // status and collect --diff each store the second of their selection, after they list the
+      // tests. The listing takes longer than a second here, as in a large workspace.
       // Below the top of the repository, a commit without changes needs a full collection instead.
       const fixture = new CollectedFixture("top", {
-        "rust/crates/basics/tests/unreadable.rs": `#[test]
-fn leaves_an_unreadable_profile() {
-    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        "rust/crates/basics/Cargo.toml": (manifest) =>
+          `${manifest}\n[[test]]\nname = "unreadable"\nharness = false\n`,
+        "rust/crates/basics/tests/unreadable.rs": `fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let has = |name: &str| args.iter().any(|arg| arg == name);
+    if has("--list") {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        if !has("--ignored") {
+            println!("leaves_an_unreadable_profile: test");
+        }
+    } else if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
         let folder = std::path::Path::new(&profile).parent().unwrap();
         std::fs::write(folder.join("unreadable.profraw"), "unreadable").unwrap();
     }

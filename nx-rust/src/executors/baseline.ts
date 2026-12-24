@@ -1,14 +1,7 @@
 import { createHash } from "node:crypto";
-import {
-  createReadStream,
-  linkSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { errorCode, formatList, isRecord } from "../common";
+import { errorCode, formatList, isRecord, pushMap } from "../common";
 import { parseStatusReport, type StatusExit } from "./affected";
 import {
   type BaselineContext,
@@ -18,6 +11,7 @@ import {
   readContextRecord,
 } from "./baseline-context";
 import { type CargoTargetOptions, compilingFlags, workspaceUnificationFlags } from "./command";
+import { queryBaseline } from "./coverage-paths";
 
 export const databaseFiles: readonly string[] = [
   "coverage.db",
@@ -180,21 +174,33 @@ export function removeBeforeCollection(workspaceRoot: string, full: boolean): vo
 }
 
 /**
- * Digest of the coverage that the database holds, or undefined where it cannot be read. Equal
- * digests around a failed collection show that it stored nothing. The -shm file holds no data.
+ * Digest of what the database holds, or undefined where it cannot be read. Equal digests around a
+ * failed collection show that it stored nothing. Leaves out `fingerprints.last_seen`, which
+ * cargo-affected sets at each selection and reads only to evict old fingerprints.
  */
-export async function databaseDigest(workspaceRoot: string): Promise<string | undefined> {
-  const hash = createHash("sha256");
-  for (const file of databaseFiles.filter((name) => !name.endsWith("-shm"))) {
-    hash.update(`\0${file}\0`);
-    try {
-      for await (const chunk of createReadStream(join(workspaceRoot, file))) hash.update(chunk);
-    } catch (error) {
-      // SQLite removes the -wal file when the last connection closes.
-      if (errorCode(error) !== "ENOENT" || !file.endsWith("-wal")) return undefined;
+export function databaseDigest(workspaceRoot: string): string | undefined {
+  const digest = queryBaseline(workspaceRoot, (connection) => {
+    const hash = createHash("sha256");
+    const columns = connection
+      .prepare(
+        `SELECT s.name AS "table", c.name AS "column" FROM sqlite_schema s, pragma_table_info(s.name) c
+         WHERE s.type = 'table' AND NOT (s.name = 'fingerprints' AND c.name = 'last_seen')
+         ORDER BY s.name, c.cid`,
+      )
+      .all() as { table: string; column: string }[];
+    const byTable = new Map<string, string[]>();
+    for (const { table, column } of columns) pushMap(byTable, table, column);
+    const name = (text: string) => `"${text.replace(/"/g, '""')}"`;
+    for (const [table, names] of byTable) {
+      // quote() keeps types apart and integers exact, which JavaScript numbers do not.
+      const row = names.map((column) => `quote(${name(column)})`).join(" || ',' || ");
+      const select = `SELECT ${row} AS row FROM ${name(table)}`;
+      hash.update(`${select}\n`);
+      for (const { row } of connection.prepare(select).iterate()) hash.update(`${row}\n`);
     }
-  }
-  return hash.digest("hex");
+    return hash.digest("hex");
+  });
+  return typeof digest === "string" ? digest : undefined;
 }
 
 export interface CollectionLock {
