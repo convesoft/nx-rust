@@ -234,6 +234,8 @@ export function gitHolds(
 }
 
 export interface ChangedFiles {
+  /** The same files as git names them, relative to `top`. */
+  fromTop: string[];
   files: string[];
   top: string;
 }
@@ -272,6 +274,7 @@ export function gitChangedFiles(
   for (const path of untracked.stdout.split("\0").filter(Boolean)) files.add(path);
   return {
     top,
+    fromTop: [...files].sort(),
     files: [...files].map((path) => toRepositoryPath(top, repositoryRoot, path)).sort(),
   };
 }

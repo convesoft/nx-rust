@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { metadataArguments, runMetadataSync } from "../cargo/metadata";
 import { formatList, messageOf } from "../common";
+import { realPath } from "../graph/real-path";
 import { type AffectedReport, gitHolds, gitPrefix } from "./affected";
 import { baselineDatabase } from "./test-mode";
 
@@ -128,20 +129,17 @@ const otherBase = (reported: string, stored: string) =>
  * Why `--diff` could file its rows from another folder than the rows that it keeps. A report leaves
  * out files without changed lines, such as binary ones, so only the files that it names count.
  *
- * @param changed relative to the repository root, as `gitChangedFiles` gives them
+ * @param changed relative to the top of the git repository
  */
 export function diffPathsProblem(
   report: AffectedReport,
   changed: readonly string[],
-  workspaceFolder: string,
   paths: CoveragePaths,
 ): string | undefined {
   if (paths.gitPrefix === "") return undefined;
-  const folder = workspaceFolder === "" ? "" : `${workspaceFolder}/`;
-  const repositoryPrefix = paths.gitPrefix.slice(0, paths.gitPrefix.length - folder.length);
-  const inRepository = new Set(changed.map((path) => posix.join(repositoryPrefix, path)));
+  const inRepository = new Set(changed);
   const inWorkspace = new Set(
-    [...inRepository]
+    changed
       .filter((path) => path.startsWith(paths.gitPrefix))
       .map((path) => path.slice(paths.gitPrefix.length)),
   );
@@ -204,11 +202,11 @@ export function targetRoots(
   packages: readonly { targets: readonly { src_path?: string }[] }[],
   workspaceRoot: string,
 ): string[] {
+  // cargo resolves symbolic links in the paths that it prints.
+  const root = realPath(workspaceRoot);
   return packages.flatMap((pkg) =>
     pkg.targets.flatMap((target) =>
-      target.src_path === undefined
-        ? []
-        : [relative(workspaceRoot, target.src_path).split(sep).join("/")],
+      target.src_path === undefined ? [] : [relative(root, target.src_path).split(sep).join("/")],
     ),
   );
 }

@@ -591,10 +591,8 @@ describe("the changed files as git names them", () => {
     write("ignored/file.txt", "ignored\n");
 
     const changed = gitChangedFiles(join(root, "rust"), root, [older, newer], process.env);
-    expect(changed).toEqual({
-      top: expect.any(String),
-      files: ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"],
-    });
+    const files = ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"];
+    expect(changed).toEqual({ top: expect.any(String), fromTop: files, files });
     // Against the newer collection alone, the earlier commit is not seen.
     expect(
       (gitChangedFiles(join(root, "rust"), root, [newer], process.env) as { files: string[] })

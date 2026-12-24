@@ -1,5 +1,5 @@
 import type { ExecutorContext } from "@nx/devkit";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { formatList, messageOf, pushMap } from "../common";
 import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
@@ -167,7 +167,7 @@ export async function collectBaseline(
           ? { kind: "stopped", signal: run.signal }
           : collectionChoice(run, run.text, run.stderr, threshold);
       if (choice.kind === "diff") {
-        const other = otherPathsProblem(run, cwd, context.root, workspaceRoot, env);
+        const other = otherPathsProblem(run, cwd, context.root, env);
         if (other !== undefined) {
           choice = { kind: "full", reason: `${other}, so the coverage it holds cannot be kept` };
         }
@@ -265,7 +265,6 @@ function otherPathsProblem(
   run: StatusRunResult,
   cwd: string,
   root: string,
-  workspaceRoot: string,
   env: NodeJS.ProcessEnv,
 ): string | undefined {
   const roots = workspaceTargetRoots(cwd, env);
@@ -277,8 +276,7 @@ function otherPathsProblem(
   if ("problem" in status) return status.problem;
   const changed = gitChangedFiles(cwd, root, usableCollections(status.report), env);
   if ("problem" in changed) return `git cannot name the changed files: ${changed.problem}`;
-  const folder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
-  return diffPathsProblem(status.report, changed.files, folder, paths);
+  return diffPathsProblem(status.report, changed.fromTop, paths);
 }
 
 async function collectionContext(
