@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { metadataArguments, runMetadataSync } from "../cargo/metadata";
+import { type CargoPackage, metadataArguments, runMetadataSync } from "../cargo/metadata";
 import { formatList, messageOf } from "../common";
 import { realPath } from "../graph/real-path";
 import { type AffectedReport, gitHolds, gitPrefix } from "./affected";
@@ -214,7 +214,7 @@ export function targetRoots(
 export function workspaceTargetRoots(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv,
-): { targets: string[] } | { problem: string } {
+): { targets: string[]; packages: CargoPackage[] } | { problem: string } {
   try {
     const { report } = runMetadataSync(
       // With --manifest-path, cargo keeps the symbolic links of that path in the ones it prints.
@@ -225,7 +225,10 @@ export function workspaceTargetRoots(
     );
     return report.workspace_root === undefined || report.packages === undefined
       ? { problem: "cargo metadata printed no workspace_root or packages" }
-      : { targets: targetRoots(report.packages, report.workspace_root) };
+      : {
+          targets: targetRoots(report.packages, report.workspace_root),
+          packages: report.packages,
+        };
   } catch (error) {
     return { problem: messageOf(error) };
   }

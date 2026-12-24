@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { errorCode, formatList, isRecord, pushMap } from "../common";
 import { parseStatusReport, type StatusExit } from "./affected";
@@ -9,6 +17,7 @@ import {
   contextRecordFile,
   isContextVariable,
   readContextRecord,
+  writeContextRecord,
 } from "./baseline-context";
 import { type CargoTargetOptions, compilingFlags, workspaceUnificationFlags } from "./command";
 import { queryBaseline } from "./coverage-paths";
@@ -165,12 +174,48 @@ export function previousRecordProblem(
     : `the last collection ran in another context, so the coverage it holds cannot be kept: ${parts.join(", and ")}`;
 }
 
+const asideSuffix = ".previous";
+
 // Removes context record always, plus SQLite DB/-wal/-shm on full collection, leaving Cargo dirs untouched.
 export function removeBeforeCollection(workspaceRoot: string, full: boolean): void {
   rmSync(join(workspaceRoot, contextRecordFile), { force: true });
   if (full) {
-    for (const file of databaseFiles) rmSync(join(workspaceRoot, file), { force: true });
+    for (const file of databaseFiles) {
+      rmSync(join(workspaceRoot, file), { force: true });
+      // Left where an earlier full collection was killed.
+      rmSync(join(workspaceRoot, `${file}${asideSuffix}`), { force: true });
+    }
   }
+}
+
+export interface BaselineAside {
+  restore(): void;
+  discard(): void;
+}
+
+/**
+ * Empties the database for a full collection over a baseline that is still valid, and keeps that
+ * baseline for a collection that fails. The record is gone until `restore`, so a run that is
+ * killed leaves no baseline.
+ */
+export function setBaselineAside(workspaceRoot: string, record: BaselineContext): BaselineAside {
+  const files = databaseFiles.map((file) => join(workspaceRoot, file));
+  rmSync(join(workspaceRoot, contextRecordFile), { force: true });
+  const discard = () => {
+    for (const file of files) rmSync(`${file}${asideSuffix}`, { force: true });
+  };
+  discard();
+  for (const file of files) if (existsSync(file)) renameSync(file, `${file}${asideSuffix}`);
+  return {
+    discard,
+    restore() {
+      for (const file of files) {
+        rmSync(file, { force: true });
+        if (existsSync(`${file}${asideSuffix}`)) renameSync(`${file}${asideSuffix}`, file);
+      }
+      writeContextRecord(workspaceRoot, record);
+    },
+  };
 }
 
 /**

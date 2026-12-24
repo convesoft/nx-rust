@@ -479,6 +479,10 @@ export function widenSelection(
   return { kind: "selection", crates };
 }
 
+export function firstReasons(reasons: readonly string[]): string {
+  return `${reasons.slice(0, 3).join("; ")}${reasons.length > 3 ? `; and ${reasons.length - 3} more` : ""}`;
+}
+
 /** The crate's transitive normal and dev dependencies, as cargo-affected follows them. */
 function linkedInTests(
   name: string,

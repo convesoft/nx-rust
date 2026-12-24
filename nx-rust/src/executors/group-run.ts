@@ -18,7 +18,7 @@ import type { CargoPackage } from "../cargo/metadata";
 import { forwardSignals } from "../cargo/run-cargo";
 import { deniedWarnings, denyingSetting } from "../cargo/warnings-setting";
 import { messageOf } from "../common";
-import type { CrateSelection } from "./affected";
+import { type CrateSelection, firstReasons } from "./affected";
 import { affectedSelection } from "./affected-run";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import {
@@ -318,7 +318,7 @@ export function selectionLine(
   baseline: string,
 ): string {
   if (selection?.kind === "all") {
-    return `${task}: runs all tests of ${crate}, because ${selection.reasons.slice(0, 3).join("; ")}${selection.reasons.length > 3 ? `; and ${selection.reasons.length - 3} more` : ""}.`;
+    return `${task}: runs all tests of ${crate}, because ${firstReasons(selection.reasons)}.`;
   }
   const count = [...(selection?.tests.values() ?? [])].reduce((sum, tests) => sum + tests.size, 0);
   if (count === 0 && selection?.integration === undefined) {

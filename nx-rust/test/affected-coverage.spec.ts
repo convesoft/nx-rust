@@ -652,9 +652,11 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           `the target triple (host ${host} at the collection,`,
         );
 
-        // Committed, the change is re-collected with --diff, and the record
-        // is written again.
-        commitAll(fixture.top, "change triple");
+        // Committed, a change that coverage can narrow is re-collected with --diff, and the
+        // record is written again.
+        fixture.reset();
+        fixture.edit("rust/crates/app/src/lib.rs", (text) => `${text}\nfn unused() {}\n`);
+        commitAll(fixture.top, "change app");
         const again = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
         expectStatus(again, 0);
         expect(again.output).toContain(
@@ -670,10 +672,31 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           "basics:test: runs a subset of its tests for this change",
         );
 
-        // A collection whose test fails leaves no record, and the next
-        // affected run takes the full suite.
+        // A full collection that only replaces a usable baseline leaves that one after a failure.
+        const usable = {
+          record: readContextRecord(fixture.rust),
+          ...baselineCommits(fixture.rust),
+        };
         fixture.edit("rust/crates/macros/src/lib.rs", (text) =>
           text.replace("    42\n", "    41\n"),
+        );
+        commitAll(fixture.top, "break the answer");
+        const replaced = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
+        expectStatus(replaced, 1);
+        expect(replaced.output).toContain("into an empty database");
+        expect(replaced.output).toContain(
+          "The earlier baseline and the record of its context are back",
+        );
+        expect({
+          record: readContextRecord(fixture.rust),
+          ...baselineCommits(fixture.rust),
+        }).toEqual(usable);
+        gitIn(fixture.top, ["reset", "-q", "--hard", "HEAD~1"]);
+
+        // A --diff collection whose test fails leaves no record, and the next
+        // affected run takes the full suite.
+        fixture.edit("rust/crates/app/src/lib.rs", (text) =>
+          text.replace("basics::double(3)", "basics::double(4)"),
         );
         commitAll(fixture.top, "break a test");
         const failed = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env());
@@ -749,14 +772,138 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         );
         const { counts } = await fixture.run();
         expect(counts).toEqual({ basics: 2, macros: 0, app: 0, runner: 1, consumer: 1 });
-        commitAll(fixture.top, "change triple");
+        fixture.reset();
+        const app = fixture.path("crates/app/src/lib.rs");
+        fixture.edit(app, (text) => text.replace("basics::double(3)", "basics::double(1 + 2)"));
+        commitAll(fixture.top, "change six");
         const extended = await collect();
         expectStatus(extended, 0);
         expect(extended.output).toContain("with cargo affected collect --diff");
+        expect(extended.output).not.toContain("into an empty database");
+
+        // A change to the file that never has coverage needs one full collection, and no more.
+        fixture.edit(
+          fixture.path("crates/basics/tests/unreadable.rs"),
+          (text) => `${text}// changed\n`,
+        );
+        const changed = commitAll(fixture.top, "change the test without coverage");
+        const full = await collect();
+        expectStatus(full, 0);
+        expect(full.output).toContain(
+          "into an empty database with cargo affected collect, because cargo affected collect --diff leaves affected runs taking all tests of app, basics, consumer and runner: crates/basics/tests/unreadable.rs changed, for which the baseline holds no coverage.",
+        );
+        expect(baselineCommits(fixture.rust)).toEqual({ commits: [changed] });
+        gitIn(fixture.top, ["commit", "-q", "--allow-empty", "-m", "change no file again"]);
+        const again = await collect();
+        expectStatus(again, 1);
+        expect(again.output).toContain("and stored nothing");
+        expect(again.output).not.toContain("into an empty database");
+        expect(baselineCommits(fixture.rust)).toEqual({ commits: [changed] });
       } finally {
         fixture.remove();
       }
     },
     HARNESS_TIMEOUT * 4,
+  );
+
+  // @mara verifies REQ-BASELINE
+  // @mara verifies ADR-FULL-BASELINE-COLLECTION
+  it.each(["top", "subfolder"] as const)(
+    "collects everything where --diff would leave whole crates to affected runs (workspace: %s)",
+    async (layout) => {
+      const fixture = new CollectedFixture(layout);
+      const env = fixture.workspace.cargo.environment(realEnv());
+      const app = fixture.path("crates/app/src/lib.rs");
+      const collect = async (...args: string[]) => {
+        const run = await runNx(
+          fixture.workspace,
+          ["run-many", "-t", "coverage-baseline", ...args],
+          env,
+        );
+        expectStatus(run, 0);
+        return run.output;
+      };
+      const diff = "with cargo affected collect --diff, because";
+      const full = "into an empty database with cargo affected collect, because";
+      const leaves = "cargo affected collect --diff leaves affected runs taking all tests of";
+      const changeSix = (from: string, to: string) =>
+        fixture.edit(app, (text) =>
+          text.replace(`basics::double(${from})`, `basics::double(${to})`),
+        );
+      const run = async () => {
+        fixture.edit(fixture.path("crates/basics/src/math.rs"), (text) =>
+          text.replace("x * 3", "x + x + x"),
+        );
+        const { counts } = await fixture.run();
+        fixture.reset();
+        return counts;
+      };
+      const selected = { basics: 1, macros: 0, app: 0, runner: 1, consumer: 1 };
+      try {
+        await collect();
+
+        // Files that no test reads, new tests and changes that coverage narrows need no more.
+        fixture.write("notes/README.md", "notes\n");
+        fixture.write(
+          fixture.path("crates/app/tests/more.rs"),
+          "#[test]\nfn more() {\n    assert_eq!(app::answer(), 42);\n}\n",
+        );
+        changeSix("3", "1 + 2");
+        commitAll(fixture.top, "change six and add a test");
+        const narrow = await collect();
+        expect(narrow).toContain(diff);
+        expect(narrow).not.toContain(full);
+        // Of the tests collected now, only six_works ran the file, and none ran the edited line, so
+        // cargo-affected selects it too.
+        expect(await run()).toEqual({ ...selected, app: 1 });
+        rmSync(join(fixture.top, fixture.path("crates/app/tests/more.rs")));
+
+        // Without its tests, a deleted file has no coverage left.
+        const deleted = commitAll(fixture.top, "delete the test");
+        const gone = await collect();
+        expect(gone).toContain(
+          `${full} ${leaves} app: ${fixture.path("crates/app/tests/more.rs")} changed, for which the baseline holds no coverage.`,
+        );
+        expect(gone).not.toContain(diff);
+        expect(baselineCommits(fixture.rust)).toEqual({ commits: [deleted] });
+        expect(await run()).toEqual(selected);
+
+        // cargo-affected leaves metadata tables out of its fingerprint, so it takes the baseline as
+        // usable, while every test has the root manifest among its inputs.
+        fixture.edit(fixture.path("Cargo.toml"), (text) =>
+          text.replace("affectedTests =", "# A comment.\naffectedTests ="),
+        );
+        changeSix("1 + 2", "3");
+        commitAll(fixture.top, "comment the manifest");
+        const kept = await collect("--diffOnly");
+        expect(kept).toContain(diff);
+        expect(kept).toContain(
+          `${leaves} app, basics, consumer, macros and runner: ${fixture.path("Cargo.toml")} changed,`,
+        );
+        expect(kept).toContain("which the option diffOnly leaves to a run with --fullCollect");
+        expect(await run()).toEqual(fullSuite);
+        const manifest = await collect();
+        expect(manifest).toContain(
+          `${full} ${leaves} app, basics, consumer, macros and runner: ${fixture.path("Cargo.toml")} changed, which is no Rust source, and coverage cannot show what reads it.`,
+        );
+        expect(manifest).not.toContain(diff);
+        expect(await run()).toEqual(selected);
+
+        // Whether a new source file gains coverage shows only after the collection.
+        fixture.write(fixture.path("crates/app/src/types.rs"), "pub struct Unread(pub i32);\n");
+        fixture.edit(app, (text) => `mod types;\npub use types::Unread;\n\n${text}`);
+        const types = commitAll(fixture.top, "add a file without code");
+        const late = await collect();
+        expect(late).toContain(diff);
+        expect(late).toContain(
+          `${full} ${leaves} app: ${fixture.path("crates/app/src/types.rs")} changed, for which the baseline holds no coverage.`,
+        );
+        expect(baselineCommits(fixture.rust)).toEqual({ commits: [types] });
+        expect(await run()).toEqual(selected);
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 8,
   );
 });

@@ -88,6 +88,26 @@ the recorded context matches, and the oldest collection is within
 compiler, `RUSTFLAGS`, or build target can force a full collection. The
 target reports the reason.
 
+`collect --diff` keeps the coverage of tests that it does not select at the
+commit where it was collected, and affected runs compare with that commit. A
+change that [coverage cannot narrow](testing.mara.md#affected-tests) would
+then make every later run take whole crates. The target therefore collects
+everything, and names the files, where such a change was committed since that
+collection:
+
+- a file that is no Rust source but an input of the tests, such as a manifest
+  (also after a change to a comment) or a fixture
+- a build script, proc-macro source or a file that `fileInputs` declares
+- a deleted or renamed Rust file, or one without coverage. Whether a new file
+  has coverage shows only after `--diff`, so the target can run both.
+- without [coverage of started binaries](#coverage-of-started-binaries), an
+  input of a crate with a binary, where tests of another crate can start it
+
+Such a full collection happens once for each change. If it fails, the earlier
+baseline stays in use. With `diffOnly` the target runs `--diff` and warns
+instead. Crates with `affectedTests = false` do not count. A change that makes
+only the integration tests of a binary's own crate run does not count either.
+
 In a Cargo workspace below the top of its git repository, a change from
 cargo-affected 0.4.1 to a build with
 [max-sixty/cargo-affected#170](https://github.com/max-sixty/cargo-affected/pull/170),
@@ -195,7 +215,7 @@ pipeline that caches `target` also caches that build.
 | ------------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
 | `fullCollectThreshold`   | `100`   | Maximum age of the oldest collection in commits before a full collection replaces `--diff`           |
 | `fullCollect`            | `false` | Always collect into an empty database, for example on a nightly run                                  |
-| `diffOnly`               | `false` | Keep the baseline when a full collection is necessary. Schedule a separate run with `--fullCollect`  |
+| `diffOnly`               | `false` | Never collect everything. Schedule a separate run with `--fullCollect`                               |
 | `separateBuildDir`       | `false` | Use `target/affected/build` even when Cargo sets `build.build-dir`                                   |
 | `executableCoverage`     | `false` | Let coverage select the tests that start a workspace binary ([below](#coverage-of-started-binaries)) |
 | `skipDependencyCoverage` | `false` | Build registry and git dependencies without instrumentation ([below](#cheaper-collections))          |
@@ -304,3 +324,9 @@ previous data is usable and within `fullCollectThreshold`. Otherwise it collects
 the full suite. Failed or interrupted collections cannot supply a valid baseline.
 Where cargo-affected ends an update with an error of its own and has stored
 nothing, the target fails and the previous baseline stays valid.
+
+Where an update would leave affected runs taking all tests of a crate, or the
+full suite, for a committed change that a full collection takes out of their
+range, the target collects the full suite and names the files. If that
+collection fails, the target fails and the earlier baseline stays valid. With
+`diffOnly` the target updates and warns.
