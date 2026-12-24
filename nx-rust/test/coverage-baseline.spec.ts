@@ -688,7 +688,7 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         ),
       });
 
-      // A baseline that holds both, as --diff leaves it where no file of the workspace changed.
+      // A baseline that holds both, as --diff outside the plugin can leave it.
       addCrateRoot(
         fixture.rust,
         fixture.head,

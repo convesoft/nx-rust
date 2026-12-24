@@ -19,7 +19,8 @@ Measured on 2026-12-24 with cargo-affected at c21ef98 on the `affected-tests` fi
 ## Summary of Changes
 
 - The plugin reads from the baseline's crate root rows whether its paths start at the Cargo workspace or at the top of the git repository, and compares the report with those paths. A baseline that holds both, or a report that starts elsewhere, gives the full suite.
-- `coverage-baseline` collects everything in the same two cases. Upstream keeps the old rows when the folder changes, so `--diff` would otherwise mix both, and tests with old rows would never be selected. The old fallback to the full suite had hidden this.
+- The rows are compared with Cargo's targets, and a crate root that is gone with the commit of its collection.
+- `coverage-baseline` collects everything in the same two cases, and where tests are due and the changed files do not show the folder. Upstream keeps the old rows when the folder changes, so `--diff` would otherwise mix both, and tests with old rows would never be selected. The old fallback to the full suite had hidden this.
 - `executableCoverage` now also narrows in a nested workspace.
 - Updated `ADR-AFFECTED-BASELINE-CONTEXT` and the CI page.
 

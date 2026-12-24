@@ -220,6 +220,19 @@ export function gitPrefix(cwd: string, env: NodeJS.ProcessEnv): string | { probl
   return "problem" in run ? run : run.stdout.replace(/\n$/, "");
 }
 
+/** Whether git holds each `<commit>:<path>`, in the order of `objects`. */
+export function gitHolds(
+  cwd: string,
+  objects: readonly string[],
+  env: NodeJS.ProcessEnv,
+): { present: boolean[] } | { problem: string } {
+  if (objects.length === 0) return { present: [] };
+  const run = git(["cat-file", "--batch-check"], cwd, env, `${objects.join("\n")}\n`);
+  if ("problem" in run) return run;
+  const lines = run.stdout.split("\n");
+  return { present: objects.map((_, index) => / blob \d+$/.test(lines[index] ?? "")) };
+}
+
 export interface ChangedFiles {
   files: string[];
   top: string;

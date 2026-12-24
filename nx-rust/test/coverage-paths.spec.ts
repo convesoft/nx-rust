@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import {
   type CoveragePaths,
   coveragePaths,
+  diffPathsProblem,
   reportedPathsProblem,
 } from "../src/executors/coverage-paths";
 import { addCrateRoot, initGitRepository } from "./harness";
@@ -13,62 +14,114 @@ import { addCrateRoot, initGitRepository } from "./harness";
 
 // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
 describe("the folder that a baseline's paths start from", () => {
+  const targets = ["crates/a/src/lib.rs", "crates/b/src/lib.rs", "../shared/src/lib.rs"];
   let top: string;
   let rust: string;
+  let commit: string;
 
   beforeEach(() => {
     top = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-coverage-paths-")));
     rust = join(top, "tools", "rust");
-    for (const file of ["tools/rust/crates/a/src/lib.rs", "tools/rust/crates/b/src/lib.rs"]) {
-      write(file);
+    for (const file of [
+      "tools/rust/crates/a/src/lib.rs",
+      "tools/rust/crates/b/src/lib.rs",
+      "tools/rust/crates/a/tests/gone.rs",
+      "tools/shared/src/lib.rs",
+      "tools/shared/tests/gone.rs",
+      "tools/rust/twice.rs",
+      "twice.rs",
+      // Another crate of the same path beside the workspace.
+      "crates/a/src/lib.rs",
+    ]) {
+      mkdirSync(dirname(join(top, file)), { recursive: true });
+      writeFileSync(join(top, file), "");
     }
-    initGitRepository(top);
+    commit = initGitRepository(top);
   });
 
   afterEach(() => rmSync(top, { recursive: true, force: true }));
 
-  const write = (path: string) => {
-    mkdirSync(dirname(join(top, path)), { recursive: true });
-    writeFileSync(join(top, path), "");
-  };
   let tests = 0;
-  const add = (root: string, workspace = rust) =>
-    addCrateRoot(workspace, "abc", { binary: "a", name: `t${tests++}` }, root);
+  const paths = (roots: string[], sha = commit) => {
+    rmSync(join(rust, "target"), { recursive: true, force: true });
+    for (const root of roots) {
+      addCrateRoot(rust, sha, { binary: "a", name: `t${tests++}` }, root);
+    }
+    return coveragePaths(rust, targets, process.env);
+  };
+  const workspace = { gitPrefix: "tools/rust/", stored: "" };
+  const repository = { gitPrefix: "tools/rust/", stored: "tools/rust/" };
 
-  it("shows in the crate roots of the tests, also after a crate is gone", () => {
-    add("crates/a/src/lib.rs");
-    add("crates/gone/src/lib.rs");
-    expect(coveragePaths(rust, process.env)).toEqual({ gitPrefix: "tools/rust/", stored: "" });
-
-    rmSync(join(rust, "target"), { recursive: true });
-    add("tools/rust/crates/a/src/lib.rs");
-    add("tools/rust/crates/gone/src/lib.rs");
-    // A member beside the workspace folder.
-    write("tools/shared/src/lib.rs");
-    add("tools/shared/src/lib.rs");
-    expect(coveragePaths(rust, process.env)).toEqual({
-      gitPrefix: "tools/rust/",
-      stored: "tools/rust/",
-    });
-  });
-
-  it("is not guessed where the baseline holds both or shows neither", () => {
-    write("crates/a/src/lib.rs");
-    add("crates/a/src/lib.rs");
-    expect(coveragePaths(rust, process.env)).toEqual({
-      problem: expect.stringContaining("does not show whether its paths are relative"),
-    });
-    // The other crate root settles it.
-    add("crates/b/src/lib.rs");
-    expect(coveragePaths(rust, process.env)).toMatchObject({ stored: "" });
-    add("tools/rust/crates/b/src/lib.rs");
-    expect(coveragePaths(rust, process.env)).toEqual({
+  it("shows in the crate roots of the members, wherever else a file of that path exists", () => {
+    expect(paths(["crates/a/src/lib.rs"])).toEqual(workspace);
+    expect(paths(["tools/rust/crates/a/src/lib.rs", "tools/shared/src/lib.rs"])).toEqual(
+      repository,
+    );
+    expect(paths(["crates/a/src/lib.rs", "tools/rust/crates/b/src/lib.rs"])).toEqual({
       problem: expect.stringContaining("holds paths relative to the Cargo workspace and paths"),
     });
   });
 
+  it("shows for a crate root that is gone in the commit of its collection", () => {
+    rmSync(join(rust, "crates/a/tests"), { recursive: true });
+    rmSync(join(top, "tools/shared/tests"), { recursive: true });
+    expect(paths(["crates/a/tests/gone.rs", "crates/b/src/lib.rs"])).toEqual(workspace);
+    expect(paths(["tools/shared/tests/gone.rs", "tools/rust/crates/b/src/lib.rs"])).toEqual(
+      repository,
+    );
+    expect(paths(["crates/a/tests/gone.rs", "tools/rust/crates/b/src/lib.rs"])).toEqual({
+      problem: expect.stringContaining("holds paths relative to the Cargo workspace and paths"),
+    });
+  });
+
+  it("is not guessed where the commit holds the file in both folders, or git has no such commit", () => {
+    const unclear = {
+      problem: expect.stringContaining("does not show whether its paths are relative"),
+    };
+    expect(paths(["crates/b/src/lib.rs", "twice.rs"])).toEqual(unclear);
+    expect(paths(["crates/a/tests/gone.rs"], "a".repeat(40))).toEqual(unclear);
+  });
+
   it("needs no look at the baseline of a workspace at the top of its repository", () => {
-    expect(coveragePaths(top, process.env)).toEqual({ gitPrefix: "", stored: "" });
+    expect(coveragePaths(top, [], process.env)).toEqual({ gitPrefix: "", stored: "" });
+  });
+});
+
+// @mara verifies REQ-SELECTION-SAFETY
+describe("the report before a --diff collection", () => {
+  const old: CoveragePaths = { gitPrefix: "mono/rust/", stored: "" };
+  const current: CoveragePaths = { gitPrefix: "mono/rust/", stored: "mono/rust/" };
+  const problem = (reported: string[], changed: string[], paths: CoveragePaths, tests = 1) =>
+    diffPathsProblem(
+      {
+        collectShas: [],
+        changedFiles: reported.map((path) => ({ path, trackedByCoverage: true })),
+        selected: Array.from({ length: tests }, () => ({ binary: "a", name: "t" })),
+      },
+      changed,
+      "rust",
+      paths,
+    );
+  const other = expect.stringContaining("as after a change to another build of cargo-affected");
+
+  it("has to name files from the baseline's folder, and may leave some out", () => {
+    const changed = ["rust/a.rs", "rust/fixture.bin", "shared/b.rs", "../c.rs"];
+    expect(problem(["a.rs"], changed, old)).toBeUndefined();
+    expect(problem(["a.rs"], changed, current)).toEqual(other);
+    const all = ["mono/rust/a.rs", "mono/shared/b.rs", "c.rs"];
+    expect(problem(all, changed, current)).toBeUndefined();
+    expect(problem(all, changed, old)).toEqual(other);
+    // A member beside the workspace folder shows it alone.
+    expect(problem(["mono/shared/b.rs"], ["shared/b.rs"], old)).toEqual(other);
+    expect(problem(["z.rs"], changed, old)).toContain("names files that git does not list");
+  });
+
+  it("has to show the folder where tests are to be collected", () => {
+    const unknown = "do not show whether this cargo-affected names files as the baseline does";
+    expect(problem([], [], old)).toContain(unknown);
+    expect(problem([], ["rust/fixture.bin"], current)).toContain(unknown);
+    expect(problem([], [], old, 0)).toBeUndefined();
+    expect(problem([], [], { gitPrefix: "", stored: "" })).toBeUndefined();
   });
 });
 

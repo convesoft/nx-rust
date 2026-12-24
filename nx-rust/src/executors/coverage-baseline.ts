@@ -42,7 +42,7 @@ import {
 } from "./baseline-context";
 import { taskRunsVerbosely } from "./cargo-invocation";
 import type { CargoTargetOptions } from "./command";
-import { coveragePaths, reportedPathsProblem } from "./coverage-paths";
+import { coveragePaths, diffPathsProblem, workspaceTargetRoots } from "./coverage-paths";
 import { declaredOptionsOf } from "./declared-options";
 import {
   configuredWrapper,
@@ -268,7 +268,9 @@ function otherPathsProblem(
   workspaceRoot: string,
   env: NodeJS.ProcessEnv,
 ): string | undefined {
-  const paths = coveragePaths(cwd, env);
+  const roots = workspaceTargetRoots(cwd, env);
+  if ("problem" in roots) return roots.problem;
+  const paths = coveragePaths(cwd, roots.targets, env);
   if ("problem" in paths) return paths.problem;
   if (paths.gitPrefix === "") return undefined;
   const status = readAffectedReport(run, run.text, run.stderr);
@@ -276,7 +278,7 @@ function otherPathsProblem(
   const changed = gitChangedFiles(cwd, root, usableCollections(status.report), env);
   if ("problem" in changed) return `git cannot name the changed files: ${changed.problem}`;
   const folder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
-  return reportedPathsProblem(status.report, changed.files, folder, paths);
+  return diffPathsProblem(status.report, changed.files, folder, paths);
 }
 
 async function collectionContext(

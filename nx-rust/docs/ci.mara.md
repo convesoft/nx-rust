@@ -93,8 +93,8 @@ cargo-affected 0.4.1 to a build with
 [max-sixty/cargo-affected#170](https://github.com/max-sixty/cargo-affected/pull/170),
 or back, also needs a full collection, because the two name files from
 different folders. Affected runs take the full suite until then. The target
-collects everything once it sees the change, which takes a changed file in the
-workspace. Pass `--fullCollect` to do it at once.
+collects everything once the changed files show the other build. Pass
+`--fullCollect` to do it at once.
 
 Match `features`, `allFeatures`, `noDefaultFeatures`, `profile`, target triple,
 environment inputs, and runtime inputs to the test run. Set options in

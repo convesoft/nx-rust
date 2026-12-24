@@ -32,7 +32,7 @@ import {
   contextDifferences,
   readContextRecord,
 } from "./baseline-context";
-import { coveragePaths, reportedPathsProblem } from "./coverage-paths";
+import { coveragePaths, reportedPathsProblem, targetRoots } from "./coverage-paths";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import { nxTaskFileParts, NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
@@ -112,6 +112,9 @@ export async function affectedSelection(
   if (!isDeepStrictEqual(context.record.executables ?? [], mode.executables ?? [])) {
     return full("the record of the baseline's context changed after the plugin read the test mode");
   }
+  // Before status, which opens the database for writing.
+  const paths = coveragePaths(cwd, targetRoots(workspaceMembers, cwd), env);
+  if ("problem" in paths) return full(paths.problem);
   const statusRun = await runAffectedStatus(
     "nx-rust-affected-",
     cwd,
@@ -122,8 +125,6 @@ export async function affectedSelection(
   const status = readAffectedReport(statusRun, statusRun.text, statusRun.stderr);
   if ("problem" in status) return full(status.problem);
   const { report } = status;
-  const paths = coveragePaths(cwd, env);
-  if ("problem" in paths) return full(paths.problem);
   const moved = collectionsProblem(report, mode.commits);
   if (moved !== undefined) return full(moved);
   // Re-read context record: a concurrent collection of the same commit in another context changes only the record.

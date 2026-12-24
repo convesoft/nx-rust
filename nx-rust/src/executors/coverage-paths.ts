@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix, relative, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { metadataArguments, runMetadataSync } from "../cargo/metadata";
 import { formatList, messageOf } from "../common";
-import { type AffectedReport, gitPrefix } from "./affected";
+import { type AffectedReport, gitHolds, gitPrefix } from "./affected";
 import { baselineDatabase } from "./test-mode";
 
 // cargo-affected files each test under the crate root of its binary, with a range that ends here.
@@ -26,7 +27,10 @@ export function queryBaseline<T>(
     location.searchParams.set("immutable", "1");
     const connection = new DatabaseSync(location, { readOnly: true });
     try {
-      return query(connection);
+      const result = query(connection);
+      return existsSync(`${database}-wal`)
+        ? { problem: `${baselineDatabase} changed while it was read` }
+        : result;
     } finally {
       connection.close();
     }
@@ -47,51 +51,115 @@ export interface CoveragePaths {
  * cargo-affected 0.4.1 files sources relative to the Cargo workspace, and builds with
  * max-sixty/cargo-affected#170 relative to the top of the git repository. Both report version
  * 0.4.1 and neither discards the other's rows, so the baseline's own rows have to tell.
+ *
+ * @param targets the crate roots of the members' targets, relative to the Cargo workspace
  */
 // @mara implements ADR-AFFECTED-BASELINE-CONTEXT
 export function coveragePaths(
   workspaceRoot: string,
+  targets: readonly string[],
   env: NodeJS.ProcessEnv,
 ): CoveragePaths | { problem: string } {
   const prefix = gitPrefix(workspaceRoot, env);
   if (typeof prefix !== "string") return prefix;
   if (prefix === "") return { gitPrefix: prefix, stored: "" };
-  const roots = queryBaseline(workspaceRoot, (connection) =>
+  const rows = queryBaseline(workspaceRoot, (connection) =>
     connection
       .prepare(
-        `SELECT DISTINCT source_file FROM test_regions WHERE line_start = 1 AND line_end = ${crateRootEnd}`,
+        `SELECT DISTINCT source_file, collect_sha FROM test_regions WHERE line_start = 1 AND line_end = ${crateRootEnd}`,
       )
       .all()
-      .map((row) => String(row.source_file)),
+      .map((row) => ({
+        root: posix.normalize(String(row.source_file)),
+        commit: String(row.collect_sha),
+      })),
   );
-  if ("problem" in roots) {
-    return { problem: `the paths of the coverage baseline cannot be read (${roots.problem})` };
+  if ("problem" in rows) {
+    return { problem: `the paths of the coverage baseline cannot be read (${rows.problem})` };
   }
-  // Not normalized, so that the parent of a linked folder is the one that git sees.
-  const top = `${workspaceRoot}/${"../".repeat(prefix.split("/").length - 1)}`;
-  const found = new Set<string>();
-  for (const root of roots) {
-    const inWorkspace = existsSync(`${workspaceRoot}/${root}`);
-    const inRepository = existsSync(`${top}${root}`);
-    if (inWorkspace && inRepository) continue;
-    // Neither exists for a crate that is gone.
-    const fromTop = inWorkspace === inRepository ? root.startsWith(prefix) : inRepository;
-    found.add(fromTop ? prefix : "");
-  }
-  const [stored] = found;
-  if (found.size > 1) {
+  const inWorkspace = new Set(targets.map((target) => posix.normalize(target)));
+  const inRepository = new Set(targets.map((target) => posix.join(prefix, target)));
+  const known = rows.filter(({ root }) => inWorkspace.has(root) || inRepository.has(root));
+  const gone = rows.filter((row) => !known.includes(row));
+  // The collection ran on a clean commit, which still holds a crate root that is gone by now.
+  const held = gitHolds(
+    workspaceRoot,
+    gone.flatMap(({ root, commit }) => [
+      `${commit}:${posix.join(prefix, root)}`,
+      `${commit}:${root}`,
+    ]),
+    env,
+  );
+  if ("problem" in held) return held;
+  const places = [
+    ...known.map(({ root }) => ({
+      root,
+      workspace: inWorkspace.has(root),
+      repository: inRepository.has(root),
+    })),
+    ...gone.map(({ root }, index) => ({
+      root,
+      workspace: held.present[2 * index],
+      repository: held.present[2 * index + 1],
+    })),
+  ];
+  const unclear = places.find((place) => place.workspace === place.repository);
+  if (unclear !== undefined || places.length === 0) {
     return {
-      problem:
-        "the coverage baseline holds paths relative to the Cargo workspace and paths relative to the top of the git repository, as after a --diff collection with another build of cargo-affected",
+      problem: `the coverage baseline does not show whether its paths are relative to the Cargo workspace or to the top of the git repository${unclear === undefined ? "" : `, as for ${unclear.root}`}`,
     };
   }
-  if (stored === undefined) {
-    return {
-      problem:
-        "the coverage baseline does not show whether its paths are relative to the Cargo workspace or to the top of the git repository",
-    };
+  const stored = places[0].repository ? prefix : "";
+  return places.every((place) => place.repository === places[0].repository)
+    ? { gitPrefix: prefix, stored }
+    : {
+        problem:
+          "the coverage baseline holds paths relative to the Cargo workspace and paths relative to the top of the git repository, as after a --diff collection with another build of cargo-affected",
+      };
+}
+
+const base = (prefix: string) =>
+  prefix === "" ? "the Cargo workspace" : "the top of the git repository";
+
+const otherBase = (reported: string, stored: string) =>
+  `cargo-affected names files relative to ${base(reported)}, and the baseline relative to ${base(stored)}, as after a change to another build of cargo-affected`;
+
+/**
+ * Why `--diff` could file its rows from another folder than the rows that it keeps. A report leaves
+ * out files without changed lines, such as binary ones, so only the files that it names count.
+ *
+ * @param changed relative to the repository root, as `gitChangedFiles` gives them
+ */
+export function diffPathsProblem(
+  report: AffectedReport,
+  changed: readonly string[],
+  workspaceFolder: string,
+  paths: CoveragePaths,
+): string | undefined {
+  if (paths.gitPrefix === "") return undefined;
+  const folder = workspaceFolder === "" ? "" : `${workspaceFolder}/`;
+  const repositoryPrefix = paths.gitPrefix.slice(0, paths.gitPrefix.length - folder.length);
+  const inRepository = new Set(changed.map((path) => posix.join(repositoryPrefix, path)));
+  const inWorkspace = new Set(
+    [...inRepository]
+      .filter((path) => path.startsWith(paths.gitPrefix))
+      .map((path) => path.slice(paths.gitPrefix.length)),
+  );
+  const named = report.changedFiles
+    .map((file) => file.path)
+    .filter((path) => !path.endsWith(".profraw"));
+  const fits = [
+    ...(named.every((path) => inWorkspace.has(path)) ? [""] : []),
+    ...(named.every((path) => inRepository.has(path)) ? [paths.gitPrefix] : []),
+  ];
+  if (fits.length === 1) {
+    return fits[0] === paths.stored ? undefined : otherBase(fits[0], paths.stored);
   }
-  return { gitPrefix: prefix, stored };
+  if (fits.length === 0) return "cargo-affected's report names files that git does not list";
+  // Without a test to collect, --diff adds no rows.
+  return report.selected.length === 0
+    ? undefined
+    : "the changed files do not show whether this cargo-affected names files as the baseline does";
 }
 
 /**
@@ -124,11 +192,42 @@ export function reportedPathsProblem(
     (left.length > 0 || paths.stored === "") &&
     missing(other).length === 0
   ) {
-    const base = (prefix: string) =>
-      prefix === "" ? "the Cargo workspace" : "the top of the git repository";
-    return `cargo-affected names files relative to ${base(other)}, and the baseline relative to ${base(paths.stored)}, as after a change to another build of cargo-affected`;
+    return otherBase(other, paths.stored);
   }
   return left.length === 0
     ? undefined
     : `git names the changed ${left.length === 1 ? "file" : "files"} ${formatList(left.slice(0, 3))}, which cargo-affected's report does not list`;
+}
+
+/** The crate roots of the packages' targets, relative to the Cargo workspace. */
+export function targetRoots(
+  packages: readonly { targets: readonly { src_path?: string }[] }[],
+  workspaceRoot: string,
+): string[] {
+  return packages.flatMap((pkg) =>
+    pkg.targets.flatMap((target) =>
+      target.src_path === undefined
+        ? []
+        : [relative(workspaceRoot, target.src_path).split(sep).join("/")],
+    ),
+  );
+}
+
+export function workspaceTargetRoots(
+  workspaceRoot: string,
+  env: NodeJS.ProcessEnv,
+): { targets: string[] } | { problem: string } {
+  try {
+    const { report } = runMetadataSync(
+      metadataArguments(join(workspaceRoot, "Cargo.toml")),
+      workspaceRoot,
+      env,
+      (message) => new Error(message),
+    );
+    return report.workspace_root === undefined || report.packages === undefined
+      ? { problem: "cargo metadata printed no workspace_root or packages" }
+      : { targets: targetRoots(report.packages, report.workspace_root) };
+  } catch (error) {
+    return { problem: messageOf(error) };
+  }
 }

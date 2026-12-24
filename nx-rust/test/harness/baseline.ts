@@ -50,11 +50,11 @@ export function addCoverage(
   );
   commits.forEach((commit, index) => {
     insert.run("a", `t${index}`, "src/lib.rs", 1, 3, fingerprint, commit);
-    // The crate root of the test's binary.
+    // The crate root of the test's binary, in the fixture `affected-tests`.
     insert.run(
       "a",
       `t${index}`,
-      `${folder}crates/a/src/lib.rs`,
+      `${folder}crates/basics/src/lib.rs`,
       1,
       crateRootEnd,
       fingerprint,
