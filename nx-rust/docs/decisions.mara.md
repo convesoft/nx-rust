@@ -390,6 +390,14 @@ depend on a local crate: they compile its generic, inline and macro code. We rej
 every crate outside the workspace, because an edit to a `path` dependency would
 then select no tests.
 
+Ignore `NEXTEST_TEST_THREADS` and `NEXTEST_RETRIES` unless an input declares
+them. They schedule a run and change neither the
+build, the set of tests, nor the code that a test reaches. They stay in the
+cache key of `test` because they can change a test's result.
+
+We rejected an option for the threads of a collection because the context
+would still hold the variable for everyone who sets it.
+
 We rejected checking only the commit because feature and toolchain changes can alter test behavior.
 
 ---

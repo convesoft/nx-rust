@@ -612,6 +612,9 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           runner: 1,
           consumer: 1,
         });
+        // The baseline was collected with four test threads.
+        const threads = await fixture.run(env({ NEXTEST_TEST_THREADS: undefined }));
+        expect(threads.counts).toEqual({ basics: 1, macros: 0, app: 0, runner: 1, consumer: 1 });
 
         const variable = await fixture.run(env({ AFFECTED_FIXTURE_MODE: "b" }));
         expect(variable.counts).toEqual(fullSuite);

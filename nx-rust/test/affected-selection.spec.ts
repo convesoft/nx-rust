@@ -15,6 +15,7 @@ import {
   type WideningMember,
   widenSelection,
 } from "../src/executors/affected";
+import { previousRecordProblem } from "../src/executors/baseline";
 import { unreportedFiles } from "../src/executors/affected-run";
 import {
   type BaselineContext,
@@ -26,6 +27,7 @@ import {
   runtimeContext,
   writeContextRecord,
 } from "../src/executors/baseline-context";
+import { toolchainCommand } from "../src/graph/inputs";
 import { hashedModeProblem, printedTestMode, recordSubset } from "../src/executors/test-mode";
 import { commitAll, gitIn, initGitRepository, writeBaseline } from "./harness";
 
@@ -485,20 +487,81 @@ describe("the record of a baseline's context", () => {
     });
   });
 
+  it("leaves nextest's scheduling variables out of the context unless an input declares them", () => {
+    const plugin = toolchainCommand(".", undefined, false, true);
+    const declared = 'echo "$NEXTEST_TEST_THREADS"';
+    const contextOf = (names: string[], extra: NodeJS.ProcessEnv) => {
+      const outer = Object.entries(process.env).filter(([name]) => !name.startsWith("NEXTEST_"));
+      const env = { ...Object.fromEntries(outer), ...extra };
+      const result = runtimeContext([plugin, declared], folder, env);
+      if ("problem" in result) throw new Error(result.problem);
+      return context({
+        env: environmentContext(contextVariables(names, env), env),
+        runtime: result.runtime,
+      });
+    };
+    const collected = contextOf([], {
+      NEXTEST_TEST_THREADS: "8",
+      NEXTEST_RETRIES: "2",
+    });
+    const plain = contextOf([], {});
+    expect(collected.runtime[plugin]).toBe(plain.runtime[plugin]);
+    // A declared command that reads the variable still compares it.
+    expect(contextDifferences(collected, plain)).toEqual([
+      `the output of the runtime input \`${declared}\``,
+    ]);
+    // So does a declared environment input.
+    const names = ["NEXTEST_TEST_THREADS"];
+    expect(
+      contextDifferences(
+        { ...contextOf(names, { NEXTEST_TEST_THREADS: "8" }), runtime: {} },
+        { ...contextOf(names, {}), runtime: {} },
+      ),
+    ).toEqual(["the variable NEXTEST_TEST_THREADS"]);
+    // A declared command that only looks like the plugin's keeps it, too.
+    const similar = `${declared}; echo 'print "end of variables"'; true`;
+    const hashes = ["4", "8"].map((threads) =>
+      runtimeContext([similar], folder, { ...process.env, NEXTEST_TEST_THREADS: threads }),
+    );
+    expect(hashes[0]).not.toEqual(hashes[1]);
+    // The profile's filter decides which tests exist.
+    const profile = contextOf([], { NEXTEST_PROFILE: "ci" });
+    expect(contextDifferences(plain, profile)).toEqual([
+      "the variable NEXTEST_PROFILE",
+      `the output of the runtime input \`${plugin}\``,
+    ]);
+  });
+
+  it("lets --diff keep coverage across thread counts, but not across a dropped declaration or an older plugin's record", () => {
+    const outer = Object.entries(process.env).filter(([name]) => !name.startsWith("NEXTEST_"));
+    const contextWith = (names: string[], threads: string) => {
+      const env = { ...Object.fromEntries(outer), NEXTEST_TEST_THREADS: threads };
+      return context({ env: environmentContext(contextVariables(names, env), env) });
+    };
+    const current = contextWith([], "4");
+    writeContextRecord(folder, contextWith([], "8"));
+    expect(previousRecordProblem(folder, current, false)).toBeUndefined();
+    // Dropped from envInputs, or recorded by a version that held every NEXTEST_ variable.
+    writeContextRecord(folder, contextWith(["NEXTEST_TEST_THREADS"], "4"));
+    expect(previousRecordProblem(folder, current, false)).toContain(
+      "the last collection had the variable NEXTEST_TEST_THREADS among its inputs, which this one has not",
+    );
+  });
+
   it("names each option and variable that differs, an unset variable being a value of its own", () => {
     const env = environmentContext(
       contextVariables(["APP_MODE", "NX_RUST_RUN_ID"], {
         APP_MODE: "a",
-        NEXTEST_RETRIES: "2",
+        NEXTEST_PROFILE: "ci",
         CARGO_TARGET_DIR: "/t",
       }),
       {
         APP_MODE: "a",
-        NEXTEST_RETRIES: "2",
+        NEXTEST_PROFILE: "ci",
         CARGO_TARGET_DIR: "/t",
       },
     );
-    expect(Object.keys(env)).toEqual(["APP_MODE", "NEXTEST_RETRIES"]);
+    expect(Object.keys(env)).toEqual(["APP_MODE", "NEXTEST_PROFILE"]);
     expect(Object.values(env).every((value) => /^[0-9a-f]{64}$/.test(value ?? ""))).toBe(true);
     const collected = context({ cargo: { ...context().cargo, features: ["extra"] }, env });
     expect(contextDifferences(collected, collected)).toEqual([]);
@@ -513,7 +576,7 @@ describe("the record of a baseline's context", () => {
     ).toEqual([
       "--features (extra at the collection, none now)",
       "the target triple (host x86_64-unknown-linux-gnu at the collection, host aarch64-apple-darwin now)",
-      "the variables APP_MODE and NEXTEST_RETRIES",
+      "the variables APP_MODE and NEXTEST_PROFILE",
     ]);
     // A variable that the group hashes and the record does not hold differs.
     expect(contextDifferences(context({ env: {} }), context({ env: { APP_MODE: null } }))).toEqual([

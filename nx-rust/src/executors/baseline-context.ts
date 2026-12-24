@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { errorCode, formatList, isRecord, messageOf } from "../common";
+import { isNextestToolchainCommand } from "../graph/inputs";
 import { recordedProbe } from "../graph/script-input";
 import type { CargoTargetOptions } from "./command";
 import { contextRecordFile } from "./test-mode";
@@ -10,7 +11,23 @@ import { contextRecordFile } from "./test-mode";
 export { contextRecordFile };
 
 // Prefixes hashed by nextest's toolchain input (`CARGO_TARGET_DIR` excluded: artifact path only).
-export const contextVariablePrefixes = ["CARGO_PROFILE_", "CARGO_TARGET_", "NEXTEST_"] as const;
+const contextVariablePrefixes = ["CARGO_PROFILE_", "CARGO_TARGET_", "NEXTEST_"] as const;
+
+// How nextest schedules a run, which changes neither the build, the set of tests nor the code that
+// a test reaches. They stay in the cache key of `test`, because they can change a test's result.
+const schedulingVariables: ReadonlySet<string> = new Set([
+  "NEXTEST_TEST_THREADS",
+  "NEXTEST_RETRIES",
+]);
+
+/** Whether a variable belongs to the context by its name alone, without a declared `env` input. */
+export function isContextVariable(name: string): boolean {
+  return (
+    name !== "CARGO_TARGET_DIR" &&
+    !schedulingVariables.has(name) &&
+    contextVariablePrefixes.some((prefix) => name.startsWith(prefix))
+  );
+}
 
 // Hashed by Nx/plugin without affecting compilation or test behavior.
 const notContext = new Set(["NX_CLOUD_ENCRYPTION_KEY", "NX_RUST_RUN_ID"]);
@@ -52,10 +69,14 @@ export function runtimeContext(
   env: NodeJS.ProcessEnv,
 ): { runtime: Record<string, string> } | { problem: string } {
   const runtime: Record<string, string> = {};
+  const unscheduled = Object.fromEntries(
+    Object.entries(env).filter(([name]) => !schedulingVariables.has(name)),
+  );
   for (const command of commands) {
     const run = spawnSync("sh", ["-c", command], {
       cwd: repositoryRoot,
-      env,
+      // Only the plugin's own list of variables leaves them out: a declared command can depend on them.
+      env: isNextestToolchainCommand(command) ? unscheduled : env,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
@@ -83,13 +104,7 @@ export function cargoContext(options: CargoTargetOptions): BaselineContext["carg
 export function contextVariables(names: Iterable<string>, env: NodeJS.ProcessEnv): string[] {
   const all = new Set<string>(names);
   for (const name of Object.keys(env)) {
-    if (
-      env[name] !== undefined &&
-      name !== "CARGO_TARGET_DIR" &&
-      contextVariablePrefixes.some((prefix) => name.startsWith(prefix))
-    ) {
-      all.add(name);
-    }
+    if (env[name] !== undefined && isContextVariable(name)) all.add(name);
   }
   return [...all].filter((name) => !notContext.has(name)).sort();
 }
@@ -209,9 +224,7 @@ export function contextDifferences(record: BaselineContext, current: BaselineCon
   option("the target triple", record.triple, current.triple);
   const names = new Set([
     ...Object.keys(current.env),
-    ...Object.keys(record.env).filter((name) =>
-      contextVariablePrefixes.some((prefix) => name.startsWith(prefix)),
-    ),
+    ...Object.keys(record.env).filter(isContextVariable),
   ]);
   const variables = [...names]
     .sort()
