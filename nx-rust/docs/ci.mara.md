@@ -326,7 +326,8 @@ the current commit. By default it updates only affected and new tests when the
 previous data is usable and within `fullCollectThreshold`. Otherwise it collects
 the full suite. Failed or interrupted collections cannot supply a valid baseline.
 Where cargo-affected ends an update with an error of its own and has stored
-nothing, the target fails and the previous baseline stays valid.
+nothing, the target fails and the previous baseline stays valid, unless a full
+collection follows.
 
 Where an update would leave affected runs taking all tests of a crate, or the
 full suite, for a committed change that a full collection takes out of their

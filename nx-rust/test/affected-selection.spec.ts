@@ -597,7 +597,12 @@ describe("the changed files as git names them", () => {
 
     const changed = gitChangedFiles(join(root, "rust"), root, [older, newer], process.env);
     const files = ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"];
-    expect(changed).toEqual({ top: expect.any(String), fromTop: files, files });
+    expect(changed).toEqual({
+      top: expect.any(String),
+      fromTop: files,
+      added: ["rust/b2.txt", "rust/new.rs"],
+      files,
+    });
     // Against the newer collection alone, the earlier commit is not seen.
     expect(
       (gitChangedFiles(join(root, "rust"), root, [newer], process.env) as { files: string[] })
@@ -620,8 +625,8 @@ describe("the changed files as git names them", () => {
     expect(
       parseRawDiff(":160000 160000 abc def M\0vendor/sub\0:100644 100644 abc def M\0a.rs\0"),
     ).toEqual([
-      { path: "vendor/sub", submodule: true },
-      { path: "a.rs", submodule: false },
+      { path: "vendor/sub", submodule: true, added: false },
+      { path: "a.rs", submodule: false, added: false },
     ]);
   });
 });

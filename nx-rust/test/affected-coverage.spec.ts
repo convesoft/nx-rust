@@ -856,6 +856,15 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         // Of the tests collected now, only six_works ran the file, and none ran the edited line, so
         // cargo-affected selects it too.
         expect(await run()).toEqual({ ...selected, app: 1 });
+
+        // Only the older collection lacks this file.
+        fixture.edit(fixture.path("crates/app/tests/more.rs"), (text) =>
+          text.replace("42", "40 + 2"),
+        );
+        commitAll(fixture.top, "change the added test");
+        const recent = await collect();
+        expect(recent).toContain(diff);
+        expect(recent).not.toContain(full);
         rmSync(join(fixture.top, fixture.path("crates/app/tests/more.rs")));
 
         // Without its tests, a deleted file has no coverage left.

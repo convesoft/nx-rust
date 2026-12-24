@@ -10,6 +10,7 @@ import {
   gitHead,
   gitHolds,
   packageOf,
+  type ReportedFile,
   usableCollections,
   widenSelection,
 } from "./affected";
@@ -90,11 +91,10 @@ export function remainingChanges(
   if (typeof covered !== "function") return covered;
   const expected: AffectedReport = {
     ...report,
-    // Without lines that changed since a kept collection, as after a change of the mode alone,
-    // cargo-affected no longer names the file.
-    changedFiles: report.changedFiles
-      .filter(({ hunkCommits }) => hunkCommits?.some((sha) => commits.includes(sha)) ?? true)
-      .map(({ path }) => ({ path, trackedByCoverage: covered(path) })),
+    changedFiles: filesNamedSince(report, commits, changed.added, paths).map(({ path }) => ({
+      path,
+      trackedByCoverage: covered(path),
+    })),
     selected: [],
   };
   const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
@@ -148,6 +148,27 @@ export function remainingChanges(
   return {
     reason: `${leaves} all tests of ${formatList([...whole].sort())}: ${firstReasons(byFile)}`,
   };
+}
+
+/**
+ * The files that cargo-affected names once only `commits` hold tests: those with changed lines
+ * since one of them, and those that one of them did not hold. It leaves out others that git lists,
+ * such as a file whose mode alone changed.
+ *
+ * @param added relative to the top of the git repository
+ */
+export function filesNamedSince(
+  report: AffectedReport,
+  commits: readonly string[],
+  added: readonly string[],
+  paths: CoveragePaths,
+): ReportedFile[] {
+  const missing = new Set(added);
+  const beforePath = paths.stored === paths.gitPrefix ? "" : paths.gitPrefix;
+  return report.changedFiles.filter(
+    ({ path, hunkCommits }) =>
+      missing.has(beforePath + path) || hunkCommits?.some((sha) => commits.includes(sha)) === true,
+  );
 }
 
 /**

@@ -187,7 +187,7 @@ export function affectedReport(options: {
       changed_files: options.changed.map(({ path, tracked }) => ({
         path,
         tracked_by_coverage: tracked,
-        hunks_by_sha: [],
+        hunks_by_sha: options.collect.map(({ sha }) => ({ sha, hunks: [{ start: 1, end: 1 }] })),
         tests_pulled_total: 0,
         tests_pulled_by_reason: {},
       })),

@@ -270,6 +270,8 @@ export function gitHolds(
 export interface ChangedFiles {
   /** The same files as git names them, relative to `top`. */
   fromTop: string[];
+  /** Those of `fromTop` that one of the commits did not hold. */
+  added: string[];
   files: string[];
   top: string;
 }
@@ -289,6 +291,7 @@ export function gitChangedFiles(
   if ("problem" in topRun) return topRun;
   const top = topRun.stdout.replace(/\n$/, "");
   const files = new Set<string>();
+  const added = new Set<string>();
   const noQuote = ["-c", "core.quotePath=false"];
   for (const commit of commits) {
     const diff = git(
@@ -314,16 +317,23 @@ export function gitChangedFiles(
         problem: `the submodule ${submodule.path} changed against the collection ${commit}, and git does not name the files that changed inside it`,
       };
     }
-    for (const entry of entries) files.add(entry.path);
+    for (const entry of entries) {
+      files.add(entry.path);
+      if (entry.added) added.add(entry.path);
+    }
   }
   if (upTo === "working tree") {
     const others = git([...noQuote, "ls-files", "--others", "--exclude-standard", "-z"], top, env);
     if ("problem" in others) return others;
-    for (const path of others.stdout.split("\0").filter(Boolean)) files.add(path);
+    for (const path of others.stdout.split("\0").filter(Boolean)) {
+      files.add(path);
+      added.add(path);
+    }
   }
   return {
     top,
     fromTop: [...files].sort(),
+    added: [...added].sort(),
     files: [...files].map((path) => toRepositoryPath(top, repositoryRoot, path)).sort(),
   };
 }
@@ -337,9 +347,9 @@ export function toRepositoryPath(top: string, repositoryRoot: string, path: stri
 /** Parses `git diff --raw -z` entries; mode `160000` marks a submodule. */
 export function parseRawDiff(
   output: string,
-): { path: string; submodule: boolean }[] | { problem: string } {
+): { path: string; submodule: boolean; added: boolean }[] | { problem: string } {
   const parts = output.split("\0");
-  const entries: { path: string; submodule: boolean }[] = [];
+  const entries: { path: string; submodule: boolean; added: boolean }[] = [];
   for (let index = 0; index < parts.length; index += 1) {
     const head = parts[index];
     if (head === "") continue;
@@ -350,7 +360,11 @@ export function parseRawDiff(
         problem: `git diff --raw printed a line that @convesoft/nx-rust does not read: ${JSON.stringify(head)}`,
       };
     }
-    entries.push({ path, submodule: match[1] === "160000" || match[2] === "160000" });
+    entries.push({
+      path,
+      submodule: match[1] === "160000" || match[2] === "160000",
+      added: match[3] === "A",
+    });
     index += 1;
   }
   return entries;
