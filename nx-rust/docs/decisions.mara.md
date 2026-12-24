@@ -976,7 +976,7 @@ A shell killed before it prints anything can still give Nx an empty result. The 
 
 `collect --diff` keeps tests that it does not select at the commit of their last collection, and affected runs compare with the oldest one. Apply the widening rules of the test runs to the changes committed since the collections that `--diff` keeps. Collect everything where these rules take a whole crate or the full suite.
 
-Check before `--diff` to save a collection that cannot help, and again after it, because only the stored coverage shows whether a new file gained any. Expect none for a deleted file whose tests are all due, or for a file that a collection already held without coverage.
+Check before `--diff` to save a collection that cannot help, and again after it, because only the stored coverage shows whether a new file gained any. Expect none for a deleted file whose tests are all due, or for a file that a collection already held without coverage. The prediction can ask for a full collection that `--diff` would have made unnecessary, as where a new test reaches such a file, or where `--diff` would drop the last test of an old commit because that test is gone. We accept that cost, because the other error runs both collections.
 
 Ignore what a full collection does not change: uncommitted files, crates with `affectedTests = false` and crates without any coverage. A file that never has coverage therefore causes one full collection for each change, not one for each update.
 
