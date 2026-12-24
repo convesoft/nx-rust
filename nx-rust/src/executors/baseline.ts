@@ -116,6 +116,9 @@ export function previousRecordProblem(
       ? "the baseline has no record of the context of its last collection, as on the first run or after a collection that failed or was stopped, so the coverage it holds cannot be kept"
       : `${previous.problem.replace(/; collect the baseline again$/, "")}, so the coverage it holds cannot be kept`;
   }
+  if (previous.context.skipDependencyCoverage !== collected.skipDependencyCoverage) {
+    return `the last collection ran ${previous.context.skipDependencyCoverage ? "with" : "without"} the option skipDependencyCoverage, so the coverage it holds cannot be kept`;
+  }
   if (executableCoverage && previous.context.executables === undefined) {
     return "the last collection ran without the option executableCoverage, so the coverage it holds cannot be kept";
   }

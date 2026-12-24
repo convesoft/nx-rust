@@ -31,6 +31,8 @@ export interface BaselineContext {
   executables?: string[];
   /** Digest of the cargo-affected that collected with `executableCoverage`. */
   collector?: string;
+  /** Whether registry and git dependencies were built without instrumentation. */
+  skipDependencyCoverage?: true;
 }
 
 // Excluded from context records because the test selector verifies the mode key separately.
@@ -174,6 +176,7 @@ export function readContextRecord(
     !(cargo.target === null || typeof cargo.target === "string") ||
     !isStringRecord(record.env, true) ||
     !isStringRecord(record.runtime, false) ||
+    !(record.skipDependencyCoverage === undefined || record.skipDependencyCoverage === true) ||
     !(record.collector === undefined || typeof record.collector === "string") ||
     !(
       record.executables === undefined ||

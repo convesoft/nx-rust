@@ -175,13 +175,14 @@ selection. A fallback to the full suite measures no savings from selection.
 The instrumented build lives in `target/affected/build` by default, so a
 pipeline that caches `target` also caches that build.
 
-| Option                 | Default | Use                                                                                                  |
-| ---------------------- | ------- | ---------------------------------------------------------------------------------------------------- |
-| `fullCollectThreshold` | `100`   | Maximum age of the oldest collection in commits before a full collection replaces `--diff`           |
-| `fullCollect`          | `false` | Always collect into an empty database, for example on a nightly run                                  |
-| `diffOnly`             | `false` | Keep the baseline when a full collection is necessary. Schedule a separate run with `--fullCollect`  |
-| `separateBuildDir`     | `false` | Use `target/affected/build` even when Cargo sets `build.build-dir`                                   |
-| `executableCoverage`   | `false` | Let coverage select the tests that start a workspace binary ([below](#coverage-of-started-binaries)) |
+| Option                   | Default | Use                                                                                                  |
+| ------------------------ | ------- | ---------------------------------------------------------------------------------------------------- |
+| `fullCollectThreshold`   | `100`   | Maximum age of the oldest collection in commits before a full collection replaces `--diff`           |
+| `fullCollect`            | `false` | Always collect into an empty database, for example on a nightly run                                  |
+| `diffOnly`               | `false` | Keep the baseline when a full collection is necessary. Schedule a separate run with `--fullCollect`  |
+| `separateBuildDir`       | `false` | Use `target/affected/build` even when Cargo sets `build.build-dir`                                   |
+| `executableCoverage`     | `false` | Let coverage select the tests that start a workspace binary ([below](#coverage-of-started-binaries)) |
+| `skipDependencyCoverage` | `false` | Build registry and git dependencies without instrumentation ([below](#cheaper-collections))          |
 
 Tests that overlap a baseline change run the full suite. A second collection
 in the same checkout fails while the first is running. After an interrupted
@@ -189,6 +190,34 @@ collection, the next run can take over `target/affected/nx-rust-collect.lock`.
 If that takeover also stops, a stale lock and `nx-rust-collect.lock.takeover`
 can block the next attempt. When the error names both files, check that no
 collection is running, then remove both. A lone takeover marker stays until someone removes it.
+
+### Cheaper collections
+
+cargo-affected instruments every crate and then discards the coverage of
+registry and git dependencies. `skipDependencyCoverage` leaves the
+instrumentation out of those crates:
+
+```toml
+# rust/Cargo.toml
+[workspace.metadata.nx.project.targets.coverage-baseline.options]
+skipDependencyCoverage = true
+```
+
+Workspace members, `path` dependencies and vendored sources stay instrumented.
+So does a registry or git crate that depends on one of these, as through
+`[patch]`, because it compiles generic and inline code of that crate. Selection
+stays the same. In a repository with 1,052 tests, a similar
+wrapper cut the test time of a collection from 325 s to 168 s at eight test
+threads.
+
+The target sets `RUSTC_WRAPPER` for the collection only, so test runs still
+match the baseline's context. A wrapper that the repository names in
+`RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WRAPPER` or `build.rustc-wrapper`, such as sccache, keeps running
+behind it. Tests that run Cargo during the collection see the plugin's
+wrapper and build directory. Intermediate files go to
+`target/affected/build-local`, whatever
+`separateBuildDir` or Cargo's `build.build-dir` say. The first run after you
+turn the option on or off collects everything.
 
 ### Coverage of started binaries
 

@@ -383,6 +383,13 @@ We rejected trusting coverage alone because compile-time reads and new tests can
 
 Reuse coverage only in a compatible build and test context. Discard an incompatible selection even if its commit is reachable.
 
+With `skipDependencyCoverage`, record the option but not the wrapper that the
+plugin sets for the collection. Take the instrumentation only from registry and
+git sources, whose changes show in `Cargo.lock`, and keep it for those that
+depend on a local crate: they compile its generic, inline and macro code. We rejected taking it from
+every crate outside the workspace, because an edit to a `path` dependency would
+then select no tests.
+
 We rejected checking only the commit because feature and toolchain changes can alter test behavior.
 
 ---

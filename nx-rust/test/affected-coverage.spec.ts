@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { diffRelativeVariables } from "../src/executors/affected";
@@ -396,6 +405,108 @@ describeReal("affected runs with executableCoverage", () => {
       }
     },
     HARNESS_TIMEOUT * 4,
+  );
+});
+
+// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
+// @mara verifies REQ-SELECTION-SAFETY
+describeReal("a collection with skipDependencyCoverage", () => {
+  it(
+    "leaves a git dependency uninstrumented, but not one that compiles code of a patched local crate, and selects as before",
+    async () => {
+      const outside = mkdtempSync(join(tmpdir(), "nx-rust-git-crates-"));
+      const crates = join(outside, "crates");
+      const url = `file://${crates}`;
+      const crate = (name: string, source: string, dependencies = "") => {
+        mkdirSync(join(crates, name, "src"), { recursive: true });
+        writeFileSync(
+          join(crates, name, "Cargo.toml"),
+          `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n${dependencies}`,
+        );
+        writeFileSync(join(crates, name, "src", "lib.rs"), source);
+      };
+      crate("leaf", "pub fn one() -> i32 {\n    1\n}\n");
+      // The workspace patches `basics` to its own crate, whose generic function `mid` compiles.
+      crate("basics", "pub fn same<T>(x: T) -> T {\n    x\n}\n");
+      crate(
+        "mid",
+        "pub fn same() -> i32 {\n    basics::same(1)\n}\n",
+        `[dependencies]\nbasics = { git = "${url}" }\n`,
+      );
+      initGitRepository(crates);
+      const fixture = new CollectedFixture("top");
+      try {
+        const home = { CARGO_HOME: join(outside, "home"), CARGO_NET_OFFLINE: "false" };
+        const env = fixture.workspace.cargo.environment(realEnv(home));
+        fixture.edit(
+          "Cargo.toml",
+          (text) => `${text}\n[patch."${url}"]\nbasics = { path = "crates/basics" }\n`,
+        );
+        fixture.edit(
+          "crates/basics/Cargo.toml",
+          (text) => `${text}\n[dependencies.leaf]\ngit = "${url}"\n`,
+        );
+        fixture.edit(
+          "crates/basics/src/math.rs",
+          (text) =>
+            `${text.replace("x * 3", "x * 3 * leaf::one()")}\npub fn same<T>(x: T) -> T {\n    x\n}\n`,
+        );
+        fixture.edit("crates/basics/src/lib.rs", (text) =>
+          text.replace("quadruple, triple", "quadruple, same, triple"),
+        );
+        fixture.edit(
+          "crates/app/Cargo.toml",
+          (text) => `${text}\n[dev-dependencies.mid]\ngit = "${url}"\n`,
+        );
+        fixture.write(
+          "crates/app/tests/patched.rs",
+          "#[test]\nfn through_mid() {\n    assert_eq!(mid::same(), 1);\n}\n",
+        );
+        execFileSync("cargo", ["fetch"], { cwd: fixture.rust, env, stdio: "ignore" });
+        commitAll(fixture.top, "use git crates");
+
+        const instrumented = (folder: string, name: string) => {
+          const parent = join(fixture.rust, "target", "affected", folder);
+          const files = readdirSync(parent, { recursive: true, encoding: "utf8" }).filter((file) =>
+            new RegExp(`lib${name}-[0-9a-f]+\\.rlib$`).test(file),
+          );
+          expect(files.length).toBeGreaterThan(0);
+          return files.some((file) => readFileSync(join(parent, file)).includes("__llvm_covfun"));
+        };
+        const collect = async (args: string[]) =>
+          expectStatus(
+            await runNx(fixture.workspace, ["run-many", "-t", "coverage-baseline", ...args], env),
+            0,
+          );
+        const select = async (from: string, to: string) => {
+          fixture.edit("crates/basics/src/math.rs", (text) => text.replace(from, to));
+          const { counts, output } = await fixture.run(env);
+          expect(taskOutput(output, "basics:test")).not.toContain("runs the full suite");
+          fixture.reset();
+          return counts;
+        };
+        const edits = [
+          ["x * 3 * leaf::one()", "leaf::one() * x * 3"],
+          ["    x\n}", "    let y = x;\n    y\n}"],
+        ] as const;
+
+        await collect([]);
+        expect(instrumented("build", "leaf")).toBe(true);
+        const before = [await select(...edits[0]), await select(...edits[1])];
+        // Only the test that goes through `mid` runs the generic function.
+        expect(before[1]).toMatchObject({ basics: 0, app: 1 });
+
+        await collect(["--skipDependencyCoverage"]);
+        expect(instrumented("build-local", "leaf")).toBe(false);
+        expect(instrumented("build-local", "mid")).toBe(true);
+        expect(instrumented("build-local", "basics")).toBe(true);
+        expect([await select(...edits[0]), await select(...edits[1])]).toEqual(before);
+      } finally {
+        fixture.remove();
+        rmSync(outside, { recursive: true, force: true });
+      }
+    },
+    HARNESS_TIMEOUT * 6,
   );
 });
 
