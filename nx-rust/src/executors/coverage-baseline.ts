@@ -1,6 +1,6 @@
 import type { ExecutorContext } from "@nx/devkit";
 import { join } from "node:path";
-import { formatList, pushMap } from "../common";
+import { formatList, messageOf, pushMap } from "../common";
 import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
 import {
@@ -38,6 +38,12 @@ import {
 import { taskRunsVerbosely } from "./cargo-invocation";
 import type { CargoTargetOptions } from "./command";
 import { declaredOptionsOf } from "./declared-options";
+import {
+  configuredWrapper,
+  localCoverageVariables,
+  resolvedMetadata,
+  uninstrumentedFolders,
+} from "./dependency-coverage";
 import { collectorDigest, coveredExecutables } from "./executable-coverage";
 import { NxTaskFilesError } from "./nx-task-files";
 import { type PreparedTask, prepareTask } from "./task";
@@ -70,6 +76,7 @@ export async function collectBaseline(
   let env: NodeJS.ProcessEnv;
   let prepared: PreparedTask;
   let collected: BaselineContext;
+  let wrapper: string | undefined;
   try {
     env = singleCargoEnvironment(context);
     prepared = prepareTask(executor, options, context, env);
@@ -89,7 +96,18 @@ export async function collectBaseline(
           : error;
       }
     }
+    if (prepared.options.skipDependencyCoverage === true) {
+      const configured = configuredWrapper(prepared.cwd, env);
+      if ("problem" in configured) {
+        throw new TaskError(
+          `${prepared.task}: skipDependencyCoverage sets a rustc wrapper for the collection, which has to run the one that the repository uses, but ${configured.problem}. The task does not run, and the baseline stays as it is. Name the wrapper in RUSTC_WRAPPER, or set that variable to an empty value for none.`,
+        );
+      }
+      wrapper = configured.wrapper;
+    }
+    // Before the plugin's wrapper is set, so that test runs without it match the record.
     collected = await collectionContext(prepared, context, env);
+    if (wrapper !== undefined) collected.skipDependencyCoverage = true;
   } catch (error) {
     if (error instanceof UnsupportedCargoError) {
       return fail(
@@ -154,6 +172,21 @@ export async function collectBaseline(
       );
       return { success: true };
     }
+    let uninstrumented: string[] = [];
+    if (wrapper !== undefined) {
+      try {
+        uninstrumented = uninstrumentedFolders(
+          resolvedMetadata(cwd, env, {
+            locked: prepared.locked,
+            features: prepared.options.features,
+          }),
+        );
+      } catch (error) {
+        return fail(
+          `${task}: skipDependencyCoverage needs the resolved dependencies of the workspace, and cargo gave none (${messageOf(error)}). No collection started, and the baseline and the record of its context stay as they are.`,
+        );
+      }
+    }
     console.log(
       `${task}: ${choice.kind === "diff" ? "re-collects the coverage of the affected and new tests with cargo affected collect --diff" : "collects the coverage of every test into an empty database with cargo affected collect"}, because ${choice.reason}.`,
     );
@@ -163,6 +196,9 @@ export async function collectBaseline(
     const invocationEnv = diffRelativeVariables(env);
     if (prepared.options.separateBuildDir === true) {
       invocationEnv.CARGO_BUILD_BUILD_DIR = join(cwd, "target", "affected", "build");
+    }
+    if (wrapper !== undefined) {
+      Object.assign(invocationEnv, localCoverageVariables(cwd, wrapper, uninstrumented));
     }
     const succeeded = await runCargo(
       { args: collectArguments(choice.kind === "diff", nextestArgs), cwd, env: invocationEnv },

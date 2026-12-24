@@ -678,6 +678,51 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
     HARNESS_TIMEOUT,
   );
 
+  it(
+    "with skipDependencyCoverage uses its own build directory and keeps the record of a run without the wrapper, or refuses a wrapper it cannot name",
+    async () => {
+      fixture.report("hit-exact");
+      const args = ["--skipDependencyCoverage", "--separateBuildDir"];
+      expectStatus(await fixture.collect(args), 0);
+      expect(fixture.stub.collections().at(-1)?.env.CARGO_BUILD_BUILD_DIR).toMatch(
+        /target\/affected\/build-local$/,
+      );
+      const record = fixture.record();
+      const expected = mkdtempSync(join(tmpdir(), "nx-rust-expected-record-"));
+      try {
+        await writeBaselineContext(fixture.workspace, expected, fixture.env());
+        const plain = readContextRecord(expected);
+        if ("problem" in plain) throw new Error(plain.problem);
+        expect(record).toEqual({ context: { ...plain.context, skipDependencyCoverage: true } });
+      } finally {
+        rmSync(expected, { recursive: true, force: true });
+      }
+
+      const recordFile = join(fixture.rust, contextRecordFile);
+      const before = readFileSync(recordFile, "utf8");
+      const collections = fixture.stub.collections().length;
+      const back = await fixture.collect(["--diffOnly"]);
+      expect(back.output).toContain(
+        "collects nothing, because the last collection ran with the option skipDependencyCoverage",
+      );
+
+      mkdirSync(join(fixture.rust, ".cargo"), { recursive: true });
+      writeFileSync(join(fixture.rust, ".cargo", "config.toml"), 'include = ["more.toml"]\n');
+      writeFileSync(join(fixture.rust, ".cargo", "more.toml"), '[build]\nrustc-wrapper = "env"\n');
+      const refused = await fixture.collect(args, {
+        ...fixture.env(),
+        RUSTC_WRAPPER: undefined,
+      });
+      expectStatus(refused, 1);
+      expect(refused.output).toContain(
+        "skipDependencyCoverage sets a rustc wrapper for the collection, which has to run the one that the repository uses, but Cargo versions differ",
+      );
+      expect(readFileSync(recordFile, "utf8")).toBe(before);
+      expect(fixture.stub.collections().length).toBe(collections);
+    },
+    HARNESS_TIMEOUT * 3,
+  );
+
   for (const kind of ["full", "--diff"] as const) {
     it(
       `leaves no record after a ${kind} collection whose test fails, and the next affected run takes the full suite and says that the record is missing`,

@@ -46,6 +46,10 @@
       "type": "boolean",
       "description": "State that every workspace binary that a test starts is built by the collection, keeps LLVM_PROFILE_FILE and exits normally, so that coverage selects those tests. Needs a cargo-affected that collects the coverage of started binaries. Taken by coverage-baseline."
     },
+    "skipDependencyCoverage": {
+      "type": "boolean",
+      "description": "Build registry and git dependencies without coverage instrumentation, which saves time, memory and disk space. Workspace members and path dependencies stay instrumented. Taken by coverage-baseline."
+    },
     "pluginVersion": {
       "type": "string",
       "description": "The plugin's version, which the plugin sets for the cache key. Not meant to be set by hand."
