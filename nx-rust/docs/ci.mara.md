@@ -122,7 +122,7 @@ the next successful collection.
 
 One failure keeps the baseline: cargo-affected ends `collect --diff` with an
 error of its own, such as "refusing to overwrite stored coverage", and the
-database is as it was before. That happens where the only tests to collect are
+stored coverage is as it was before. That happens where the only tests to collect are
 ones whose coverage cargo-affected can never read, for example because they
 kill the binary they start. The target still fails, but affected runs go on
 using the previous baseline.

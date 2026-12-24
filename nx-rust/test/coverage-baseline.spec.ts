@@ -18,6 +18,7 @@ import {
   collectionChoice,
   collectionLockFile,
   collectionNextestArguments,
+  databaseDigest,
   removeBeforeCollection,
   takeCollectionLock,
   takeoverMarkerFile,
@@ -33,6 +34,7 @@ import {
   HiddenCargoAffected,
   initGitRepository,
   loadFixtureGraph,
+  openBaseline,
   runNx,
   StubCargoAffected,
   taskOutput,
@@ -244,6 +246,58 @@ describe("the files that a collection replaces", () => {
       "target/affected/profraw-1/x.profraw",
       "target/debug/app",
     ]);
+  });
+});
+
+// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
+describe("the digest of the stored coverage", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "nx-rust-baseline-digest-"));
+    writeBaseline(root, [head]);
+    change("INSERT INTO fingerprints VALUES ('fp1', '2026-01-01T00:00:00Z')");
+    change("INSERT INTO fingerprint_components VALUES ('fp1', 'rustc', 'a')");
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const change = (sql: string) => {
+    const connection = openBaseline(root);
+    connection.exec(sql);
+    connection.close();
+  };
+
+  it("ignores only the time at which cargo-affected last used a fingerprint", () => {
+    const before = databaseDigest(root);
+    expect(before).toEqual(expect.any(String));
+    change("UPDATE fingerprints SET last_seen = '2026-01-02T00:00:00Z'");
+    expect(databaseDigest(root)).toBe(before);
+
+    const digests = [
+      "UPDATE test_regions SET line_end = 4 WHERE line_end = 3",
+      "UPDATE fingerprint_components SET content_hash = 'b'",
+      "UPDATE fingerprints SET fingerprint = 'fp2'",
+      "INSERT INTO meta VALUES ('key', 'value')",
+      "CREATE TABLE later (last_seen TEXT)",
+      "INSERT INTO later VALUES ('2026-01-02T00:00:00Z')",
+      "DELETE FROM test_regions",
+    ].map((sql) => {
+      change(sql);
+      return databaseDigest(root);
+    });
+    expect(new Set([before, ...digests]).size).toBe(digests.length + 1);
+  });
+
+  it("gives none for a database that is missing, damaged or not settled", () => {
+    const database = join(root, "target", "affected", "coverage.db");
+    writeFileSync(`${database}-wal`, "");
+    expect(databaseDigest(root)).toBeUndefined();
+    rmSync(`${database}-wal`);
+    writeFileSync(database, "no database");
+    expect(databaseDigest(root)).toBeUndefined();
+    rmSync(database);
+    expect(databaseDigest(root)).toBeUndefined();
   });
 });
 

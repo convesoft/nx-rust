@@ -204,7 +204,7 @@ export async function collectBaseline(
       `${task}: ${choice.kind === "diff" ? "re-collects the coverage of the affected and new tests with cargo affected collect --diff" : "collects the coverage of every test into an empty database with cargo affected collect"}, because ${choice.reason}.`,
     );
     const kept = choice.kind === "diff" ? readContextRecord(cwd) : undefined;
-    const before = kept === undefined ? undefined : await databaseDigest(cwd);
+    const before = kept === undefined ? undefined : databaseDigest(cwd);
     // Remove record (and DB on full) first; write the new record only after collection succeeds.
     removeBeforeCollection(cwd, choice.kind === "full");
     const invocationEnv = diffRelativeVariables(env);
@@ -221,13 +221,13 @@ export async function collectBaseline(
     );
     if (exitCode !== 0) {
       // cargo-affected exits with 1 on its own errors, and with nextest's status once it has stored
-      // coverage. An unchanged database is still what the previous record describes.
+      // coverage. Unchanged rows are still what the previous record describes.
       if (
         exitCode === 1 &&
         kept !== undefined &&
         "context" in kept &&
         before !== undefined &&
-        before === (await databaseDigest(cwd))
+        before === databaseDigest(cwd)
       ) {
         writeContextRecord(cwd, kept.context);
         return fail(

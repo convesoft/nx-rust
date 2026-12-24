@@ -715,11 +715,21 @@ fn leaves_an_unreadable_profile() {
 }
 `,
       });
+      // status and collect --diff each store the second of their selection. In a large workspace the
+      // listing of the tests lies between the two, so here a collection starts a second later.
+      const delayed = mkdtempSync(join(tmpdir(), "nx-rust-delayed-affected-"));
+      writeFileSync(
+        join(delayed, "cargo-affected"),
+        `#!/bin/sh\n[ "$2" = collect ] && sleep 1.1\nexec "${affectedFolder}/cargo-affected" "$@"\n`,
+        { mode: 0o755 },
+      );
+      const env = realEnv();
+      env.PATH = [delayed, env.PATH].join(delimiter);
       const collect = () =>
         runNx(
           fixture.workspace,
           ["run-many", "-t", "coverage-baseline"],
-          fixture.workspace.cargo.environment(realEnv()),
+          fixture.workspace.cargo.environment(env),
         );
       try {
         expectStatus(await collect(), 0);
@@ -744,6 +754,7 @@ fn leaves_an_unreadable_profile() {
         expectStatus(extended, 0);
         expect(extended.output).toContain("with cargo affected collect --diff");
       } finally {
+        rmSync(delayed, { recursive: true, force: true });
         fixture.remove();
       }
     },
