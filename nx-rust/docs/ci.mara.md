@@ -120,6 +120,13 @@ Save and restore both files together. A failed or interrupted collection
 leaves no valid context record, so pull requests run the full suite until
 the next successful collection.
 
+One failure keeps the baseline: cargo-affected ends `collect --diff` with an
+error of its own, such as "refusing to overwrite stored coverage", and the
+database is as it was before. That happens where the only tests to collect are
+ones whose coverage cargo-affected can never read, for example because they
+kill the binary they start. The target still fails, but affected runs go on
+using the previous baseline.
+
 A worked example for GitHub Actions, for a workspace in `rust/` whose
 workspace project is `rust`:
 
@@ -295,3 +302,5 @@ With `affectedTests` enabled, `coverage-baseline` collects workspace coverage fo
 the current commit. By default it updates only affected and new tests when the
 previous data is usable and within `fullCollectThreshold`. Otherwise it collects
 the full suite. Failed or interrupted collections cannot supply a valid baseline.
+Where cargo-affected ends an update with an error of its own and has stored
+nothing, the target fails and the previous baseline stays valid.

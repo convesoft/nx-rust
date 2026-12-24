@@ -29,6 +29,7 @@ import {
   collectionChoice,
   collectionLockFile,
   collectionNextestArguments,
+  databaseDigest,
   previousRecordProblem,
   removeBeforeCollection,
   takeCollectionLock,
@@ -54,7 +55,7 @@ import { collectorDigest, coveredExecutables } from "./executable-coverage";
 import { NxTaskFilesError } from "./nx-task-files";
 import { type PreparedTask, prepareTask } from "./task";
 import { singleCargoEnvironment } from "./task-dotenv";
-import { runCargo } from "./task-execution";
+import { cargoExitCode } from "./task-execution";
 import { type PluginExecutor, projectWarnings, TaskError } from "./task-guards";
 import { baselineDatabase } from "./test-mode";
 
@@ -203,6 +204,7 @@ export async function collectBaseline(
       `${task}: ${choice.kind === "diff" ? "re-collects the coverage of the affected and new tests with cargo affected collect --diff" : "collects the coverage of every test into an empty database with cargo affected collect"}, because ${choice.reason}.`,
     );
     const kept = choice.kind === "diff" ? readContextRecord(cwd) : undefined;
+    const before = kept === undefined ? undefined : await databaseDigest(cwd);
     // Remove record (and DB on full) first; write the new record only after collection succeeds.
     removeBeforeCollection(cwd, choice.kind === "full");
     const invocationEnv = diffRelativeVariables(env);
@@ -212,12 +214,26 @@ export async function collectBaseline(
     if (wrapper !== undefined) {
       Object.assign(invocationEnv, localCoverageVariables(cwd, wrapper, uninstrumented));
     }
-    const succeeded = await runCargo(
+    const exitCode = await cargoExitCode(
       { args: collectArguments(choice.kind === "diff", nextestArgs), cwd, env: invocationEnv },
       env,
       verbose ? task : undefined,
     );
-    if (!succeeded) {
+    if (exitCode !== 0) {
+      // cargo-affected exits with 1 on its own errors, and with nextest's status once it has stored
+      // coverage. An unchanged database is still what the previous record describes.
+      if (
+        exitCode === 1 &&
+        kept !== undefined &&
+        "context" in kept &&
+        before !== undefined &&
+        before === (await databaseDigest(cwd))
+      ) {
+        writeContextRecord(cwd, kept.context);
+        return fail(
+          `${task}: cargo affected collect failed, as its output above says, and stored nothing. The baseline and the record of its context stay as they were, so test runs in affected mode go on using them.`,
+        );
+      }
       return fail(
         `${task}: cargo affected collect failed or was stopped, as its output above says, so the baseline has no record of its context (${contextRecordFile}) and every test run in affected mode runs its full suite until a collection succeeds. A failing test fails the collection too: fix it, commit, and run the target again.`,
       );
@@ -225,14 +241,14 @@ export async function collectBaseline(
     if (executableCoverage) {
       const covered = coveredExecutables(cwd, env);
       // `--diff` keeps rows of tests that the last collection did not follow into a binary.
-      const before =
+      const followed =
         kept === undefined
           ? undefined
           : new Set("context" in kept ? kept.context.executables : undefined);
       const crates =
         "problem" in covered
           ? []
-          : covered.crates.filter((crate) => before === undefined || before.has(crate));
+          : covered.crates.filter((crate) => followed === undefined || followed.has(crate));
       collected.executables = crates;
       if ("problem" in covered) {
         console.warn(

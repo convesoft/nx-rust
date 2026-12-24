@@ -698,4 +698,55 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
     },
     HARNESS_TIMEOUT * 6,
   );
+
+  // @mara verifies REQ-BASELINE
+  it(
+    "keeps the baseline where cargo-affected ends with an error before it stores anything",
+    async () => {
+      // cargo-affected cannot read this test's profile, so the test is new in every collection.
+      // Below the top of the repository, a commit without changes needs a full collection instead.
+      const fixture = new CollectedFixture("top", {
+        "rust/crates/basics/tests/unreadable.rs": `#[test]
+fn leaves_an_unreadable_profile() {
+    if let Some(profile) = std::env::var_os("LLVM_PROFILE_FILE") {
+        let folder = std::path::Path::new(&profile).parent().unwrap();
+        std::fs::write(folder.join("unreadable.profraw"), "unreadable").unwrap();
+    }
+}
+`,
+      });
+      const collect = () =>
+        runNx(
+          fixture.workspace,
+          ["run-many", "-t", "coverage-baseline"],
+          fixture.workspace.cargo.environment(realEnv()),
+        );
+      try {
+        expectStatus(await collect(), 0);
+        const record = readContextRecord(fixture.rust);
+        expect("context" in record).toBe(true);
+
+        gitIn(fixture.top, ["commit", "-q", "--allow-empty", "-m", "change no file"]);
+        const refused = await collect();
+        expectStatus(refused, 1);
+        expect(refused.output).toContain("refusing to overwrite stored coverage");
+        expect(readContextRecord(fixture.rust)).toEqual(record);
+        expect(baselineCommits(fixture.rust)).toEqual({ commits: [fixture.head] });
+
+        // Affected runs go on selecting with the baseline, and the next collection extends it.
+        fixture.edit(fixture.path("crates/basics/src/math.rs"), (text) =>
+          text.replace("x * 3", "x + x + x"),
+        );
+        const { counts } = await fixture.run();
+        expect(counts).toEqual({ basics: 2, macros: 0, app: 0, runner: 1, consumer: 1 });
+        commitAll(fixture.top, "change triple");
+        const extended = await collect();
+        expectStatus(extended, 0);
+        expect(extended.output).toContain("with cargo affected collect --diff");
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 4,
+  );
 });

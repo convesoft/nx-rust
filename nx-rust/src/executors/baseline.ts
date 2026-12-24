@@ -1,4 +1,12 @@
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  createReadStream,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { errorCode, formatList, isRecord } from "../common";
 import { parseStatusReport, type StatusExit } from "./affected";
@@ -169,6 +177,24 @@ export function removeBeforeCollection(workspaceRoot: string, full: boolean): vo
   if (full) {
     for (const file of databaseFiles) rmSync(join(workspaceRoot, file), { force: true });
   }
+}
+
+/**
+ * Digest of the coverage that the database holds, or undefined where it cannot be read. Equal
+ * digests around a failed collection show that it stored nothing. The -shm file holds no data.
+ */
+export async function databaseDigest(workspaceRoot: string): Promise<string | undefined> {
+  const hash = createHash("sha256");
+  for (const file of databaseFiles.filter((name) => !name.endsWith("-shm"))) {
+    hash.update(`\0${file}\0`);
+    try {
+      for await (const chunk of createReadStream(join(workspaceRoot, file))) hash.update(chunk);
+    } catch (error) {
+      // SQLite removes the -wal file when the last connection closes.
+      if (errorCode(error) !== "ENOENT" || !file.endsWith("-wal")) return undefined;
+    }
+  }
+  return hash.digest("hex");
 }
 
 export interface CollectionLock {
