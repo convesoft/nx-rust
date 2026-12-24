@@ -185,7 +185,9 @@ Each run of `test` in such a workspace is in one of two modes:
   `build.rs`, proc-macro source, toolchain files, `.cargo/config.toml`,
   non-Rust files and the files that `fileInputs` declares. A change to a crate
   with a binary also runs all tests of the crates that depend on it, because
-  their tests may start the binary. A baseline collected with other features,
+  their tests may start the binary, unless
+  [the baseline covers started binaries](ci.mara.md#coverage-of-started-binaries).
+  A baseline collected with other features,
   another profile or triple, or other values of the task's environment inputs
   runs the full suite.
 - **`full`** runs the whole suite.

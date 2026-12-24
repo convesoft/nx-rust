@@ -1,7 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { diffRelativeVariables } from "../src/executors/affected";
+import { readContextRecord } from "../src/executors/baseline-context";
 import { baselineCommits } from "../src/executors/test-mode";
 import {
   cargoAffectedFolder,
@@ -337,6 +339,85 @@ describeReal("affected runs against more than one collection", () => {
     HARNESS_TIMEOUT * 3,
   );
 });
+
+// Builds of cargo-affected with and without the coverage of started binaries both report 0.4.1, so
+// the baseline tells which one ran. CI has the release, which must keep the widening.
+// @mara verifies ADR-AFFECTED-TESTS-WIDENING
+describeReal("affected runs with executableCoverage", () => {
+  it(
+    "leaves the tests that can start a binary to coverage only where the baseline follows the binary",
+    async () => {
+      const fixture = new CollectedFixture("top", {
+        "rust/Cargo.toml": (manifest) =>
+          `${manifest}\n[workspace.metadata.nx.project.targets.coverage-baseline.options]\nexecutableCoverage = true\n`,
+        "rust/crates/runner/tests/other.rs": "#[test]\nfn starts_nothing() {}\n",
+        // A test of another crate that starts the binary of its own build.
+        "rust/crates/consumer/tests/start.rs": [
+          "#[test]",
+          "fn starts_runner() {",
+          "    let own = std::env::current_exe().unwrap();",
+          '    let runner = own.ancestors().map(|folder| folder.join("debug/runner")).find(|file| file.is_file());',
+          '    let runner = runner.unwrap_or_else(|| panic!("no runner above {own:?}"));',
+          "    assert!(std::process::Command::new(runner).status().unwrap().success());",
+          "}",
+          "",
+        ].join("\n"),
+      });
+      try {
+        const env = fixture.workspace.cargo.environment(realEnv());
+        const collected = await runNx(
+          fixture.workspace,
+          ["run-many", "-t", "coverage-baseline"],
+          env,
+        );
+        expectStatus(collected, 0);
+        const record = readContextRecord(fixture.rust);
+        const follows = startedCoverage(fixture.rust);
+        expect("context" in record && record.context.executables).toEqual(
+          follows ? ["runner"] : [],
+        );
+
+        // Only the binary calls quadruple, and only prints_four and starts_runner start the binary.
+        fixture.edit(fixture.path("crates/basics/src/math.rs"), (text) =>
+          text.replace("x * 4", "x + x + x + x"),
+        );
+        const { counts } = await fixture.run();
+        expect({ runner: counts.runner, consumer: counts.consumer }).toEqual(
+          follows ? { runner: 1, consumer: 1 } : { runner: 2, consumer: 2 },
+        );
+
+        // Coverage cannot narrow a build script, so the binary's tests all run.
+        fixture.reset();
+        fixture.edit(fixture.path("crates/basics/build.rs"), (text) => `${text}// changed\n`);
+        const script = await fixture.run();
+        expect(script.counts).toMatchObject({ runner: 3, consumer: 2 });
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 4,
+  );
+});
+
+/** Whether the baseline files a function that only the binary of `runner` calls under its test. */
+function startedCoverage(workspaceRoot: string): boolean {
+  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+  // Another way of opening it leaves a -wal file, which makes every affected run a full one.
+  const location = pathToFileURL(join(workspaceRoot, "target", "affected", "coverage.db"));
+  location.searchParams.set("immutable", "1");
+  const connection = new DatabaseSync(location, { readOnly: true });
+  try {
+    return (
+      connection
+        .prepare(
+          "SELECT 1 FROM test_regions WHERE binary_id = 'runner::cli' AND source_file LIKE '%crates/basics/src/math.rs' LIMIT 1",
+        )
+        .get() !== undefined
+    );
+  } finally {
+    connection.close();
+  }
+}
 
 describeReal("the coverage baseline target with the real cargo-affected", () => {
   // @mara verifies REQ-BASELINE

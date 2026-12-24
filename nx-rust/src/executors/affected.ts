@@ -213,6 +213,12 @@ export function diffRelativeVariables(env: NodeJS.ProcessEnv): Record<string, st
   };
 }
 
+/** The folder `cwd` relative to the top of its git repository, as git spells it; empty at the top. */
+export function gitPrefix(cwd: string, env: NodeJS.ProcessEnv): string | { problem: string } {
+  const run = git(["rev-parse", "--show-prefix"], cwd, env);
+  return "problem" in run ? run : run.stdout.replace(/\n$/, "");
+}
+
 export interface ChangedFiles {
   files: string[];
   top: string;
@@ -329,6 +335,8 @@ export interface WideningMember {
   buildScript: string[];
   hasBinary: boolean;
   dependsOn: string[];
+  /** Normal and dev path dependencies, whose crate roots cargo-affected files under the tests. */
+  linksInTests: string[];
 }
 
 export interface WideningCrate {
@@ -342,6 +350,8 @@ export interface WideningContext {
   crates: readonly WideningCrate[];
   owners(path: string): readonly string[] | undefined;
   holdsFileBelow(crate: string, folder: string): boolean;
+  /** Crates whose started binaries the baseline's coverage follows. */
+  coveredExecutables: ReadonlySet<string>;
   declared(path: string): boolean;
 }
 
@@ -357,7 +367,8 @@ export type GroupSelectionResult =
  * Widens cargo-affected's selection where coverage cannot see a changed file's full effect
  * (`ADR-AFFECTED-TESTS-WIDENING`): non-narrowable files widen owning crates to all tests,
  * unplaceable files force the full suite, inputs of binary-producing crates widen their own
- * integration tests and dependent crates' full suites, and `affectedTests: false` crates run all.
+ * integration tests and dependent crates' full suites unless the baseline's coverage follows the
+ * started binary and narrows the file, and `affectedTests: false` crates run all.
  */
 // @mara implements REQ-SELECTION-SAFETY
 // @mara implements ADR-AFFECTED-TESTS-WIDENING
@@ -412,7 +423,8 @@ export function widenSelection(
     // Programs that tests can spawn (`ADR-AFFECTED-TESTS-WIDENING`).
     for (const binary of binaries) {
       if (!owners.includes(binary.name)) continue;
-      if (groupNames.has(binary.name)) {
+      const covered = why === undefined && context.coveredExecutables.has(binary.name);
+      if (groupNames.has(binary.name) && !covered) {
         integration(
           binary.name,
           `${path} changed, which is an input of ${binary.name}, whose integration tests can start its binary`,
@@ -420,6 +432,9 @@ export function widenSelection(
       }
       for (const crate of context.crates) {
         if (crate.name === binary.name) continue;
+        // A started binary files only its own crate root under the test. The roots of its libraries
+        // come from the test crate's dependencies, so without that link an edit there is unseen.
+        if (covered && linkedInTests(crate.name, memberByName).has(binary.name)) continue;
         if (
           memberByName.get(crate.name)?.dependsOn.includes(binary.name) === true ||
           context.holdsFileBelow(crate.name, binary.folder)
@@ -443,6 +458,18 @@ export function widenSelection(
     }
   }
   return { kind: "selection", crates };
+}
+
+/** The crate's transitive normal and dev dependencies, as cargo-affected follows them. */
+function linkedInTests(
+  name: string,
+  members: ReadonlyMap<string, WideningMember>,
+): ReadonlySet<string> {
+  const seen = new Set<string>([name]);
+  for (const current of seen) {
+    for (const dependency of members.get(current)?.linksInTests ?? []) seen.add(dependency);
+  }
+  return seen;
 }
 
 export function packageOf(binary: string): string {

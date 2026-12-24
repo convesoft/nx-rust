@@ -154,6 +154,9 @@ describe("the test mode rule", () => {
     expect(testModeText({ kind: "affected", commits: [shaA, shaB], reason: "" })).toBe(
       `affected:${shaA},${shaB}`,
     );
+    expect(
+      testModeText({ kind: "affected", commits: [shaA], executables: ["cli", "srv"], reason: "" }),
+    ).toBe(`affected:${shaA};executables=cli,srv`);
     expect(testModeText({ kind: "invalid", value: 'x"y' })).toBe(
       'invalid NX_RUST_TEST_MODE="x\\"y"',
     );
@@ -186,6 +189,17 @@ describe("reading the coverage baseline", () => {
       kind: "affected",
       commits: [shaC, shaA, shaB],
     });
+  });
+
+  it("puts the crates whose started binaries the baseline follows into the mode, and none otherwise", () => {
+    writeBaseline(root, [shaA]);
+    const record = join(root, "target", "affected", "nx-rust-context.json");
+    const text = () => testModeText(testMode({ NX_RUST_TEST_MODE: "affected" }, root));
+    expect(text()).toBe(`affected:${shaA}`);
+    writeFileSync(record, JSON.stringify({ executables: [] }));
+    expect(text()).toBe(`affected:${shaA}`);
+    writeFileSync(record, JSON.stringify({ executables: ["runner"] }));
+    expect(text()).toBe(`affected:${shaA};executables=runner`);
   });
 
   it.each([["with its -shm file", true]])(

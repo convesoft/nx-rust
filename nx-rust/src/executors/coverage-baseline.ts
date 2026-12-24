@@ -1,6 +1,6 @@
 import type { ExecutorContext } from "@nx/devkit";
 import { join } from "node:path";
-import { pushMap } from "../common";
+import { formatList, pushMap } from "../common";
 import { checkTaskCargo, UnsupportedCargoError } from "../compatibility/cargo-version";
 import { cargoMetadataOf } from "../graph/collisions";
 import {
@@ -32,11 +32,13 @@ import {
   type BaselineContext,
   buildBaselineContext,
   contextRecordFile,
+  readContextRecord,
   writeContextRecord,
 } from "./baseline-context";
 import { taskRunsVerbosely } from "./cargo-invocation";
 import type { CargoTargetOptions } from "./command";
 import { declaredOptionsOf } from "./declared-options";
+import { collectorDigest, coveredExecutables } from "./executable-coverage";
 import { NxTaskFilesError } from "./nx-task-files";
 import { type PreparedTask, prepareTask } from "./task";
 import { singleCargoEnvironment } from "./task-dotenv";
@@ -118,7 +120,11 @@ export async function collectBaseline(
     const threshold = prepared.options.fullCollectThreshold ?? defaultFullCollectThreshold;
     const fullCollect = prepared.options.fullCollect === true;
     // Read previous context record before removal: `--diff` retains prior rows the new record vouches for.
-    const previous = fullCollect ? undefined : previousRecordProblem(cwd, collected);
+    const executableCoverage = prepared.options.executableCoverage === true;
+    if (executableCoverage) collected.collector = collectorDigest(cwd, env);
+    const previous = fullCollect
+      ? undefined
+      : previousRecordProblem(cwd, collected, executableCoverage);
     let choice: CollectionChoice | { kind: "stopped"; signal: string };
     if (fullCollect) {
       choice = { kind: "full", reason: "the option fullCollect asks for it" };
@@ -151,6 +157,7 @@ export async function collectBaseline(
     console.log(
       `${task}: ${choice.kind === "diff" ? "re-collects the coverage of the affected and new tests with cargo affected collect --diff" : "collects the coverage of every test into an empty database with cargo affected collect"}, because ${choice.reason}.`,
     );
+    const kept = choice.kind === "diff" ? readContextRecord(cwd) : undefined;
     // Remove record (and DB on full) first; write the new record only after collection succeeds.
     removeBeforeCollection(cwd, choice.kind === "full");
     const invocationEnv = diffRelativeVariables(env);
@@ -166,6 +173,31 @@ export async function collectBaseline(
       return fail(
         `${task}: cargo affected collect failed or was stopped, as its output above says, so the baseline has no record of its context (${contextRecordFile}) and every test run in affected mode runs its full suite until a collection succeeds. A failing test fails the collection too: fix it, commit, and run the target again.`,
       );
+    }
+    if (executableCoverage) {
+      const covered = coveredExecutables(cwd, env);
+      // `--diff` keeps rows of tests that the last collection did not follow into a binary.
+      const before =
+        kept === undefined
+          ? undefined
+          : new Set("context" in kept ? kept.context.executables : undefined);
+      const crates =
+        "problem" in covered
+          ? []
+          : covered.crates.filter((crate) => before === undefined || before.has(crate));
+      collected.executables = crates;
+      if ("problem" in covered) {
+        console.warn(
+          `${task}: the plugin cannot read which binaries the coverage follows (${covered.problem}), so a change to an input of a crate with a binary still runs every test that can start it.`,
+        );
+      } else {
+        const left = [...covered.missing, ...covered.crates.filter((c) => !crates.includes(c))];
+        if (left.length > 0) {
+          console.warn(
+            `${task}: executableCoverage is on, but the baseline does not show for ${formatList(left.sort())} that coverage follows each started binary, so a change to an input of ${left.length === 1 ? "that crate" : "those crates"} still runs every test that can start its binaries. Either no test starts one of them, a binary shares its source file with another target, or cargo-affected does not collect the coverage of started binaries, as version 0.4.1 on crates.io does not. After a change to either, run the target with --fullCollect.`,
+          );
+        }
+      }
     }
     writeContextRecord(cwd, collected);
     console.log(

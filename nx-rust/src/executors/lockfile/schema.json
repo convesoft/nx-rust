@@ -42,6 +42,10 @@
       "type": "boolean",
       "description": "Build the instrumented tests in a build directory of their own, target/affected/build, also where Cargo's configuration sets build.build-dir. Taken by coverage-baseline."
     },
+    "executableCoverage": {
+      "type": "boolean",
+      "description": "State that every workspace binary that a test starts is built by the collection, keeps LLVM_PROFILE_FILE and exits normally, so that coverage selects those tests. Needs a cargo-affected that collects the coverage of started binaries. Taken by coverage-baseline."
+    },
     "pluginVersion": {
       "type": "string",
       "description": "The plugin's version, which the plugin sets for the cache key. Not meant to be set by hand."
