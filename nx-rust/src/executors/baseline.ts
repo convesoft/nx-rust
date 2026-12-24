@@ -48,7 +48,17 @@ export function baselineStatusArguments(
   nextestArgs: readonly string[],
 ): string[] {
   const args = nextestArgs.filter((arg) => arg !== "--no-fail-fast");
-  return ["affected", "status", "--report-json", reportFile, "--", ...args];
+  return [
+    "affected",
+    "status",
+    "--report-json",
+    reportFile,
+    // Names the changed files, which show the folder that the tool's paths start from.
+    "--report-detail",
+    "full",
+    "--",
+    ...args,
+  ];
 }
 
 export type CollectionChoice = { kind: "diff" | "full"; reason: string };

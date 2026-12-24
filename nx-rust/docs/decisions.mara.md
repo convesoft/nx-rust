@@ -390,6 +390,16 @@ depend on a local crate: they compile its generic, inline and macro code. We rej
 every crate outside the workspace, because an edit to a `path` dependency would
 then select no tests.
 
+Read from the baseline's crate root rows whether its paths start at the Cargo
+workspace, as cargo-affected 0.4.1 files them, or at the top of the git
+repository, as later builds do. Compare the rows with Cargo's targets, and a
+crate root that is gone with the commit of its collection. Run the full suite, and collect everything,
+where the baseline holds both or the report's paths start elsewhere: `--diff`
+would keep rows that the other build never matches. Collect everything too
+where tests are due and the changed files do not show the folder. We rejected deciding by
+cargo-affected's version, because both kinds of build report 0.4.1, and
+deciding by the report alone, because it does not show what the baseline holds.
+
 Ignore `NEXTEST_TEST_THREADS` and `NEXTEST_RETRIES` unless an input declares
 them. They schedule a run and change neither the
 build, the set of tests, nor the code that a test reaches. They stay in the

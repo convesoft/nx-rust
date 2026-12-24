@@ -16,7 +16,6 @@ import {
   widenSelection,
 } from "../src/executors/affected";
 import { previousRecordProblem } from "../src/executors/baseline";
-import { unreportedFiles } from "../src/executors/affected-run";
 import {
   type BaselineContext,
   contextDifferences,
@@ -136,26 +135,6 @@ describe("reading cargo-affected's report", () => {
       `rests on the collection ${"a".repeat(40)}, which the baseline did not hold when the task started`,
     );
   });
-
-  it("needs every changed file of the workspace folder in the report, apart from .profraw files", () => {
-    const report = {
-      collectShas: [],
-      changedFiles: [{ path: "crates/a/src/lib.rs", trackedByCoverage: true }],
-      selected: [],
-    };
-    expect(
-      unreportedFiles(
-        report,
-        [
-          "rust/crates/a/src/lib.rs",
-          "rust/default_1.profraw",
-          "README.md",
-          "rust/crates/a/data.txt",
-        ],
-        "rust",
-      ),
-    ).toEqual(["crates/a/data.txt"]);
-  });
 });
 
 // @mara verifies REQ-SELECTION-SAFETY
@@ -191,6 +170,7 @@ describe("widening the selection", () => {
   };
   const context = (overrides: Partial<WideningContext> = {}): WideningContext => ({
     workspaceFolder: "rust",
+    storedPrefix: "",
     members,
     crates: ["core", "gen", "pm", "app", "cli", "user"].map((name) => ({ name, optedOut: false })),
     owners(path) {
@@ -611,10 +591,8 @@ describe("the changed files as git names them", () => {
     write("ignored/file.txt", "ignored\n");
 
     const changed = gitChangedFiles(join(root, "rust"), root, [older, newer], process.env);
-    expect(changed).toEqual({
-      top: expect.any(String),
-      files: ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"],
-    });
+    const files = ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"];
+    expect(changed).toEqual({ top: expect.any(String), fromTop: files, files });
     // Against the newer collection alone, the earlier commit is not seen.
     expect(
       (gitChangedFiles(join(root, "rust"), root, [newer], process.env) as { files: string[] })

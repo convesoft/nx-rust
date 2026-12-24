@@ -202,7 +202,8 @@ export function affectedStatusArguments(runArgs: readonly string[], reportFile: 
 }
 
 // Appends `diff.relative=true` after existing `GIT_CONFIG_<n>` entries; without it cargo-affected
-// selects nothing when the Cargo workspace lives below the git repository root.
+// 0.4.1 selects nothing when the Cargo workspace lives below the git repository root. Later builds
+// set the option themselves.
 export function diffRelativeVariables(env: NodeJS.ProcessEnv): Record<string, string> {
   const count = Number.parseInt(env.GIT_CONFIG_COUNT ?? "", 10);
   const n = Number.isInteger(count) && count > 0 ? count : 0;
@@ -219,7 +220,22 @@ export function gitPrefix(cwd: string, env: NodeJS.ProcessEnv): string | { probl
   return "problem" in run ? run : run.stdout.replace(/\n$/, "");
 }
 
+/** Whether git holds each `<commit>:<path>`, in the order of `objects`. */
+export function gitHolds(
+  cwd: string,
+  objects: readonly string[],
+  env: NodeJS.ProcessEnv,
+): { present: boolean[] } | { problem: string } {
+  if (objects.length === 0) return { present: [] };
+  const run = git(["cat-file", "--batch-check"], cwd, env, `${objects.join("\n")}\n`);
+  if ("problem" in run) return run;
+  const lines = run.stdout.split("\n");
+  return { present: objects.map((_, index) => / blob \d+$/.test(lines[index] ?? "")) };
+}
+
 export interface ChangedFiles {
+  /** The same files as git names them, relative to `top`. */
+  fromTop: string[];
   files: string[];
   top: string;
 }
@@ -258,6 +274,7 @@ export function gitChangedFiles(
   for (const path of untracked.stdout.split("\0").filter(Boolean)) files.add(path);
   return {
     top,
+    fromTop: [...files].sort(),
     files: [...files].map((path) => toRepositoryPath(top, repositoryRoot, path)).sort(),
   };
 }
@@ -346,6 +363,8 @@ export interface WideningCrate {
 
 export interface WideningContext {
   workspaceFolder: string;
+  /** What the report and the baseline put before a path of the workspace (`CoveragePaths`). */
+  storedPrefix: string;
   members: readonly WideningMember[];
   crates: readonly WideningCrate[];
   owners(path: string): readonly string[] | undefined;
@@ -501,7 +520,7 @@ function narrowsWhy(
   if (context.declared(path)) return "which a fileInputs pattern declares";
   const relativePath =
     context.workspaceFolder === "" ? path : path.slice(context.workspaceFolder.length + 1);
-  if (reported.get(relativePath)?.trackedByCoverage !== true) {
+  if (reported.get(context.storedPrefix + relativePath)?.trackedByCoverage !== true) {
     return "for which the baseline holds no coverage";
   }
   return undefined;

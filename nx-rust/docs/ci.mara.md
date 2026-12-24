@@ -88,6 +88,14 @@ the recorded context matches, and the oldest collection is within
 compiler, `RUSTFLAGS`, or build target can force a full collection. The
 target reports the reason.
 
+In a Cargo workspace below the top of its git repository, a change from
+cargo-affected 0.4.1 to a build with
+[max-sixty/cargo-affected#170](https://github.com/max-sixty/cargo-affected/pull/170),
+or back, also needs a full collection, because the two name files from
+different folders. Affected runs take the full suite until then. The target
+collects everything once the changed files show the other build. Pass
+`--fullCollect` to do it at once.
+
 Match `features`, `allFeatures`, `noDefaultFeatures`, `profile`, target triple,
 environment inputs, and runtime inputs to the test run. Set options in
 `[workspace.metadata.nx.project.targets.coverage-baseline.options]` or on the
@@ -235,9 +243,7 @@ executableCoverage = true
 It needs a cargo-affected with
 [max-sixty/cargo-affected#183](https://github.com/max-sixty/cargo-affected/pull/183).
 Version 0.4.1 on crates.io does not have it, and builds that do can report the
-same version. Those builds select nothing yet where the Cargo workspace lies
-below the top of its git repository: every affected run there takes the full
-suite.
+same version.
 
 With the option you state that every workspace binary that a test starts:
 

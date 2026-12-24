@@ -13,7 +13,6 @@ import { loadNxNative, type MatchGlobPaths } from "../compatibility/nx-bridge";
 import { cargoMetadataOf } from "../graph/collisions";
 import { targetCargoMetadataKey } from "../graph/targets";
 import {
-  type AffectedReport,
   affectedStatusArguments,
   collectionsProblem,
   type CrateSelection,
@@ -33,6 +32,7 @@ import {
   contextDifferences,
   readContextRecord,
 } from "./baseline-context";
+import { coveragePaths, reportedPathsProblem, targetRoots } from "./coverage-paths";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import { nxTaskFileParts, NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
@@ -112,6 +112,9 @@ export async function affectedSelection(
   if (!isDeepStrictEqual(context.record.executables ?? [], mode.executables ?? [])) {
     return full("the record of the baseline's context changed after the plugin read the test mode");
   }
+  // Before status, which opens the database for writing.
+  const paths = coveragePaths(cwd, targetRoots(workspaceMembers, cwd), env);
+  if ("problem" in paths) return full(paths.problem);
   const statusRun = await runAffectedStatus(
     "nx-rust-affected-",
     cwd,
@@ -159,15 +162,13 @@ export async function affectedSelection(
       `git ignores ${formatList(ignored.slice(0, 3))}, an input of the group's tests, so it cannot say whether that changed`,
     );
   }
-  const missing = unreportedFiles(report, changed.files, workspaceRoot);
-  if (missing.length > 0) {
-    return full(
-      `git names the changed ${missing.length === 1 ? "file" : "files"} ${formatList(missing.slice(0, 3))}, which cargo-affected's report does not list`,
-    );
-  }
+  const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
+  const unread = reportedPathsProblem(report, changed.files, workspaceFolder, paths);
+  if (unread !== undefined) return full(unread);
   const toProject = new Map([...projects].map(([name, project]) => [project, name]));
   const widened = widenSelection(report, changed.files, {
-    workspaceFolder: workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/"),
+    workspaceFolder,
+    storedPrefix: paths.stored,
     members: workspaceMembers.map((pkg) => wideningMember(pkg, root)),
     crates: members.map((member) => ({
       name: member.prepared.crate ?? "",
@@ -355,19 +356,4 @@ export async function runAffectedStatus(
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
-}
-
-// Changed workspace files omitted from cargo-affected's report (excluding `.profraw`).
-export function unreportedFiles(
-  report: AffectedReport,
-  changed: readonly string[],
-  workspaceRoot: string,
-): string[] {
-  const folder =
-    workspaceRoot === "." || workspaceRoot === "" ? "" : `${workspaceRoot.split(sep).join("/")}/`;
-  const listed = new Set(report.changedFiles.map((file) => file.path));
-  return changed
-    .filter((path) => folder === "" || path.startsWith(folder))
-    .map((path) => path.slice(folder.length))
-    .filter((path) => !path.endsWith(".profraw") && !listed.has(path));
 }

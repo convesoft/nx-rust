@@ -284,10 +284,14 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
       );
       const { counts, output } = await fixture.run();
 
-      // Coverage holds no row of quadruple: cargo-affected selects every test
-      // that ran the file, and the plugin adds runner's integration tests and
-      // consumer's tests.
-      expect(counts).toEqual({ basics: 2, macros: 0, app: 1, runner: 1, consumer: 1 });
+      // Coverage holds no row of quadruple. cargo-affected 0.4.1 selects every
+      // test that ran the file, and later builds know that none of them calls
+      // it. The plugin adds runner's integration tests and consumer's tests.
+      expect(counts).toMatchObject({ macros: 0, runner: 1, consumer: 1 });
+      expect([
+        { basics: 2, app: 1 },
+        { basics: 0, app: 0 },
+      ]).toContainEqual({ basics: counts.basics, app: counts.app });
       expect(taskOutput(output, "runner:test")).toContain("every integration test of runner");
       expect(taskOutput(output, "consumer:test")).toContain("runs all tests of consumer");
     },
@@ -353,10 +357,10 @@ describeReal("affected runs against more than one collection", () => {
 // the baseline tells which one ran. CI has the release, which must keep the widening.
 // @mara verifies ADR-AFFECTED-TESTS-WIDENING
 describeReal("affected runs with executableCoverage", () => {
-  it(
-    "leaves the tests that can start a binary to coverage only where the baseline follows the binary",
-    async () => {
-      const fixture = new CollectedFixture("top", {
+  it.each(["top", "subfolder"] as const)(
+    "leaves the tests that can start a binary to coverage only where the baseline follows the binary (workspace: %s)",
+    async (layout) => {
+      const fixture = new CollectedFixture(layout, {
         "rust/Cargo.toml": (manifest) =>
           `${manifest}\n[workspace.metadata.nx.project.targets.coverage-baseline.options]\nexecutableCoverage = true\n`,
         "rust/crates/runner/tests/other.rs": "#[test]\nfn starts_nothing() {}\n",
@@ -657,8 +661,10 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
           "rust:coverage-baseline: re-collects the coverage of the affected and new tests with cargo affected collect --diff",
         );
         // The tests that --diff did not re-collect keep their older
-        // collection, against which the committed change still counts; the run selects with the new record.
+        // collection; the run selects with the new record.
+        fixture.edit("rust/crates/basics/src/math.rs", (text) => text.replace("x * 2", "x + x"));
         const afterDiff = await fixture.run(env());
+        fixture.reset();
         expect(afterDiff.counts.macros).toBe(0);
         expect(taskOutput(afterDiff.output, "basics:test")).toContain(
           "basics:test: runs a subset of its tests for this change",

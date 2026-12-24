@@ -1,13 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
-import { pathToFileURL } from "node:url";
 import { messageOf } from "../common";
 import { metadataArguments, runMetadataSync } from "../cargo/metadata";
 import { cargoHome } from "../cargo/redirections";
 import { findExecutable, searchPath } from "../tools/optional-tools";
 import { gitPrefix } from "./affected";
-import { baselineDatabase } from "./test-mode";
+import { crateRootEnd, queryBaseline } from "./coverage-paths";
 
 interface BinaryRoot {
   crate: string;
@@ -32,10 +31,6 @@ export function collectorDigest(cwd: string, env: NodeJS.ProcessEnv): string | u
   }
 }
 
-// cargo-affected marks the crate root of a binary that a test started with a range that ends here.
-// Kept in SQL, because the value is no safe integer in JavaScript.
-const crateRootEnd = "9223372036854775807";
-
 /**
  * Crates for whose every binary the baseline shows that a test's coverage reached the started
  * process (`ADR-AFFECTED-TESTS-WIDENING`). cargo-affected 0.4.1 leaves no such mark, and a build
@@ -49,16 +44,7 @@ export function coveredExecutables(
   try {
     const roots = binaryRoots(workspaceRoot, env);
     if ("problem" in roots) return roots;
-    const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
-    const database = join(workspaceRoot, baselineDatabase);
-    // Immutable mode ignores a -wal file, whose rows may be newer.
-    if (existsSync(`${database}-wal`)) {
-      return { problem: `${baselineDatabase} has a -wal file beside it` };
-    }
-    const location = pathToFileURL(database);
-    location.searchParams.set("immutable", "1");
-    const connection = new DatabaseSync(location, { readOnly: true });
-    try {
+    return queryBaseline(workspaceRoot, (connection) => {
       const started = connection.prepare(
         `SELECT 1 FROM test_regions WHERE source_file = ? AND line_start = 1 AND line_end = ${crateRootEnd} AND binary_id <> ? LIMIT 1`,
       );
@@ -72,9 +58,7 @@ export function coveredExecutables(
         crates: all.filter((crate) => !missing.has(crate)),
         missing: [...missing].sort(),
       };
-    } finally {
-      connection.close();
-    }
+    });
   } catch (error) {
     return { problem: messageOf(error) };
   }
