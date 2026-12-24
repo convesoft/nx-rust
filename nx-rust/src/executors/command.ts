@@ -22,6 +22,8 @@ export interface CargoTargetOptions {
   executableCoverage?: boolean;
   skipDependencyCoverage?: boolean;
   pluginVersion?: string;
+  /** The folder of the crate's JUnit report, below `<artifact directory>/nx-rust`. */
+  junitFolder?: string;
 }
 
 export type TargetOptionName = keyof CargoTargetOptions;
@@ -56,9 +58,16 @@ export const optionTargets: Readonly<Record<TargetOptionName, ReadonlySet<Inferr
   executableCoverage: baselineOnly,
   skipDependencyCoverage: baselineOnly,
   pluginVersion: new Set(inferredTargetNames),
+  junitFolder: testOnly,
 };
 
 export const pluginVersionOption = "pluginVersion" satisfies TargetOptionName;
+
+/** Options that only the plugin sets. */
+export const pluginOptions: ReadonlySet<string> = new Set([
+  pluginVersionOption,
+  "junitFolder",
+] satisfies TargetOptionName[]);
 
 // @mara implements REQ-TEST-RUNNER
 // @mara implements REQ-BATCHING

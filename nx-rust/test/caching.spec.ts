@@ -2,7 +2,7 @@ import type { TargetConfiguration } from "@nx/devkit";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { junitReportPath } from "../src/graph/outputs";
+import { junitPlace, separateReports } from "../src/graph/outputs";
 import { listsPackage } from "../src/graph/plugin-package";
 import {
   expectStatus,
@@ -558,22 +558,37 @@ describe("caching", () => {
         });
         try {
           const inside = (await workspace.graph()).projects.api.targets.test;
-          expect(inside.outputs).toEqual(["{workspaceRoot}/rust/target/nx-rust/junit/api.xml"]);
+          expect(inside).toMatchObject({
+            outputs: ["{workspaceRoot}/rust/target/nx-rust/{options.junitFolder}/api.xml"],
+            options: { junitFolder: "junit" },
+            configurations: {
+              "all-features": { junitFolder: "junit/configuration=all-features" },
+            },
+          });
 
           const target = join(workspace.root, "..", "target-outside");
           const outside = (await workspace.graph({ CARGO_TARGET_DIR: target })).projects.api.targets
             .test;
           expect(outside).toMatchObject({ cache: true, outputs: [] });
-          expect(outside.metadata.cargo.junitReport).toMatch(
-            /^\/.*\/target-outside\/nx-rust\/junit\/api\.xml$/,
-          );
+          expect(outside.metadata.cargo.junitRoot).toMatch(/^\/.*\/target-outside\/nx-rust$/);
         } finally {
           workspace.remove();
         }
         // Crates of two workspaces can have one name, so a shared directory separates them.
         const shared = { inside: true, path: "target", shared: true } as const;
-        expect(junitReportPath(shared, ".", "app")).toBe("target/nx-rust/junit/app.xml");
-        expect(junitReportPath(shared, "tools", "app")).toBe("target/nx-rust/junit/tools/app.xml");
+        expect(junitPlace(shared, ".")).toEqual({ root: "target/nx-rust", folder: "junit" });
+        expect(junitPlace(shared, "tools")?.folder).toBe("junit/tools");
+        // Neither a glob pattern nor two folders, and no two names give one folder.
+        expect(
+          separateReports({
+            options: { junitFolder: "junit" },
+            configurations: { "a/b": {}, "a*": { test: "it" }, "a%2f": {} },
+          }).configurations,
+        ).toEqual({
+          "a/b": { junitFolder: "junit/configuration=a%2fb" },
+          "a*": { test: "it", junitFolder: "junit/configuration=a%2a" },
+          "a%2f": { junitFolder: "junit/configuration=a%252f" },
+        });
       },
       HARNESS_TIMEOUT,
     );

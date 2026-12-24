@@ -4,7 +4,7 @@ import type {
   TargetConfiguration,
 } from "@nx/devkit";
 import { formatList } from "../common";
-import { pluginVersionOption, targetTakes } from "../executors/command";
+import { pluginOptions, pluginVersionOption, targetTakes } from "../executors/command";
 import { declaredExecutorOptions } from "../executors/declared-options";
 import { nxGraphInternals } from "./nx-internals";
 import type { TargetNames } from "./options";
@@ -170,7 +170,7 @@ function optionProblems(
   const inferredName: InferredTargetName | undefined =
     inferred?.metadata?.[targetCargoMetadataKey]?.target;
   const takes = (option: string) =>
-    option !== pluginVersionOption &&
+    !pluginOptions.has(option) &&
     declared.has(option) &&
     (inferredName === undefined || targetTakes(inferredName, option));
   const offered = [...declared].filter(takes);

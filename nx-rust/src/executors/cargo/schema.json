@@ -53,6 +53,10 @@
     "pluginVersion": {
       "type": "string",
       "description": "The plugin's version, which the plugin sets for the cache key. Not meant to be set by hand."
+    },
+    "junitFolder": {
+      "type": "string",
+      "description": "The folder of the crate's JUnit report below nx-rust in the artifact directory, which the plugin sets for each configuration of test. Not meant to be set by hand."
     }
   }
 }

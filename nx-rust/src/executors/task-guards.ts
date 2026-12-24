@@ -355,7 +355,7 @@ const stringMetadataKeys = [
   "napiHost",
   "napiHeaderFile",
   "sharedLibrary",
-  "junitReport",
+  "junitRoot",
 ] as const;
 
 export function targetMetadata(value: unknown): TargetCargoMetadata | undefined {

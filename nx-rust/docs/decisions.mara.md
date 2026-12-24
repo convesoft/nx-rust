@@ -322,6 +322,12 @@ We rejected package filters because they change feature resolution.
 
 Split the report of each nextest run into one file per crate, and declare the file as an output of the crate's `test`.
 
+Give each configuration of `test` a folder of its own. Nx can tell configurations
+apart in an output only by an option, so the plugin sets `junitFolder` in each
+one that it knows from Cargo metadata. We rejected a file name such as
+`<crate>.<configuration>.xml`, because Nx reads some characters of a
+configuration's name as a glob pattern and the name can hold a slash.
+
 We rejected one file per group. The crates of a group depend on which results the cache holds, so its name would change between commands, old files would repeat cases, and no single task could restore it.
 
 ---

@@ -36,7 +36,7 @@ import { recordedInput } from "./script-input";
 import { digestFolder, lockfileDependency } from "./lockfile-task";
 import {
   ArtifactDirectory,
-  junitReportPath,
+  junitPlace,
   targetOutputs,
   uncachedByDesign,
   uncachedReason,
@@ -366,9 +366,9 @@ export function configureCaching(
   const members = reportMembers(subject.workspace.report)
     .map(({ name, version }) => ({ name, version }))
     .sort((a, b) => compareText(a.name, b.name));
-  const junitReport =
+  const reports =
     settings.testRunner === "nextest" && subject.pkg !== undefined
-      ? junitReportPath(artifacts, workspaceRoot, subject.pkg.name)
+      ? junitPlace(artifacts, workspaceRoot)
       : undefined;
   const napi = targets.has("napi-build") ? napiAddon(subject, context) : undefined;
   const header =
@@ -465,8 +465,8 @@ export function configureCaching(
       if (name === "lockfile") {
         metadata.members = members;
       }
-      if (name === "test" && junitReport !== undefined) {
-        metadata.junitReport = junitReport;
+      if (name === "test" && reports !== undefined) {
+        metadata.junitRoot = reports.root;
       }
     }
     if (name === "hakari-check") {
@@ -505,10 +505,13 @@ export function configureCaching(
               ? [`{projectRoot}/${wasmPackageFolder}`]
               : []
             : name === "test"
-              ? target.cache && artifacts.inside && junitReport !== undefined
-                ? [`{workspaceRoot}/${junitReport}`]
+              ? target.cache && artifacts.inside && reports !== undefined
+                ? [`{workspaceRoot}/${reports.root}/{options.junitFolder}/${subject.pkg?.name}.xml`]
                 : []
               : targetOutputs(name, subject.pkg, artifacts, target.cache, triples);
+    if (name === "test" && reports !== undefined) {
+      target.options = { ...target.options, junitFolder: reports.folder };
+    }
     if (context.plugin.kind === "option") {
       target.options = { ...target.options, pluginVersion: context.plugin.version };
     }

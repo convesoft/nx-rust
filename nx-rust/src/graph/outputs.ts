@@ -1,3 +1,4 @@
+import type { TargetConfiguration } from "@nx/devkit";
 import { posix } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
 import type { PickedTriples } from "../cargo/target-triples";
@@ -84,18 +85,46 @@ export function targetOutputs(
 }
 
 /**
- * Where `test` keeps the JUnit report of a crate that nextest tests. Crate names are unique only within
- * a Cargo workspace, so workspaces that share an artifact directory get a folder each.
+ * Where `test` keeps the JUnit reports of the crates that nextest tests: `<root>/<folder>/<crate>.xml`.
+ * Crate names are unique only within a Cargo workspace, so workspaces that share an artifact
+ * directory get a folder each. Nx accepts no output that starts with an option, so `root` is apart.
  */
-// @mara implements REQ-TEST-REPORTS
-export function junitReportPath(
+export function junitPlace(
   artifacts: ArtifactDirectory,
   workspaceRoot: string,
-  crate: string,
-): string | undefined {
+): { root: string; folder: string } | undefined {
   if (artifacts.path === undefined) return undefined;
-  const folder = artifacts.shared === true ? workspaceRoot : ".";
-  return posix.join(toPosix(artifacts.path), "nx-rust/junit", toPosix(folder), `${crate}.xml`);
+  const folder = artifacts.shared === true ? toPosix(workspaceRoot) : ".";
+  return {
+    root: posix.join(toPosix(artifacts.path), "nx-rust"),
+    folder: posix.join("junit", folder),
+  };
+}
+
+/**
+ * Gives each configuration of `test` a report folder of its own, so that its run neither replaces
+ * nor restores the report of another. Nx reads the folder from the option in the declared output.
+ */
+// @mara implements REQ-TEST-REPORTS
+export function separateReports(target: TargetConfiguration): TargetConfiguration {
+  const folder: unknown = target.options?.junitFolder;
+  if (typeof folder !== "string" || target.configurations === undefined) return target;
+  return {
+    ...target,
+    configurations: Object.fromEntries(
+      Object.entries(target.configurations).map(([name, options]) => [
+        name,
+        { ...options, junitFolder: `${folder}/configuration=${folderName(name)}` },
+      ]),
+    ),
+  };
+}
+
+// Nx reads some characters of an output as a glob pattern, and a slash would nest folders.
+function folderName(configuration: string): string {
+  return configuration.replace(/[^\w.-]/gu, (character) =>
+    [...Buffer.from(character)].map((byte) => `%${byte.toString(16).padStart(2, "0")}`).join(""),
+  );
 }
 
 /** Final artifacts declared by build, including the macOS `.dylib` spelling of a cdylib. */

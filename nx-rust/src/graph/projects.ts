@@ -1,3 +1,4 @@
+import { separateReports } from "./outputs";
 import type { CreateNodesResultArray, TargetConfiguration } from "@nx/devkit";
 import { dirname, join, relative } from "node:path";
 import type { CargoPackage } from "../cargo/metadata";
@@ -166,7 +167,9 @@ export function inferProjects(
   );
   return projects.map((project, index) => ({
     ...project,
-    targets: targets[index],
+    targets: Object.fromEntries(
+      Object.entries(targets[index]).map(([name, target]) => [name, separateReports(target)]),
+    ),
     namedInputs: namedInputs(project, context, projectInputs[index]),
     warnings: projectWarnings(project, context),
     declaredPatterns: declared.get(project)?.patterns ?? [],

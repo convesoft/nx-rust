@@ -504,8 +504,18 @@ export function prepareTask(
     ...(wasm === undefined ? {} : { wasm }),
     ...(setsFeatureSet(context.target?.options) ? { ownFeatureSet: true } : {}),
     ...(nextest ? { testRunner: "nextest" as const } : {}),
-    ...(nextest && metadata.junitReport !== undefined
-      ? { junitReport: resolve(context.root, metadata.junitReport) }
+    ...(nextest &&
+    metadata.junitRoot !== undefined &&
+    examined.options.junitFolder !== undefined &&
+    cargo.packageName !== undefined
+      ? {
+          junitReport: resolve(
+            context.root,
+            metadata.junitRoot,
+            examined.options.junitFolder,
+            `${cargo.packageName}.xml`,
+          ),
+        }
       : {}),
     ...(testModeDecision === undefined ? {} : { testMode: testModeDecision }),
     featureUnification: strategy,

@@ -352,11 +352,12 @@ describeWithNextest("the JUnit reports of test tasks", () => {
       .map(({ binary, name, failed }) => `${binary} ${name}${failed ? " failed" : ""}`)
       .sort();
   };
-  const reports = (workspace: FixtureWorkspace): Record<string, string[]> =>
+  const reports = (workspace: FixtureWorkspace, below = "."): Record<string, string[]> =>
     Object.fromEntries(
-      readdirSync(folder(workspace))
+      readdirSync(join(folder(workspace), below))
+        .filter((file) => file.endsWith(".xml"))
         .sort()
-        .map((file) => [file, cases(join(folder(workspace), file))]),
+        .map((file) => [file, cases(join(folder(workspace), below, file))]),
     );
 
   // @mara verifies REQ-TEST-REPORTS
@@ -398,6 +399,48 @@ describeWithNextest("the JUnit reports of test tasks", () => {
       }
     },
     HARNESS_TIMEOUT,
+  );
+
+  // @mara verifies REQ-TEST-REPORTS
+  // @mara verifies ADR-CRATE-TEST-REPORTS
+  it(
+    "keep the reports of a configuration apart, also from the cache and in a batch",
+    async () => {
+      const workspace = FixtureWorkspace.create("workspace-tests", {
+        ...nextestRunner,
+        "rust/crates/a/Cargo.toml": (manifest) =>
+          `${manifest}\n[package.metadata.nx.targets.test.configurations.only-it]\ntest = "it"\n`,
+      });
+      try {
+        const env = workspace.cargo.environment(testEnvironment());
+        const run = async (...args: string[]) =>
+          expectStatus(await runNx(workspace, ["run-many", "-t", "test", ...args], env), 0);
+        const a = ["a tests::a_unit_test", "a::it a_integration_test"];
+        const b = ["b tests::b_unit_test", "b::it b_integration_test"];
+        const whole = { "a.xml": a, "b.xml": b };
+        const only = { "a.xml": ["a::it a_integration_test"] };
+        await run("-p", "a,b");
+        expect(reports(workspace)).toEqual(whole);
+        await run("-p", "a", "-c", "only-it");
+        expect(reports(workspace)).toEqual(whole);
+        expect(reports(workspace, "configuration=only-it")).toEqual(only);
+        await run("-p", "a,b", "-c", "all-features");
+        expect(reports(workspace, "configuration=all-features")).toEqual(whole);
+
+        // Each result from the cache brings back its own report and no other.
+        rmSync(folder(workspace), { recursive: true });
+        workspace.cargo.clear();
+        await run("-p", "a", "-c", "only-it");
+        expect(reports(workspace)).toEqual({});
+        expect(reports(workspace, "configuration=only-it")).toEqual(only);
+        await run("-p", "a,b");
+        expect(reports(workspace)).toEqual(whole);
+        expect(calls(workspace)).toEqual([]);
+      } finally {
+        workspace.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 2,
   );
 
   it(

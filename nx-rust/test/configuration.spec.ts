@@ -562,8 +562,24 @@ describe("graph-creation errors", () => {
 
       expect(graph.projects.model.targets.test.options).toEqual({
         affectedTests: true,
+        junitFolder: "junit",
         ...pluginVersion,
       });
+    },
+    HARNESS_TIMEOUT,
+  );
+
+  it(
+    "refuses the report folder, which only the plugin sets",
+    async () => {
+      const error = await graphError("subfolder-workspace", {
+        "rust/crates/model/Cargo.toml": appendTo(
+          '[package.metadata.nx.targets.test.options]\njunitFolder = "mine"',
+        ),
+      });
+      expect(error).toContain(
+        'sets the option "junitFolder", which the inferred target "test" does not take.',
+      );
     },
     HARNESS_TIMEOUT,
   );
