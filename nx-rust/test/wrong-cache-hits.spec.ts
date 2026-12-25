@@ -610,9 +610,12 @@ async function resultsOf(
   await compile("lint", ["clippy", "--workspace", "--all-targets", "--keep-going"]);
   const tested = wants("test");
   if (tested.length > 0) {
-    const all = ["test", "--workspace", "--no-fail-fast"];
-    const { status, results: builds } = await compiled(cwd, [...all, "--no-run"], env, false);
+    // `cargo test --no-run` stops at the first crate that does not compile, and
+    // which others it has built by then differs between runs.
+    const buildTests = ["build", "--workspace", "--tests", "--keep-going"];
+    const { status, results: builds } = await compiled(cwd, buildTests, env, false);
     if (status === 0) {
+      const all = ["test", "--workspace", "--no-fail-fast"];
       const shown = [...all, "--", "--show-output", "--test-threads=1"];
       const sections = testSections((await cargo(cwd, shown, env, true)).output);
       for (const crate of tested) {
