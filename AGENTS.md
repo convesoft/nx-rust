@@ -98,6 +98,11 @@ pnpm mara --no-daemon query view enforcement-map --limit 100
 pnpm mara --no-daemon query execute enforcement-links --id REQ-INPUT-FILES
 ```
 
+On a new machine, or after a pin in `.mara/config.toml` changes, run
+`pnpm mara code add <language>` once each for `typescript`, `javascript` and
+`yaml`. It caches the pinned grammar. Without it, `project validate` fails with
+`unavailable-grammar`.
+
 Inspect `pnpm mara schema get <name>` before choosing a type or relation.
 Create items with `pnpm mara item create`, or separate handwritten items with
 `---` and run `pnpm mara project fix`. Never invent, change or reuse a MID.
