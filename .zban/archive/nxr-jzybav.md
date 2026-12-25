@@ -22,7 +22,7 @@ A `@mara verifies` marker says which test checks a contract. Nothing in CI shows
 
 - `tools/scripts/contract-tests.mts` lists the accepted contracts with a `verifies` link from Mara's `enforcement-map`, asks the gate `tests-passed` about them and prints the contract, test and reason of each failure. CI and local runs use it.
 - Each unit shard and the end-to-end run on stable Cargo reads its own report with `mara results read --candidate <its checked-out commit>` and uploads the rows. The new job `contract-tests` names the five files, so a missing one fails, and asks for its own commit, so rows of another one are `stale`. `Build, lint, test and format` requires its result to be `success`. The grammar steps moved to a composite action that both jobs use.
-- Removed the six markers from `verify.cjs`. It is a manual driver that CI does not run, its docs do not mention the markers, and each of the six contracts is linked to between 3 and 18 tests in the suites. No Mara rule or schema changed.
+- Removed the six markers from `verify.cjs`. It is a manual driver that CI does not run, its docs do not mention the markers, and each of the six contracts is linked to between 3 and 17 tests in the suites. No Mara rule or schema changed.
 
 ### Probes
 
