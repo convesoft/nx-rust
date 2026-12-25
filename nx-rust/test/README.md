@@ -149,6 +149,14 @@ does, so that the digest inputs have digests to read.
 [`lockfile-keys.spec.ts`](lockfile-keys.spec.ts) holds the rows about
 `Cargo.lock`.
 
+Two tests draw their cases from a seed, and a failure prints it.
+[`dotenv-equivalence.spec.ts`](dotenv-equivalence.spec.ts) reruns the seed in
+`NX_RUST_DOTENV_SEED`. [`wrong-cache-hits.spec.ts`](wrong-cache-hits.spec.ts)
+looks for wrong cache hits after random edits: `NX_RUST_CACHE_HITS_SEED`
+reruns one walk of edits, and `NX_RUST_CACHE_HITS_WALKS` sets how many walks
+to run from that seed on, for a longer search. Its header lists what it leaves
+out.
+
 **`LocalRegistry.create(crates)`** publishes crate versions, packaged by the
 real `cargo package`, to a registry in a temporary folder, with a Cargo home
 whose configuration puts it in place of crates.io: give commands
