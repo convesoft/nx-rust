@@ -93,7 +93,7 @@ describe("resolveFromRepository", () => {
   /**
    * Runs `resolveFromRepository` in a real Node.js process against the compiled
    * bridge, so Node's actual `exports` and `paths` enforcement is exercised
-   * without Jest's VM resolver fallback.
+   * outside the test runner.
    */
   function resolveInNode(
     specifier: string,

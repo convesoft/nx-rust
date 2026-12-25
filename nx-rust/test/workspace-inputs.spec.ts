@@ -388,7 +388,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
 
   describe("cargo strategy parity", () => {
     // @mara verifies REQ-INPUT-FILES
-    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
     it.each(cargoRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
   });
 
@@ -406,7 +406,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
   describe("a member requests another feature of a shared fork", () => {
     // @mara verifies REQ-INPUT-FILES
     // @mara verifies ADR-WORKSPACE-FEATURES
-    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
     it.each(sharedForkRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
   });
 
@@ -465,7 +465,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
 
   describe("only a member without a project uses parser", () => {
     // @mara verifies REQ-INPUT-FILES
-    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
     it.each(hiddenMemberRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
   });
 
@@ -515,7 +515,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
 
   describe("files Nx cannot see", () => {
     // @mara verifies REQ-INPUT-FILES
-    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
     it.each(unseenFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
   });
 });

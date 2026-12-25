@@ -184,7 +184,7 @@ export class SparseRegistry {
       }
       const port = await listening(child, log);
       const registry = new SparseRegistry(base, tokens, child, port);
-      // Do not keep a Jest worker alive if a test forgets to stop the registry.
+      // Do not keep a test process alive if a test forgets to stop the registry.
       child.unref();
       child.channel?.unref();
       return registry;

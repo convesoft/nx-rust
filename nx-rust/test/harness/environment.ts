@@ -28,9 +28,25 @@ const agentVariables = [
   "VSCODE_AGENT",
 ];
 
+/** Variables that Vitest sets in its test processes, which the commands of a user do not have. */
+const vitestVariables = [
+  "BASE_URL",
+  "DEV",
+  "FORCE_TTY",
+  "MODE",
+  "PROD",
+  "SSR",
+  "TEST",
+  "VITEST",
+  "VITEST_MODE",
+  "VITEST_POOL_ID",
+  "VITEST_WORKER_ID",
+];
+
 const leftOut = new Set([
   ...unsetVariables,
   ...agentVariables,
+  ...vitestVariables,
   // Avoid Node's `NO_COLOR` ignored warning alongside Nx's `FORCE_COLOR`.
   "FORCE_COLOR",
   "NO_COLOR",
@@ -42,7 +58,7 @@ export const HARNESS_TIMEOUT = 120_000;
 
 /**
  * Isolated env for `nx` / `cargo` commands in fixtures:
- * - Strips outer `NX_*`, toolchain/target overrides, AI-agent, colour, and `GITHUB_ACTIONS` vars
+ * - Strips outer `NX_*`, toolchain/target overrides, AI-agent, Vitest, colour, and `GITHUB_ACTIONS` vars
  *   (keeps sandbox vars so Nx still degrades gracefully if sockets are restricted).
  * - Puts rustup first on `PATH` so `nx:run-commands`'s Node folder cannot shadow rustup proxies.
  * - Sets `CI=false` (consistent non-CI Nx/pnpm), `NX_DAEMON=false`, `NX_USE_LOCAL=true` (stops

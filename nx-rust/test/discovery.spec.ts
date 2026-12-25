@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { CreateNodesContext } from "@nx/devkit";
-import plugin = require("../src");
+import plugin from "../src";
 import { registrationOf } from "../src/graph/registration";
 import {
   CargoCall,

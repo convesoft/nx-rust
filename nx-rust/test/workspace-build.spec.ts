@@ -133,12 +133,10 @@ let seams: string;
 
 beforeAll(() => {
   // The batch starts the compiled plugin's runner; the source has none.
-  jest
-    .spyOn(runnerScriptModule, "runnerCommand")
-    .mockReturnValue([
-      process.execPath,
-      join(pluginPackage(), "src", "executors", "test-runner.js"),
-    ]);
+  vi.spyOn(runnerScriptModule, "runnerCommand").mockReturnValue([
+    process.execPath,
+    join(pluginPackage(), "src", "executors", "test-runner.js"),
+  ]);
   seams = mkdtempSync(join(tmpdir(), "nx-rust-runner-seams-"));
 });
 

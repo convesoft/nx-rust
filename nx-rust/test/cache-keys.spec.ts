@@ -473,7 +473,7 @@ const inputFileRows: CacheKeyRow[] = [
 
 describe("keys must differ after", () => {
   // @mara verifies REQ-INPUT-FILES
-  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
   it.each(inputFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
 });
 
@@ -877,7 +877,7 @@ const declaredFileRows: CacheKeyRow[] = [
 describe("keys with declared files", () => {
   // @mara verifies REQ-BUILD-SCRIPT-INPUTS
   // @mara verifies ADR-DECLARED-INPUTS
-  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
   it.each(declaredFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
 });
 
@@ -1485,7 +1485,7 @@ const testModeRows: CacheKeyRow[] = [
 describe("keys with the test mode", () => {
   // @mara verifies REQ-TEST-MODE-KEY
   // @mara verifies ADR-ONE-TEST-TARGET
-  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
   it.each(testModeRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
 });
 

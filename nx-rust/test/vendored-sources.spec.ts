@@ -251,8 +251,6 @@ describe("a [source] directory that names a folder of crates without .cargo-chec
   const source = (directory: string) =>
     `[source.review]\ndirectory = ${JSON.stringify(directory)}\n`;
 
-  // Every row has its setup, so that jest does not take the fourth parameter
-  // for a done callback.
   const noSetup = () => ({});
 
   async function summary(

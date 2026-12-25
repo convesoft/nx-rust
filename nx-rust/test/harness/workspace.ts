@@ -274,7 +274,7 @@ export class FixtureWorkspace {
     return (await this.inspectWithOutput(request, env)).result;
   }
 
-  // Eligible non-daemon, non-isolated calls reuse a persistent worker per Jest worker;
+  // Eligible non-daemon, non-isolated calls reuse a persistent worker per test file;
   // special cases (fake Nx, daemon, isolated plugin workers, custom plugins, .nx/installation) run one-shot.
   private async inspectWithOutput(
     request: { command: string } & Record<string, unknown>,
@@ -419,7 +419,7 @@ function run(
   });
 }
 
-// Persistent inspect-workspace worker, shared across all spec files in one Jest worker.
+// Persistent inspect-workspace worker, one for each test process.
 interface InspectWorkerState {
   worker: ChildProcess | undefined;
   nextId: number;
@@ -436,7 +436,6 @@ interface InspectWorkerState {
 const inspectWorkerKey = Symbol.for("@convesoft/nx-rust.test.inspectWorker");
 
 function inspectWorkerState(): InspectWorkerState {
-  // Jest gives each spec file its own VM globalThis while sharing `process` across the worker.
   const holder = process as unknown as Record<symbol, InspectWorkerState | undefined>;
   let state = holder[inspectWorkerKey];
   if (state === undefined) {

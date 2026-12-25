@@ -7,7 +7,7 @@ import type {
   ProjectConfiguration,
   ProjectGraph,
 } from "@nx/devkit";
-import plugin = require("../src");
+import plugin from "../src";
 import {
   FixtureWorkspace,
   HARNESS_TIMEOUT,
