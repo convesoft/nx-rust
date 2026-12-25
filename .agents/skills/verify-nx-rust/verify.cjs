@@ -154,8 +154,6 @@ async function drive(workspace, evidence, feature) {
   console.log("PASS", feature);
 }
 
-// @mara verifies REQ-INFERRED-PROJECTS
-// @mara verifies REQ-DEPENDENCY-EDGES
 async function graph({ nx, evidence }) {
   const { output } = await nx(["show", "projects", "--json"]);
   assert.deepEqual(JSON.parse(output).sort(), projects);
@@ -171,8 +169,6 @@ async function graph({ nx, evidence }) {
   );
 }
 
-// @mara verifies REQ-CACHE-OUTPUTS
-// @mara verifies REQ-INPUT-FILES
 async function cache({ nx, record, path }) {
   const binary = path("rust/target/debug/api");
   const depInfo = binary + ".d";
@@ -215,7 +211,6 @@ async function cache({ nx, record, path }) {
   assert.notEqual(await build("changed", ["build"], "updated"), cold);
 }
 
-// @mara verifies REQ-BATCHING
 async function batch({ nx }) {
   const args = ["run-many", "-t", "check", "-p", "api", "model", "--output-style=static"];
   const first = await nx(args);
@@ -235,7 +230,6 @@ async function batch({ nx }) {
   ]);
 }
 
-// @mara verifies REQ-TEST-RUNNER
 async function test({ nx, record, path }) {
   const file = "rust/crates/api/src/lib.rs";
   const good = read(path(file));

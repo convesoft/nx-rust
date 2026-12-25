@@ -1,0 +1,25 @@
+name: Pinned Mara grammars
+description: >-
+  Fetches the grammars and test queries that `.mara/config.toml` pins, through
+  the cache of GitHub Actions. The jobs `build-lint-format` and
+  `contract-tests` of `.github/workflows/ci.yml` use it after `pnpm install`.
+runs:
+  using: composite
+  steps:
+    # Validation fails without the grammars that .mara/config.toml pins, and
+    # only `mara code add` downloads them. It needs no network for those that
+    # the cache holds, so an outage of their hosts does not fail the run.
+    - name: Cache the pinned Mara grammars and test queries
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cache/mara/grammars
+          ~/.cache/mara/tests
+        key: mara-grammars-${{ runner.os }}-${{ hashFiles('.mara/config.toml') }}
+        restore-keys: mara-grammars-${{ runner.os }}-
+    - name: Fetch the pinned Mara grammars
+      shell: bash
+      run: |
+        for language in typescript javascript yaml; do
+          pnpm mara code add "$language" || { sleep 20; pnpm mara code add "$language"; }
+        done

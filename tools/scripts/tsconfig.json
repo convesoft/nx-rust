@@ -6,5 +6,5 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "*.mts"]
 }

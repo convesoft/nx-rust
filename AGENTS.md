@@ -169,7 +169,7 @@ Durations are uncached runs on a 32-thread machine. Nx replays the result of an 
 - Run `verify:e2e` when behavior of the built plugin changed, and never at the same time as `test`.
 - For changed paths, `pnpm mara --no-daemon query view affected-tests --input path=<path>` lists the files that carry `@mara verifies` for the contracts of those paths.
 - When a change moves or removes tests or markers, compare the revisions with the `verification-changes` and `test-changes` views.
-- `test`, `test:files` and `verify:e2e` write the outcome of each test to a Vitest report, which `mara results read --reporter vitest` turns into evidence for the `tests-passed` gate ([Read the result of each test](nx-rust/docs/verification.mara.md#read-the-result-of-each-test)). CI does not evaluate the gate.
+- CI fails when a test that an accepted contract names with `@mara verifies` was skipped, failed or did not run, or when the marker belongs to no test ([Check the tests of every contract](nx-rust/docs/verification.mara.md#check-the-tests-of-every-contract)). Put the marker directly above a call of `it` or `test`: Mara also counts one inside a test's body for that test. To check the same locally, run `test` and then `verify:e2e` on the current source, then `node tools/scripts/contract-tests.mts`. It reads the reports of both suites. A run of `test:files` replaces the unit report, and a missing optional Cargo tool leaves tests skipped, so both make it fail.
 
 ## TypeScript and Nx
 
@@ -279,7 +279,7 @@ merges of pull requests on which both required checks passed, and no direct
 push. The required checks are the jobs named `Build, lint, test and format` and
 `End-to-end tests` in `.github/workflows/ci.yml`, so renaming either, or adding
 a job that must pass, means changing the branch protection as well. The
-build/lint/format job and the sharded unit-test jobs run behind
-`Build, lint, test and format`, and the end-to-end jobs for each toolchain run
+build/lint/format job, the sharded unit-test jobs and the job that checks the
+contracts' tests run behind `Build, lint, test and format`, and the end-to-end jobs for each toolchain run
 behind `End-to-end tests`; none of those underlying jobs is a required check
 itself.

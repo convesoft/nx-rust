@@ -33,20 +33,37 @@ The map counts links to static checks and tests. The second command locates
 the declarations for one contract. A link tells you where to look. Only a
 test run tells you whether a check passed.
 
+## Check the tests of every contract
+
+CI fails unless every test that an accepted contract names with
+`@mara verifies` ran and passed on that commit. It joins the results of the
+unit test shards and of the end-to-end run on stable Cargo. Contracts without
+such a marker are not judged. Run the same check after both suites:
+
+```sh
+pnpm nx test nx-rust
+pnpm nx e2e nx-rust-e2e
+node tools/scripts/contract-tests.mts
+```
+
+The output names each contract that did not pass, its test and the reason.
+Common reasons are a skipped test, a report of only some files, and a marker on
+a `describe`. Run both suites again after you edit the source: the script takes
+the reports in `dist/vitest` as results of the current commit.
+
 ## Read the result of each test
 
 Vitest writes the outcome and the line of each test to
 `dist/vitest/nx-rust.json`, and those of the end-to-end tests to
-`dist/vitest/nx-rust-e2e.json`. A run of a few files or of one shard reports
-only its own tests, so run the full suites first. Then ask Mara whether every
-test linked to a contract passed.
+`dist/vitest/nx-rust-e2e.json`. To see every test, linked or not, ask Mara for
+the view `test-execution`:
 
 ```sh
 candidate=$(git rev-parse HEAD)
 pnpm mara --no-daemon results read \
   dist/vitest/nx-rust.json dist/vitest/nx-rust-e2e.json \
   --reporter vitest --candidate "$candidate" --output dist/vitest/cases.json
-pnpm mara --no-daemon query gate tests-passed --id REQ-TEST-MODE-KEY \
+pnpm mara --no-daemon query view test-execution \
   --input candidate="$candidate" --input test_case=@dist/vitest/cases.json \
   --complete test_case
 ```
