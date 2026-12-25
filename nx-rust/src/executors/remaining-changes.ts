@@ -16,6 +16,7 @@ import {
 } from "./affected";
 import type { InputPlacement } from "./affected-inputs";
 import { projectsOfMembers, wideningContext } from "./affected-run";
+import { withoutManifestComments } from "./manifest-comments";
 import { type CoveragePaths, queryBaseline, reportedPathsProblem } from "./coverage-paths";
 
 /** What the check of a `--diff` collection reads besides the baseline and git. */
@@ -118,20 +119,21 @@ export function remainingChanges(
         ? []
         : [{ name, optedOut: false }];
     });
+    const widening = wideningContext({
+      context,
+      workspaceMembers: members,
+      workspaceFolder,
+      paths,
+      placement,
+      projects,
+      testTarget,
+      crates,
+      executables,
+    });
     const widened = widenSelection(
       expected,
-      changed.files,
-      wideningContext({
-        context,
-        workspaceMembers: members,
-        workspaceFolder,
-        paths,
-        placement,
-        projects,
-        testTarget,
-        crates,
-        executables,
-      }),
+      withoutManifestComments(changed.files, widening, { cwd, commits, upTo: "HEAD" }, env),
+      widening,
     );
     if (widened.kind === "full") return { reason: `${leaves} the full suite: ${widened.reason}` };
     for (const [name, selection] of widened.crates) {

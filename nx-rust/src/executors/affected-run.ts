@@ -41,6 +41,7 @@ import {
   targetRoots,
 } from "./coverage-paths";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
+import { withoutManifestComments } from "./manifest-comments";
 import { nxTaskFileParts, NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
 import { hashedModeProblem, recordSubset, type TestMode, testModeText } from "./test-mode";
@@ -172,23 +173,29 @@ export async function affectedSelection(
   const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
   const unread = reportedPathsProblem(report, changed.files, workspaceFolder, paths);
   if (unread !== undefined) return full(unread);
+  const widening = wideningContext({
+    context: first.context,
+    workspaceMembers,
+    workspaceFolder,
+    paths,
+    placement,
+    projects,
+    testTarget,
+    crates: members.map((member) => ({
+      name: member.prepared.crate ?? "",
+      optedOut: member.prepared.options.affectedTests === false,
+    })),
+    executables: mode.executables ?? [],
+  });
   const widened = widenSelection(
     report,
-    changed.files,
-    wideningContext({
-      context: first.context,
-      workspaceMembers,
-      workspaceFolder,
-      paths,
-      placement,
-      projects,
-      testTarget,
-      crates: members.map((member) => ({
-        name: member.prepared.crate ?? "",
-        optedOut: member.prepared.options.affectedTests === false,
-      })),
-      executables: mode.executables ?? [],
-    }),
+    withoutManifestComments(
+      changed.files,
+      widening,
+      { cwd, commits: usableCollections(report), upTo: "working tree" },
+      env,
+    ),
+    widening,
   );
   if (widened.kind === "full") return widened;
   if (!recordSubset(env, root, workspaceRoot, text)) {

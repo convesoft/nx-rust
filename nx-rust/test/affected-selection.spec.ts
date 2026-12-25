@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -26,6 +26,7 @@ import {
   runtimeContext,
   writeContextRecord,
 } from "../src/executors/baseline-context";
+import { withoutManifestComments } from "../src/executors/manifest-comments";
 import { toolchainCommand } from "../src/graph/inputs";
 import { hashedModeProblem, printedTestMode, recordSubset } from "../src/executors/test-mode";
 import { commitAll, gitIn, initGitRepository, writeBaseline } from "./harness";
@@ -628,6 +629,87 @@ describe("the changed files as git names them", () => {
       { path: "vendor/sub", submodule: true, added: false },
       { path: "a.rs", submodule: false, added: false },
     ]);
+  });
+});
+
+// @mara verifies REQ-SELECTION-SAFETY
+// @mara verifies ADR-MANIFEST-COMMENTS
+describe("comments of the root manifest", () => {
+  const manifest = '[workspace]\nmembers = ["crates/*"]\n\n[workspace.metadata.nx]\nlevel = 1\n';
+  const commented =
+    '# Members.\n[workspace]\nmembers = [\n  "crates/*", # all\n]\n\n[workspace.metadata]\nnx = { level = 1 }\n';
+  const files = ["rust/Cargo.toml", "rust/crates/app/Cargo.toml"];
+  let root: string;
+  let first: string;
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "nx-rust-manifest-")));
+    mkdirSync(join(root, "rust"));
+    writeFileSync(join(root, "rust/Cargo.toml"), manifest);
+    first = initGitRepository(root);
+  });
+
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  const kept = (
+    text: string | undefined,
+    options: { commits?: string[]; upTo?: "HEAD"; member?: string; declared?: boolean } = {},
+  ) => {
+    const file = join(root, "rust/Cargo.toml");
+    if (text === undefined) rmSync(file);
+    else writeFileSync(file, text);
+    const context = {
+      workspaceFolder: "rust",
+      members: [{ folder: options.member ?? "rust/crates/app" }],
+      declared: () => options.declared === true,
+    } as unknown as WideningContext;
+    return withoutManifestComments(
+      files,
+      context,
+      {
+        cwd: join(root, "rust"),
+        commits: options.commits ?? [first],
+        upTo: options.upTo ?? "working tree",
+      },
+      process.env,
+    );
+  };
+
+  it("leaves out the manifest where only comments and layout changed, but no other manifest", () => {
+    expect(kept(commented)).toEqual([files[1]]);
+  });
+
+  it("keeps the manifest where a value changed or a side cannot be read", () => {
+    for (const text of [
+      manifest.replace("1", "2"),
+      manifest.replace("1", "1.0"),
+      manifest.replace("crates/*", "libs/*"),
+      `${commented}key = `,
+      undefined,
+    ]) {
+      expect(kept(text)).toEqual(files);
+    }
+    expect(kept(commented, { commits: [first, "0".repeat(40)] })).toEqual(files);
+  });
+
+  it("keeps a manifest with a time, which the parser rounds", () => {
+    const at = (time: string) => `${manifest}times = [{ at = 2025-01-01T00:00:00.${time}Z }]\n`;
+    writeFileSync(join(root, "rust/Cargo.toml"), at("123456"));
+    const timed = commitAll(root, "add a time");
+    expect(kept(at("123457"), { commits: [timed] })).toEqual(files);
+  });
+
+  it("keeps the manifest of a package and one that fileInputs declares", () => {
+    expect(kept(commented, { member: "rust" })).toEqual(files);
+    expect(kept(commented, { declared: true })).toEqual(files);
+  });
+
+  it("compares every collection, with HEAD alone where asked", () => {
+    writeFileSync(join(root, "rust/Cargo.toml"), manifest.replace("1", "2"));
+    const second = commitAll(root, "change a value");
+    expect(kept(commented, { commits: [first, second] })).toEqual(files);
+    expect(kept(commented, { commits: [first], upTo: "HEAD" })).toEqual(files);
+    expect(kept(manifest, { commits: [second], upTo: "HEAD" })).toEqual([files[1]]);
   });
 });
 

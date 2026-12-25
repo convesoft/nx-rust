@@ -208,6 +208,9 @@ Each run of `test` in such a workspace is in one of two modes:
   with a binary also runs all tests of the crates that depend on it, because
   their tests may start the binary, unless
   [the baseline covers started binaries](ci.mara.md#coverage-of-started-binaries).
+  A change to only comments or layout of the workspace's root `Cargo.toml` runs
+  nothing more, unless that manifest is also a package. A test that reads the
+  text of the file needs it in `fileInputs`.
   A baseline collected with other features,
   another profile or triple, or other values of the task's environment inputs
   runs the full suite.
@@ -386,4 +389,5 @@ different baseline.
 Changes to build scripts, proc macros, toolchains, Cargo configuration, non-Rust
 inputs, or declared files run every test of the affected crates and their
 dependents. If the baseline or selection is unusable, the task runs the full
-suite.
+suite. A change to only comments or layout of the workspace's root manifest does
+not count, unless the manifest is also a package or `fileInputs` declares it.
