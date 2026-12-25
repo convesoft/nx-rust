@@ -228,11 +228,13 @@ export function withoutDeletedBinaries(
 /** The IDs that nextest gives the test binaries of a package. */
 function binaryIds(pkg: CargoPackage): Set<string> {
   return new Set(
-    pkg.targets.map(({ name, kind }) => {
-      if (kind.includes("test")) return `${pkg.name}::${name}`;
-      const other = ["bin", "example", "bench"].find((entry) => kind.includes(entry));
-      return other === undefined ? pkg.name : `${pkg.name}::${other}/${name}`;
-    }),
+    pkg.targets
+      .filter(({ kind }) => !kind.includes("custom-build"))
+      .map(({ name, kind }) => {
+        if (kind.includes("test")) return `${pkg.name}::${name}`;
+        const other = ["bin", "example", "bench"].find((entry) => kind.includes(entry));
+        return other === undefined ? pkg.name : `${pkg.name}::${other}/${name}`;
+      }),
   );
 }
 

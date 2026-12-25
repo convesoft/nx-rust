@@ -374,7 +374,10 @@ describe("selected tests whose binary is gone", () => {
           target("build-script-build", "custom-build"),
         ],
       },
-      { name: "tests-only", targets: [target("cli", "test")] },
+      {
+        name: "tests-only",
+        targets: [target("cli", "test"), target("build-script-build", "custom-build")],
+      },
       { name: "macros", targets: [target("macros", "proc-macro")] },
     ] as unknown as CargoPackage[];
     const select = (...binaries: string[]) => binaries.map((binary) => ({ binary, name: "works" }));
