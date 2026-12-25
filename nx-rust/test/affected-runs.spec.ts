@@ -147,6 +147,48 @@ describeWithNextest("affected runs with a report in hand", () => {
     );
   });
 
+  // @mara verifies REQ-TEST-MODE-KEY
+  it(
+    "fails the full suite on a broken test that a cached subset passed without",
+    async () => {
+      const fixture = new AffectedFixture();
+      try {
+        await fixture.baseline();
+        // Breaks double_works, which the report leaves out.
+        fixture.edit("rust/crates/basics/src/math.rs", (text) => text.replace("x * 2", "x * 5"));
+        fixture.report(
+          [{ path: "crates/basics/src/math.rs", tracked: true }],
+          [{ binary: "basics", test: "tests::triple_works" }],
+        );
+        const runMode = async (mode: string) => {
+          fixture.workspace.cargo.clear();
+          const env = fixture.env({ NX_RUST_TEST_MODE: mode });
+          const run = await runNx(fixture.workspace, ["run", "basics:test"], env);
+          return { ...run, calls: fixture.testCalls().map((args) => args.slice(0, 2).join(" ")) };
+        };
+
+        const subset = await runMode("affected");
+        expectStatus(subset, 0);
+        expect(subset.output).toContain("basics:test: nextest ran 1 test of basics");
+
+        const full = await runMode("full");
+        expect(full.calls).toContain("nextest run");
+        expectStatus(full, 1);
+        expect(full.output).toContain(
+          "basics:test: a test of basics failed: basics tests::double_works.",
+        );
+
+        // The subset stays cached for its own mode and baseline.
+        const again = await runMode("affected");
+        expectStatus(again, 0);
+        expect(again.calls).toEqual([]);
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT,
+  );
+
   // @mara verifies REQ-TEST-REPORTS
   it(
     "keeps a report without cases where no test is selected, which a cache hit puts over a full run's report",

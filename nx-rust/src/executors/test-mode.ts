@@ -276,6 +276,7 @@ export function printedTestMode(
  * Verifies every test mode hashed by Nx in this command matches the executor's `text`
  * (`REQ-TEST-MODE-KEY`); all evaluations count because Nx invokes the probe without task identity.
  */
+// @mara implements REQ-TEST-MODE-KEY
 export function hashedModeProblem(
   env: NodeJS.ProcessEnv,
   repositoryRoot: string,
