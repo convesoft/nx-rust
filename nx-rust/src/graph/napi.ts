@@ -109,7 +109,14 @@ export function napiInputs(root: string, napiCliNode: boolean, header?: string):
   return [
     ...(napiCliNode ? [{ externalDependencies: [napiCliPackage] }] : []),
     { env: "npm_new_version" },
-    { runtime: recordedInput(root, "napi-build", scriptInputCommand(napiCliScript, root)) },
+    {
+      runtime: recordedInput(
+        root,
+        "napi-build",
+        "napi cli",
+        scriptInputCommand(napiCliScript, root),
+      ),
+    },
     ...(header === undefined || isAbsolute(header)
       ? []
       : [{ fileset: `{workspaceRoot}/${header}`, includeIgnored: true as const }]),

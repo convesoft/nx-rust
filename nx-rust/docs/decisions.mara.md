@@ -129,7 +129,7 @@ We rejected custom hashing or learning inputs on a miss because Nx must select a
 
 Nx 24 hashes even an empty result from a killed shell. Require the plugin's probes to record completion for the current command before the executor can store a success. A second run of the probe cannot prove what happened during hashing. A custom hasher would make Nx select every task that uses it.
 
-Nx combines runtime inputs in the order of their commands. Start each probe's command alike wherever Node and the plugin are installed, so that checkouts with the same inputs get the same key.
+Nx combines runtime inputs in the order of their commands. Start each probe's command with a record named after the probe, not after its command, which names folders of the machine, so that checkouts with the same inputs get the same key.
 
 Nx 24 can hash a batch task again after the executor returns when a dependency in the batch misses. No executor can check that second result. Run tasks separately when a cached Cargo target depends on another target of the same executor. Leaving the consumer for a later batch would reuse the key from before the producer ran, even when the consumer reads the producer's output.
 

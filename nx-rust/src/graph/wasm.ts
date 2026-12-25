@@ -29,6 +29,7 @@ export function wasmInputs(
       runtime: recordedInput(
         root,
         "wasm-build",
+        "wasm-bindgen",
         [
           `{ cd ${shellQuote(workspaceRoot)} && wasm-bindgen --version; } 2>/dev/null || ${unrepeatableValue}`,
           ...presence,

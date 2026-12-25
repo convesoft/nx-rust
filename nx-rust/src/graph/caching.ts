@@ -488,7 +488,16 @@ export function configureCaching(
     target.inputs = [
       ...(baseInputs ?? [...(target.inputs ?? []), pluginVersionInput(context.plugin)]),
       ...(target.cache && (name === "build" || name === "doc")
-        ? [{ runtime: recordedInput(subject.root, name, artifactFoldersCommand(workspaceRoot)) }]
+        ? [
+            {
+              runtime: recordedInput(
+                subject.root,
+                name,
+                "artifact folders",
+                artifactFoldersCommand(workspaceRoot),
+              ),
+            },
+          ]
         : []),
       ...(name === "napi-build" ? napiInputs(subject.root, context.napiCliNode, header) : []),
       ...(name === "wasm-build" ? wasmInputs(workspaceRoot, subject.root) : []),

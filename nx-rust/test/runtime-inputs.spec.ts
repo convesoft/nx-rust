@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { failedInputWarnings } from "../src/executors/runtime-input-check";
 import { clippyConfigurationCommand } from "../src/graph/clippy-input";
 import { toolchainCommand, variablesEnd } from "../src/graph/inputs";
-import { shellQuote } from "../src/graph/artifact-kinds";
 import { inputRecordRoot, recordedInput, scriptInputCommand } from "../src/graph/script-input";
 import {
   expectStatus,
@@ -63,24 +62,23 @@ function evaluate(command: string, env: Record<string, string | undefined> = {})
 // Nx combines runtime inputs in the order of their commands, which begin with
 // the record's path.
 // @mara verifies ADR-DECLARED-INPUTS
-it("starts a runtime input alike wherever Node and the plugin are installed", () => {
-  const start = (node: string, plugin: string, file = "a.toml") => {
-    const command = scriptInputCommand(join(plugin, "src", "graph", "print.js"), file);
-    const moved = command.split(shellQuote(process.execPath)).join(shellQuote(node));
-    return recordedInput("rust", "build", moved, { node, plugin }).split("; ")[0];
-  };
-  const here = start("/usr/bin/node", "/work/one/node_modules/@convesoft/nx-rust");
-  expect(start("/opt/it's/node", "/home/it's/two/nx-rust")).toBe(here);
-  expect(start("/usr/bin/node", "/work/one/node_modules/@convesoft/nx-rust", "b.toml")).not.toBe(
-    here,
-  );
+it("starts a runtime input after its name, whatever folders its command names", () => {
+  const start = (name: string, command: string) =>
+    recordedInput("rust", "build", name, command).split("; ")[0];
+  expect(start("toolchain", "/one/rustc -V")).toBe(start("toolchain", "/two/rustc -V"));
+  expect(start("toolchain", "/one/rustc -V")).not.toBe(start("clippy", "/one/rustc -V"));
 });
 
 // @mara verifies REQ-TOOLCHAIN-KEY
 it("records completion after Clippy fails to enter a missing workspace", () => {
   const records = join(root, "repo", inputRecordRoot, "probe");
   mkdirSync(records, { recursive: true });
-  const command = recordedInput("rust", "lint", clippyConfigurationCommand("gone", ["here"]));
+  const command = recordedInput(
+    "rust",
+    "lint",
+    "clippy",
+    clippyConfigurationCommand("gone", ["here"]),
+  );
   const run = evaluate(command, { NX_RUST_COMMAND_ID: "probe" });
   expectStatus(run, 0);
   expect(run.stdout).toMatch(new RegExp(randomValue));

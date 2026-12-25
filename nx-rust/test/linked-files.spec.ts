@@ -236,36 +236,36 @@ it(
 );
 
 // Nx combines the runtime inputs of a task in the order of their commands,
-// which name the plugin's folder.
+// which name folders of the checkout and the plugin.
 // @mara verifies ADR-DECLARED-INPUTS
 it(
-  "gives the same keys wherever the plugin is installed",
+  "gives checkouts in different folders, each with its own plugin, the same keys",
   async () => {
     const pluginName = "@convesoft/nx-rust";
-    const workspace = FixtureWorkspace.create("subfolder-workspace", {
-      "config/linked.toml": "[env]\n",
-      // The fixtures name the plugin by its path.
-      "nx.json": (nxJson) => JSON.stringify({ ...JSON.parse(nxJson), plugins: [pluginName] }),
-    });
-    const installed = join(workspace.root, "node_modules", pluginName);
-    const plugin = realpathSync(installed);
     const keys = new Set<string>();
-    try {
-      link(workspace, ".cargo/config.toml", "config/linked.toml");
-      for (const folder of ["one", "two", "three", "four", "five"]) {
+    for (let checkout = 0; checkout < 5; checkout++) {
+      const workspace = FixtureWorkspace.create("subfolder-workspace", {
+        "config/linked.toml": '[env]\nCLIPPY_CONF_DIR = { value = "config", relative = true }\n',
+        // The fixtures name the plugin by its path.
+        "nx.json": (nxJson) => JSON.stringify({ ...JSON.parse(nxJson), plugins: [pluginName] }),
+      });
+      try {
+        link(workspace, ".cargo/config.toml", "config/linked.toml");
+        const installed = join(workspace.root, "node_modules", pluginName);
         // Beside the repository, where Nx does not see it.
-        const copy = join(workspace.root, "..", folder);
-        cpSync(plugin, copy, { recursive: true, verbatimSymlinks: true });
+        const copy = join(workspace.root, "..", "plugin");
+        cpSync(realpathSync(installed), copy, { recursive: true, verbatimSymlinks: true });
         rmSync(installed);
         symlinkSync(copy, installed, "dir");
         // In new plugin workers, which load the plugin from the new folder.
-        const hashes = await workspace.hashTasks(everyTask, { env: pluginWorkers });
+        const env = { ...pluginWorkers, CLIPPY_CONF_DIR: undefined };
+        const hashes = await workspace.hashTasks(everyTask, { env });
         keys.add(everyTask.map((task) => hashes[task].value).join(" "));
+      } finally {
+        workspace.remove();
       }
-      expect(keys.size).toBe(1);
-    } finally {
-      workspace.remove();
     }
+    expect(keys.size).toBe(1);
   },
   HARNESS_TIMEOUT,
 );

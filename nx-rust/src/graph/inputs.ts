@@ -224,7 +224,9 @@ export function targetInputs(
   const nonShellNames = context.nonShellNames.filter(
     (name) => nextest || !name.startsWith("NEXTEST_"),
   );
-  const probe = (command: string) => ({ runtime: recordedInput(subject.root, target, command) });
+  const probe = (name: string, command: string) => ({
+    runtime: recordedInput(subject.root, target, name, command),
+  });
   const after: Input[] = [
     ...(settings.featureUnification === "hakari"
       ? hackCrateInputs(settings, readsDigest)
@@ -240,9 +242,15 @@ export function targetInputs(
     ...environmentInputs(target),
     ...nonShellNames.map((env) => ({ env })),
     ...(target === "lint"
-      ? [probe(clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders))]
+      ? [
+          probe(
+            "clippy",
+            clippyConfigurationCommand(workspaceRoot, subject.workspace.clippyFolders),
+          ),
+        ]
       : []),
     probe(
+      "toolchain",
       toolchainCommand(
         workspaceRoot,
         subject.workspace.configuredTools ?? noConfiguredTools,
@@ -252,7 +260,7 @@ export function targetInputs(
       ),
     ),
     ...(target === "test" && settings.affectedTests === true
-      ? [probe(testModeCommand(workspaceRoot))]
+      ? [probe("test mode", testModeCommand(workspaceRoot))]
       : []),
     pluginVersionInput(context.plugin),
   ];
@@ -364,9 +372,11 @@ function linkedFileInputs(
     link.file,
     ...(link.digest === undefined ? [] : [link.digest]),
   );
+  // An included Cargo configuration file could be a tool's too.
+  const name = `${link.digest === undefined ? "tool" : "workspace"} link ${link.file}`;
   return [
     ...link.targets.map((path) => `{workspaceRoot}/${escapeGlob(path)}`),
-    ...(target === "fmt" ? [] : [{ runtime: recordedInput(subject.root, target, command) }]),
+    ...(target === "fmt" ? [] : [{ runtime: recordedInput(subject.root, target, name, command) }]),
   ];
 }
 
