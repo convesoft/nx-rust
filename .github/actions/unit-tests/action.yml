@@ -7,7 +7,7 @@ description: >-
   checkout, so that every shard runs identical setup steps.
 inputs:
   shard:
-    description: Jest shard specification passed to `--shard`, such as `1/4`.
+    description: Vitest shard specification passed to `--shard`, such as `1/4`.
     required: true
   timings:
     description: JSON object mapping spec paths to measured durations in milliseconds.
@@ -139,16 +139,16 @@ runs:
         NX_RUST_FAIL_ON_SKIPPED_TESTS: "true"
         SHARD: ${{ inputs.shard }}
         TIMINGS: ${{ inputs.timings }}
-        NX_RUST_JEST_TIMINGS_FILE: ${{ runner.temp }}/jest-timings-input.json
-        NX_RUST_JEST_TIMINGS_OUTPUT: ${{ runner.temp }}/jest-timings-shard.json
+        NX_RUST_TEST_TIMINGS_FILE: ${{ runner.temp }}/unit-test-timings-input.json
+        NX_RUST_TEST_TIMINGS_OUTPUT: ${{ runner.temp }}/unit-test-timings-shard.json
       run: |
-        printf '%s' "$TIMINGS" > "$NX_RUST_JEST_TIMINGS_FILE"
+        printf '%s' "$TIMINGS" > "$NX_RUST_TEST_TIMINGS_FILE"
         pnpm nx test @convesoft/nx-rust --skip-nx-cache --shard="$SHARD"
     - name: Emit measured timings
       id: emit-timings
       shell: bash
       env:
-        TIMINGS_OUTPUT: ${{ runner.temp }}/jest-timings-shard.json
+        TIMINGS_OUTPUT: ${{ runner.temp }}/unit-test-timings-shard.json
       run: |
         if [ -f "$TIMINGS_OUTPUT" ]; then
           printf 'timings=%s\n' "$(tr -d '\r\n' < "$TIMINGS_OUTPUT")" >> "$GITHUB_OUTPUT"

@@ -3,7 +3,7 @@ skip = [
   "* {--help,-h,--version,-V}",
   "nx {show,graph,watch,format:check}",
   "nx {--watch,--watch=true}",
-  "jest {--watch,--watchAll,--watch=true,--watchAll=true}",
+  "vitest {watch,dev,--watch,--watch=true}",
   "nx local-registry",
   "nx *:local-registry",
 ]
@@ -13,7 +13,7 @@ shared = [
   "cargo nextest run",
   "cargo affected collect",
   "pnpm lint",
-  "jest",
+  "vitest",
   "nx {build,test,lint,check,typecheck,e2e,run-many,affected}",
   "nx *:{build,test,lint,check,typecheck,e2e}",
   "nx *:{build,test,lint,check,typecheck,e2e}:*",
