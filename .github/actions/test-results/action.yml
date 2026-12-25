@@ -29,4 +29,5 @@ runs:
         path: ${{ runner.temp }}/${{ inputs.name }}.json
         if-no-files-found: error
         overwrite: true
-        retention-days: 7
+        # As long as GitHub lets failed jobs be repeated.
+        retention-days: 30

@@ -48,3 +48,5 @@ A scratch Mara project with two linked contracts, one contract that only `enforc
 - `test`: 1,250 passed and 26 skipped, on a machine without the optional tools. `verify:e2e`: 23 passed. `check` and `check:assumptions` passed.
 - `node tools/scripts/contract-tests.mts` on these reports: 64 of 73 contracts pass in 1.8 s. The other nine fail, each only for tests skipped on this machine. CI installs the tools and skips nothing.
 - The workflow itself, with all 73 contracts, is covered by CI on the pull request.
+
+Review follow-up: the results are kept for 30 days, as long as GitHub lets failed jobs be repeated. AGENTS.md says that Mara also counts a marker inside a test's body, which the gate therefore does not reject.

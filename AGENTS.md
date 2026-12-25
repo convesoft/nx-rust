@@ -169,7 +169,7 @@ Durations are uncached runs on a 32-thread machine. Nx replays the result of an 
 - Run `verify:e2e` when behavior of the built plugin changed, and never at the same time as `test`.
 - For changed paths, `pnpm mara --no-daemon query view affected-tests --input path=<path>` lists the files that carry `@mara verifies` for the contracts of those paths.
 - When a change moves or removes tests or markers, compare the revisions with the `verification-changes` and `test-changes` views.
-- CI fails when a test that an accepted contract names with `@mara verifies` was skipped, failed or did not run, or when the marker does not sit directly above a call of `it` or `test` ([Check the tests of every contract](nx-rust/docs/verification.mara.md#check-the-tests-of-every-contract)). To check the same locally, run `test` and then `verify:e2e` on the current source, then `node tools/scripts/contract-tests.mts`. It reads the reports of both suites. A run of `test:files` replaces the unit report, and a missing optional Cargo tool leaves tests skipped, so both make it fail.
+- CI fails when a test that an accepted contract names with `@mara verifies` was skipped, failed or did not run, or when the marker belongs to no test ([Check the tests of every contract](nx-rust/docs/verification.mara.md#check-the-tests-of-every-contract)). Put the marker directly above a call of `it` or `test`: Mara also counts one inside a test's body for that test. To check the same locally, run `test` and then `verify:e2e` on the current source, then `node tools/scripts/contract-tests.mts`. It reads the reports of both suites. A run of `test:files` replaces the unit report, and a missing optional Cargo tool leaves tests skipped, so both make it fail.
 
 ## TypeScript and Nx
 
