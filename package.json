@@ -4,7 +4,9 @@
   "private": true,
   "license": "MIT OR Apache-2.0",
   "scripts": {
-    "lint": "nx run-many -t lint"
+    "lint": "nx run-many -t lint",
+    "check": "nx run-many -t build lint && nx format:check --all",
+    "check:assumptions": "mara --no-daemon schema validate && mara --no-daemon project validate && zban check"
   },
   "dependencies": {
     "@nx/devkit": "24.0.6",

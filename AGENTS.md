@@ -146,6 +146,31 @@ List new user topics in `nx-rust/docs/index.mara.md` and the root `README.md`.
 Keep the npm page in `nx-rust/README.md` short and use absolute links.
 Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
+## Commands
+
+[t3.json](t3.json) registers these commands for agents and skills. Change it with `/set-up-project-commands`. Run `pnpm install --frozen-lockfile` once in a fresh worktree.
+
+Build with `pnpm nx build nx-rust`, which writes `dist/nx-rust`.
+
+| Name                | Tools and environment                                                                     | Duration          | Tests run                                                 | Report format and path if any                            |
+| ------------------- | ----------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------- | -------------------------------------------------------- |
+| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.             | 3 min 42 s        | 1,249 Jest cases, and 22 skipped on the measured machine. | None.                                                    |
+| `test:files`        | The unit test files that you pass as arguments, as path patterns.                         | 8 s for two files | Those of the files.                                       | None.                                                    |
+| `check`             | Build, lint, types and formatting.                                                        | 10 s              | None.                                                     | None.                                                    |
+| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara). | 3 s               | None.                                                     | None.                                                    |
+| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.     | 23 s              | Four feature drives.                                      | `report.json` in the directory printed after `Evidence`. |
+| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                    | 36 s              | 23 Jest cases.                                            | None.                                                    |
+
+Durations are uncached runs on a 32-thread machine. Nx replays the result of an unchanged `test`, `check` or `verify:e2e`.
+
+## Verification
+
+- Drive the built plugin with [verify-nx-rust](.agents/skills/verify-nx-rust/SKILL.md) after a change to project discovery, cached artifacts, task batching or Rust test execution.
+- Run `verify:e2e` when behavior of the built plugin changed, and never at the same time as `test`.
+- For changed paths, `pnpm mara --no-daemon query view affected-tests --input path=<path>` lists the files that carry `@mara verifies` for the contracts of those paths.
+- When a change moves or removes tests or markers, compare the revisions with the `verification-changes` and `test-changes` views.
+- The `tests-passed` gate has no evidence here: Mara reads no Jest reports.
+
 ## TypeScript and Nx
 
 - The workspace uses pnpm and Nx 24. The plugin is a CommonJS package built with
@@ -207,12 +232,38 @@ For a quick check with the built plugin, real Nx and Cargo, use [verify-nx-rust]
   runs it, before you report it done:
   `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT -u CODEX_THREAD_ID CI=true GITHUB_ACTIONS=true pnpm nx test nx-rust --testPathPatterns=<file>`.
 
-## Commits
+## Delegation
+
+Defaults for the children that this project's threads start, under the names `orchestrator_capabilities` lists. A model or reasoning level named in the request overrides them. Keep three different models in the reviewer, second opinion and fallback rows, and different vendors in the first two.
+
+| Child                   | Provider and model          | Reasoning level |
+| ----------------------- | --------------------------- | --------------- |
+| Worker                  | Claude `claude-opus-5-6`    | `medium`        |
+| Reviewer                | Codex `gpt-6.3-astra`       | `high`          |
+| Explorer (read-only)    | Claude `claude-sonnet-5-6`  | `low`           |
+| Second opinion or judge | Antigravity `gemini-4-neon` | `high`          |
+| Fallback                | Claude `claude-fable-5-2`   | `medium`        |
+
+## Git & hand-in
 
 Use Conventional Commits without a scope (`<type>: <imperative summary>`), and add a
 `Refs: nxr-xxxxxx` footer naming the issue(s) involved. Mark breaking changes
 with `!`. Commit changed issue files, including moves into `.zban/archive/`,
 together with the work they describe.
+
+Default hand-in: a pull request to `main` that merges by squash auto-merge. You may push your issue branch, open its pull request and enable auto-merge without asking. Follow each pull request through merge.
+
+1. Cut one branch per issue from `origin/main`.
+2. When the checks for the change pass, push and open the pull request.
+3. Get an independent review of the pushed head, by the reviewer in [Delegation](#delegation). Review against the issue, the Mara items it names and this file. Report only defects with a concrete impact.
+4. When the review clears the change, enable squash auto-merge (`gh pr merge --auto --squash`). GitHub merges it when both required checks pass, even if the branch is behind `main`.
+
+- Every pushed head gets a review, as in step 3. Exempt: a pull request that changes only `.zban/`.
+- Sensitive paths, where any change gets `thermo-nuclear-review`: `.github/workflows/`, `.github/actions/`, `nx-rust/src/graph/`, `nx-rust/src/release/` and `nx-rust/src/executors/release-publish/`.
+- Disable auto-merge before you push an edit, and when a required check fails or the branch conflicts. After an edit, repeat steps 2 to 4 for the new head.
+- Merge `main` into your branch only to resolve a conflict or to use a change from it. A clean update restarts neither the local checks nor the review.
+- Never amend or force-push a pushed branch. Never bypass required checks. Auto-merge covers pull requests only: publish a release only when the user asks.
+- Temporary files: never hard-code `/tmp`. Use `$TMPDIR` when it is writable and disk-backed, otherwise `$HOME/.tmp` with mode `0700`. Create scratch directories with `mktemp -d "$TMPDIR/agent.XXXXXXXX"` and remove your own files when done.
 
 Pull requests are squash-merged, one issue per pull request, and only once CI
 is green. The title follows the commit format above and becomes the commit
