@@ -9,6 +9,13 @@ const { availableParallelism } = require("node:os");
  */
 const maxWorkers = 3;
 
+const extraReporters = [
+  ...(process.env.NX_RUST_JEST_TIMINGS_OUTPUT ? ["<rootDir>/jest.timings-reporter.cjs"] : []),
+  ...(process.env.NX_RUST_FAIL_ON_SKIPPED_TESTS === "true"
+    ? ["<rootDir>/jest.skipped-tests-reporter.cjs"]
+    : []),
+];
+
 module.exports = {
   displayName: "@convesoft/nx-rust",
   preset: "../jest.preset.js",
@@ -17,9 +24,7 @@ module.exports = {
   globalSetup: "<rootDir>/test/harness/global-setup.ts",
   globalTeardown: "<rootDir>/test/harness/global-teardown.ts",
   testSequencer: "<rootDir>/jest.sequencer.cjs",
-  ...(process.env.NX_RUST_JEST_TIMINGS_OUTPUT
-    ? { reporters: ["default", "<rootDir>/jest.timings-reporter.cjs"] }
-    : {}),
+  ...(extraReporters.length > 0 ? { reporters: ["default", ...extraReporters] } : {}),
   transform: {
     "^.+\\.[tj]s$": ["ts-jest", { tsconfig: "<rootDir>/tsconfig.spec.json" }],
   },

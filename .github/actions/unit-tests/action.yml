@@ -123,9 +123,12 @@ runs:
         echo "NX_RUST_TEST_CARGO_AFFECTED=$RUNNER_TEMP/cargo-affected/bin" >> "$GITHUB_ENV"
     - shell: bash
       run: pnpm install --frozen-lockfile
+    # Every optional tool is installed above, so a skipped test means that
+    # one is missing: NX_RUST_FAIL_ON_SKIPPED_TESTS makes the run fail then.
     - name: Run unit test shard ${{ inputs.shard }}
       shell: bash
       env:
+        NX_RUST_FAIL_ON_SKIPPED_TESTS: "true"
         SHARD: ${{ inputs.shard }}
         TIMINGS: ${{ inputs.timings }}
         NX_RUST_JEST_TIMINGS_FILE: ${{ runner.temp }}/jest-timings-input.json

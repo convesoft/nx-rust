@@ -15,7 +15,9 @@ tests publish to local registries. The end-to-end suite installs the built npm
 package in a fresh workspace and runs Nx against it.
 
 Tests that need nextest, cargo-affected, cargo-hakari, or wasm-bindgen can skip
-locally. CI supplies the tools and runs on Linux. The end-to-end jobs cover
+locally. CI supplies the tools and runs on Linux. It sets
+`NX_RUST_FAIL_ON_SKIPPED_TESTS=true`, with which a unit test run fails and
+names each skipped test. The end-to-end jobs cover
 stable Cargo and 1.91.0. [macOS coverage is pending](decisions.mara.md#risks).
 
 ## Find a check
