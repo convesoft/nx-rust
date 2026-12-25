@@ -775,6 +775,7 @@ describe("the test mode between hashing and the run", () => {
     expect(hashedModeProblem(env, root, "rust", `affected:${commitA}`)).toBeUndefined();
   });
 
+  // @mara verifies REQ-TEST-MODE-KEY
   it("refuses a selection where the baseline changed after hashing", () => {
     writeBaseline(join(root, "rust"), [commitA]);
     printedTestMode(env, root, "rust");

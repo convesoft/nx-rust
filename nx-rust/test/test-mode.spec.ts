@@ -383,6 +383,7 @@ const withNextest = nextestInstalled();
 const describeWithNextest = withNextest ? describe : describe.skip;
 
 describeWithNextest("test modes through Nx", () => {
+  // @mara verifies REQ-TEST-MODE-KEY
   it(
     "says which suite runs and why, and restores a result only for the same mode and baseline",
     async () => {
