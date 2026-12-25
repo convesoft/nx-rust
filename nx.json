@@ -31,7 +31,8 @@
         "^production",
         { "externalDependencies": ["vitest"] },
         "rustToolchains",
-        { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" }
+        { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" },
+        { "runtime": "cat \"${NX_RUST_TEST_TIMINGS_FILE:-/dev/null}\"" }
       ]
     },
     "e2e": {

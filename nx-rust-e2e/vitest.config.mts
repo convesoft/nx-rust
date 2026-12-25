@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // Vitest's default leaves out files named only `test.ts` or `spec.ts`.
+    include: ["**/{*.,}{test,spec}.?(c|m)[jt]s?(x)"],
     globals: true,
     environment: "node",
     pool: "forks",

@@ -29,3 +29,5 @@ The `tests-passed` gate in CI is a separate change.
 - Both reports go to `dist/vitest`, with the line of each test. Mara reads 1,299 cases, and 58 of 79 contracts pass `tests-passed` on a machine that skips 26 tests. Of the others, 9 have a skipped test there, 6 have a marker in `verify.cjs` and 6 decisions have no linked test.
 
 Checks: the full unit suite (1,250 passed, 26 skipped for missing tools), the end-to-end suite (23 passed), `check`, `check:assumptions`, `verification-changes` and `test-changes` against a86dc40 (both `complete`, nothing lost). The four shards, with and without a timing profile, ran 88 files, each once. The skip guard failed a run and named the test, and passed with `-t` and without skips. CI on the pull request covers the skipped tests.
+
+Review follow-up: files named only `test.ts` or `spec.ts` run again, as on Jest. A test without a function, which Vitest takes for `todo`, fails a run with the skip guard. The timing profile's contents are part of the cache key of `test`. Each was checked with a probe file or profile. On the first CI run, the four shards passed 1,277 unit cases, as many as Jest on a86dc40.

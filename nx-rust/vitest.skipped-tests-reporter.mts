@@ -13,7 +13,8 @@ function skippedTestsError(tests: { file: string; name: string }[]): string | un
  * Vitest reporter that fails the run and names each skipped test. CI turns it
  * on with `NX_RUST_FAIL_ON_SKIPPED_TESTS`, because it installs every tool
  * whose absence skips tests. Vitest reports the tests that `-t` leaves out as
- * skipped too, so a run with a name filter is not checked.
+ * skipped too, so a run with a name filter is not checked. Tests without a
+ * function, which Vitest takes for `todo`, count as skipped.
  */
 export class SkippedTestsReporter implements Reporter {
   private filtered = false;
@@ -27,9 +28,10 @@ export class SkippedTestsReporter implements Reporter {
       return;
     }
     const skipped = modules.flatMap((module) =>
-      [...module.children.allTests("skipped")]
-        .filter((test) => test.options.mode !== "todo")
-        .map((test) => ({ file: module.relativeModuleId, name: test.fullName })),
+      [...module.children.allTests("skipped")].map((test) => ({
+        file: module.relativeModuleId,
+        name: test.fullName,
+      })),
     );
     const error = skippedTestsError(skipped);
     if (error !== undefined) {
