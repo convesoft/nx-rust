@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { join, sep } from "node:path";
 import { shellQuote } from "./artifact-kinds";
 import { commandIdVariable } from "./lockfile-task";
 import type { InferredTargetName } from "./targets";
@@ -12,11 +13,27 @@ export const inputAssignment = "nx_rust_input=";
 const recordPrefix = `${inputAssignment}"$PWD/${inputRecordRoot}/$${commandIdVariable}/`;
 const recordSuffix = `; printf '%s\\n' 'nx-rust input complete' >&2 && if [ -n "$${commandIdVariable}" ]; then printf x >> "$nx_rust_input"; fi`;
 
+const installation = { node: process.execPath, plugin: join(__dirname, "..", "..") };
+
+// Nx combines the hashes of runtime inputs in the order of their commands. The
+// record's key comes first in the command, so it leaves out where Node and the
+// plugin are installed: another checkout must get the same order.
 // @mara implements ADR-DECLARED-INPUTS
 // @mara implements REQ-TOOLCHAIN-KEY
-export function recordedInput(root: string, target: InferredTargetName, command: string): string {
+export function recordedInput(
+  root: string,
+  target: InferredTargetName,
+  command: string,
+  { node, plugin }: typeof installation = installation,
+): string {
+  const quoted = (path: string) => shellQuote(path).slice(0, -1);
+  const shared = command
+    .split(quoted(`${plugin}${sep}`))
+    .join("'plugin/")
+    .split(shellQuote(node))
+    .join("'node'");
   const key = createHash("sha256")
-    .update(JSON.stringify([root, target, command]))
+    .update(JSON.stringify([root, target, shared]))
     .digest("hex");
   return `${recordPrefix}${key}"; ${command}${recordSuffix}`;
 }

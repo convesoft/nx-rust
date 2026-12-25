@@ -1,10 +1,20 @@
-import { lutimesSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  lutimesSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import {
   expectStatus,
   type FileChanges,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
+  pluginWorkers,
   runNx,
   taskCalls,
 } from "./harness";
@@ -218,6 +228,41 @@ it(
           "api:build",
         );
       }
+    } finally {
+      workspace.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
+);
+
+// Nx combines the runtime inputs of a task in the order of their commands,
+// which name the plugin's folder.
+// @mara verifies ADR-DECLARED-INPUTS
+it(
+  "gives the same keys wherever the plugin is installed",
+  async () => {
+    const pluginName = "@convesoft/nx-rust";
+    const workspace = FixtureWorkspace.create("subfolder-workspace", {
+      "config/linked.toml": "[env]\n",
+      // The fixtures name the plugin by its path.
+      "nx.json": (nxJson) => JSON.stringify({ ...JSON.parse(nxJson), plugins: [pluginName] }),
+    });
+    const installed = join(workspace.root, "node_modules", pluginName);
+    const plugin = realpathSync(installed);
+    const keys = new Set<string>();
+    try {
+      link(workspace, ".cargo/config.toml", "config/linked.toml");
+      for (const folder of ["one", "two", "three", "four", "five"]) {
+        // Beside the repository, where Nx does not see it.
+        const copy = join(workspace.root, "..", folder);
+        cpSync(plugin, copy, { recursive: true, verbatimSymlinks: true });
+        rmSync(installed);
+        symlinkSync(copy, installed, "dir");
+        // In new plugin workers, which load the plugin from the new folder.
+        const hashes = await workspace.hashTasks(everyTask, { env: pluginWorkers });
+        keys.add(everyTask.map((task) => hashes[task].value).join(" "));
+      }
+      expect(keys.size).toBe(1);
     } finally {
       workspace.remove();
     }
