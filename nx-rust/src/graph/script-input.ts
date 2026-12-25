@@ -12,11 +12,20 @@ export const inputAssignment = "nx_rust_input=";
 const recordPrefix = `${inputAssignment}"$PWD/${inputRecordRoot}/$${commandIdVariable}/`;
 const recordSuffix = `; printf '%s\\n' 'nx-rust input complete' >&2 && if [ -n "$${commandIdVariable}" ]; then printf x >> "$nx_rust_input"; fi`;
 
+// Nx combines the hashes of runtime inputs in the order of their commands, which
+// name folders of the checkout, Node and the plugin. The record's key comes first
+// in the command and depends only on `name`, unique among the target's probes, so
+// that every checkout gets the same order.
 // @mara implements ADR-DECLARED-INPUTS
 // @mara implements REQ-TOOLCHAIN-KEY
-export function recordedInput(root: string, target: InferredTargetName, command: string): string {
+export function recordedInput(
+  root: string,
+  target: InferredTargetName,
+  name: string,
+  command: string,
+): string {
   const key = createHash("sha256")
-    .update(JSON.stringify([root, target, command]))
+    .update(JSON.stringify([root, target, name]))
     .digest("hex");
   return `${recordPrefix}${key}"; ${command}${recordSuffix}`;
 }
@@ -45,12 +54,12 @@ export const unrepeatableValue = [
   `if [ -n "$${commandIdVariable}" ]; then echo "$${commandIdVariable}"; else ${shellQuote(process.execPath)} -p 'require("node:crypto").randomUUID()' || exit 1; fi; }`,
 ].join(" ");
 
-// Runs a plugin Node script with a repo-relative argument (paths stay out of keys since Nx hashes stdout only).
+// Runs a plugin Node script with repo-relative arguments (paths stay out of keys since Nx hashes stdout only).
 // On failure prints failedInputLine + unrepeatableValue, always exiting 0.
 // @mara implements REQ-INPUT-FILES
-export function scriptInputCommand(script: string, argument: string): string {
+export function scriptInputCommand(script: string, ...args: string[]): string {
   return [
-    `{ ${shellQuote(process.execPath)} ${shellQuote(script)} ${shellQuote(argument)} 2>&"\${${inputErrorsVariable}:-3}" || { echo; echo ${shellQuote(failedInputLine)}; ${unrepeatableValue}; }; } 3>/dev/null`,
+    `{ ${shellQuote(process.execPath)} ${[script, ...args].map((arg) => shellQuote(arg)).join(" ")} 2>&"\${${inputErrorsVariable}:-3}" || { echo; echo ${shellQuote(failedInputLine)}; ${unrepeatableValue}; }; } 3>/dev/null`,
     "true",
   ].join("; ");
 }

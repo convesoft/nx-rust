@@ -37,13 +37,10 @@ import {
 // - files that Nx ignores, and Cargo, Clippy and rustfmt settings above the
 //   repository or in the user's folders (REQ-INPUT-FILES, RISK-HOST-ENVIRONMENT)
 // - variables that nothing declares (REQ-ENV-ALLOWLIST)
-// - an edit to the file behind a linked .cargo/config.toml, a wrong hit that
-//   nxr-j675ja tracks: give the table a setting linkedConfig with the values
-//   "a" and "b", and tools/cargo.toml that value, once it is fixed
 
 // With both walks, each setting has an edit after which cargo gave some task
 // another result, measured by running cargo in every state.
-const defaultSeeds = [20270001, 20270020];
+const defaultSeeds = [20270237, 20270310];
 
 /** mulberry32, as in dotenv-equivalence.spec.ts. */
 function random(seed: number): () => number {
@@ -94,6 +91,7 @@ const table = {
   backendConfig: ["none", "rustflags", "env", "include"],
   includedConfig: ["env", "rustflags"],
   rootConfig: ["none", "rustflags", "env", "legacy env", "link"],
+  linkedConfig: ["a", "b"], // nxr-j675ja
   // Clippy's and rustfmt's (nxr-rpcfg4, nxr-wdj7bz).
   clippyConfig: ["none", "workspace", "hidden file", "crate", "link to strict", "link to lax"],
   clippyThreshold: ["2", "3"],
@@ -349,7 +347,7 @@ mod tests {
     // Tool configuration that the links and CLIPPY_CONF_DIR name.
     "tools/strict/clippy.toml": `too-many-arguments-threshold = ${s.clippyThreshold}\n`,
     "tools/lax/clippy.toml": "too-many-arguments-threshold = 9\n",
-    "tools/cargo.toml": configured("linked"), // nxr-j675ja
+    "tools/cargo.toml": configured(`linked ${s.linkedConfig}`),
     "tools/narrow.toml": `max_width = ${s.rustfmtWidth}\n`,
     "tools/wide.toml": "max_width = 110\n",
   };

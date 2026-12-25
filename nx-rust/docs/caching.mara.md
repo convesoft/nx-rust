@@ -496,6 +496,22 @@ Cargo homes can share cached results. On a hit, Nx replays the
   restarts it. Redirections in the root `Cargo.toml` or in a
   `.cargo/config.toml` that Nx reads are followed at once.
 
+### Linked configuration
+
+A Cargo configuration file that Nx sees, a file that it includes, a
+`rust-toolchain.toml` or a manifest of the workspace can be a symbolic link,
+for example to settings that several repositories share. Each cached task of
+the workspace reads through such a link on every cache lookup, so an edit to
+the file behind it runs the task again. This also covers a file that Nx
+ignores or that lies outside the repository, but `nx affected` cannot see an
+edit there, so run the tasks directly with `nx run-many`. With the daemon, the
+project graph is then older than the file: the tasks run without the cache and
+warn until you run `nx reset` or change a file that Nx sees.
+
+If Nx ignores the link itself, or `.cargo` is a linked folder, the
+[warning about unhashed configuration](#cargo-configuration-that-nx-does-not-hash)
+applies.
+
 ### Unhashed Clippy configuration
 
 Unless you set `CLIPPY_CONF_DIR` in the environment or Cargo's `[env]`,
@@ -835,6 +851,12 @@ path dependencies and local replacements of all Cargo members, including
 members ignored by Nx or excluded by the plugin entry. Include their declared
 inputs and follow normal and build path dependencies beyond the workspace.
 For crates Nx cannot see, include the variables and commands that Cargo reports.
+
+When Nx sees a symlink in place of a Cargo configuration file, an included
+one, a toolchain file or a manifest of the workspace, read through the link
+at each cache lookup of the workspace's targets, and declare every visible file
+and link behind it for `nx affected`. Restore no result while the content differs
+from the one that the project graph was created with.
 
 If Cargo cannot report a path dependency reached only through ignored or
 excluded members, leave the affected workspace's targets that would read

@@ -59,11 +59,26 @@ function evaluate(command: string, env: Record<string, string | undefined> = {})
   });
 }
 
+// Nx combines runtime inputs in the order of their commands, which begin with
+// the record's path.
+// @mara verifies ADR-DECLARED-INPUTS
+it("starts a runtime input after its name, whatever folders its command names", () => {
+  const start = (name: string, command: string) =>
+    recordedInput("rust", "build", name, command).split("; ")[0];
+  expect(start("toolchain", "/one/rustc -V")).toBe(start("toolchain", "/two/rustc -V"));
+  expect(start("toolchain", "/one/rustc -V")).not.toBe(start("clippy", "/one/rustc -V"));
+});
+
 // @mara verifies REQ-TOOLCHAIN-KEY
 it("records completion after Clippy fails to enter a missing workspace", () => {
   const records = join(root, "repo", inputRecordRoot, "probe");
   mkdirSync(records, { recursive: true });
-  const command = recordedInput("rust", "lint", clippyConfigurationCommand("gone", ["here"]));
+  const command = recordedInput(
+    "rust",
+    "lint",
+    "clippy",
+    clippyConfigurationCommand("gone", ["here"]),
+  );
   const run = evaluate(command, { NX_RUST_COMMAND_ID: "probe" });
   expectStatus(run, 0);
   expect(run.stdout).toMatch(new RegExp(randomValue));

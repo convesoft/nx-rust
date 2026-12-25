@@ -476,10 +476,10 @@ export function configureCaching(
     }
     const baseInputs =
       name === "lockfile"
-        ? lockfileInputs(subject, context)
+        ? lockfileInputs(name, subject, context)
         : name === "hakari-check"
           ? [
-              ...lockfileInputs(subject, context),
+              ...lockfileInputs(name, subject, context),
               ...(settings.hakari === undefined
                 ? []
                 : [`{workspaceRoot}/${settings.hakari.configFile}`]),
@@ -488,7 +488,16 @@ export function configureCaching(
     target.inputs = [
       ...(baseInputs ?? [...(target.inputs ?? []), pluginVersionInput(context.plugin)]),
       ...(target.cache && (name === "build" || name === "doc")
-        ? [{ runtime: recordedInput(subject.root, name, artifactFoldersCommand(workspaceRoot)) }]
+        ? [
+            {
+              runtime: recordedInput(
+                subject.root,
+                name,
+                "artifact folders",
+                artifactFoldersCommand(workspaceRoot),
+              ),
+            },
+          ]
         : []),
       ...(name === "napi-build" ? napiInputs(subject.root, context.napiCliNode, header) : []),
       ...(name === "wasm-build" ? wasmInputs(workspaceRoot, subject.root) : []),
