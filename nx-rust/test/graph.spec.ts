@@ -575,13 +575,13 @@ function metadataFolders(calls: CargoCall[]): string[] {
   return calls.map((call) => call.cwd);
 }
 
-// @mara verifies REQ-INFERRED-PROJECTS
-// @mara verifies REQ-MULTI-WORKSPACE
-// @mara verifies REQ-CROSS-WORKSPACE-DEPS
-// @mara verifies REQ-DEPENDENCY-EDGES
-// @mara verifies ADR-METADATA-NO-DEPS
-// @mara verifies ADR-ALL-DEP-KINDS
 describe("projects and edges of each fixture", () => {
+  // @mara verifies REQ-INFERRED-PROJECTS
+  // @mara verifies REQ-MULTI-WORKSPACE
+  // @mara verifies REQ-CROSS-WORKSPACE-DEPS
+  // @mara verifies REQ-DEPENDENCY-EDGES
+  // @mara verifies ADR-METADATA-NO-DEPS
+  // @mara verifies ADR-ALL-DEP-KINDS
   it.each(fixtures)(
     "%s has a project per crate and per workspace, with an edge per path dependency, and reads each workspace with one cargo call",
     async (fixture) => {
@@ -642,11 +642,11 @@ describe("edges to crates with a project behind crates without one", () => {
   );
 });
 
-// @mara verifies REQ-WORKSPACE-PROJECT
 describe("the workspace project at the root of the Nx workspace", () => {
   const rootPackage = (extra: object = {}) =>
     `${JSON.stringify({ name: "root-pkg", private: true, ...extra })}\n`;
 
+  // @mara verifies REQ-WORKSPACE-PROJECT
   it.each<[string, FileChanges, string]>([
     [
       "without a root project.json, an nx key or a workspace pattern",
@@ -688,8 +688,8 @@ describe("the workspace project at the root of the Nx workspace", () => {
   );
 });
 
-// @mara verifies REQ-PROJECT-NAMES
 describe("name collisions", () => {
+  // @mara verifies REQ-PROJECT-NAMES
   it(
     "fail graph creation for two crates with one name, naming both manifests and the remedies",
     async () => {
@@ -722,6 +722,7 @@ describe("name collisions", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-PROJECT-NAMES
   it(
     "fail graph creation for a workspace project named like a crate",
     async () => {
@@ -741,6 +742,7 @@ describe("name collisions", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-PROJECT-NAMES
   it.each([["a crate", "api"]])(
     "leave a collision of %s with a JS project to Nx's own error",
     async (_kind, name) => {

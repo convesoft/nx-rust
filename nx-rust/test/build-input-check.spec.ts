@@ -94,7 +94,6 @@ function read(workspace: FixtureWorkspace, path: string): string {
   return readFileSync(join(workspace.root, path), "utf8");
 }
 
-// @mara verifies REQ-BUILD-INPUT-CHECK
 describe("the check of a build's dependency files", () => {
   it(
     "fails no build of the fixture declared-files, whose crates read only files their inputs cover",
@@ -108,6 +107,7 @@ describe("the check of a build's dependency files", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-BUILD-INPUT-CHECK
   it(
     "fails a build that read undeclared files, runs and fails again, replays the failure with NX_CACHE_FAILURES, and passes with the line it shows",
     async () => {
@@ -208,6 +208,7 @@ describe("the check of a build's dependency files", () => {
     ).toEqual(["full"]);
   });
 
+  // @mara verifies REQ-BUILD-INPUT-CHECK
   it(
     "fails a cached build whose record in the folder of the triple that CARGO_BUILD_TARGET or build.target picks names an undeclared file",
     async () => {
@@ -239,6 +240,7 @@ describe("the check of a build's dependency files", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-BUILD-INPUT-CHECK
   it(
     "fails nothing for a file generated in OUT_DIR, a path outside the repository and a vendored registry crate",
     async () => {

@@ -375,9 +375,9 @@ describe("test under workspace-build through Nx", () => {
   );
 });
 
-// @mara verifies REQ-STABLE-FEATURES
-// @mara verifies ADR-WORKSPACE-FEATURES
 describe("feature sets under workspace-build", () => {
+  // @mara verifies REQ-STABLE-FEATURES
+  // @mara verifies ADR-WORKSPACE-FEATURES
   it(
     "give every compiling target the configuration for all features, which shares one command, while a crate whose own options name crate/feature forms a group of one crate",
     async () => {

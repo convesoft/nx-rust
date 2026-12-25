@@ -5,6 +5,7 @@ import {
   applyFileChanges,
   CacheKeyRow,
   describeCacheKeyMatrix,
+  expectCacheKeysInFile,
   expectStatus,
   FileChanges,
   FixtureWorkspace,
@@ -182,9 +183,6 @@ const incomplete = {
   },
 } satisfies Record<string, FileChanges>;
 
-// @mara verifies REQ-INPUT-FILES
-// @mara verifies REQ-DIAGNOSTICS
-// @mara verifies ADR-WORKSPACE-FEATURES
 describe("incomplete dependency workspace", () => {
   const files = (
     strategy: "workspace-build" | "cargo" | "hakari",
@@ -203,6 +201,7 @@ describe("incomplete dependency workspace", () => {
     });
   }
 
+  // @mara verifies REQ-DIAGNOSTICS
   it.each(["missing", "invalid", "duplicate"] as const)(
     "keeps the metadata error for a visible consumer with a %s member",
     (problem) =>
@@ -224,6 +223,7 @@ describe("incomplete dependency workspace", () => {
     "vendor/lexer/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
   };
 
+  // @mara verifies REQ-DIAGNOSTICS
   it.each(["none", "lexer", "parser"] as const)(
     "keeps the path error behind a visible patch when an excluded member depends on %s",
     (dependency) =>
@@ -251,6 +251,8 @@ describe("incomplete dependency workspace", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DIAGNOSTICS
+  // @mara verifies REQ-INPUT-FILES
   it.each([
     ["lexer", brokenLexer],
     [
@@ -277,6 +279,8 @@ describe("incomplete dependency workspace", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
+  // @mara verifies REQ-DIAGNOSTICS
   it.each([
     ["workspace-build", "excluded", "missing"],
     ["cargo", "excluded", "missing"],
@@ -373,18 +377,22 @@ it.each(["rust/crates/lib/"])(
   HARNESS_TIMEOUT,
 );
 
-// @mara verifies REQ-INPUT-FILES
-// @mara verifies ADR-WORKSPACE-FEATURES
 describe("workspace inputs under workspace-build and cargo", () => {
   const strategy = "workspace-build";
 
   // Verify the cargo strategy shares the same workspace input rules as workspace-build.
-  describeCacheKeyMatrix("cargo strategy parity", [
+  const cargoRows: CacheKeyRow[] = [
     row("cargo: excluded member, [patch]", workspace("cargo", "[patch]", "excluded"), source),
     row("cargo: ignored member manifest", sharedFork("cargo", "ignored"), changeFeature, "none"),
-  ]);
+  ];
 
-  describeCacheKeyMatrix("a member requests another feature of a shared fork", [
+  describe("cargo strategy parity", () => {
+    // @mara verifies REQ-INPUT-FILES
+    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    it.each(cargoRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+  });
+
+  const sharedForkRows: CacheKeyRow[] = [
     row("excluded but visible", sharedFork(strategy, "excluded"), changeFeature, "all"),
     row("ignored without a declaration", sharedFork(strategy, "ignored"), changeFeature, "none"),
     row(
@@ -393,7 +401,14 @@ describe("workspace inputs under workspace-build and cargo", () => {
       changeFeature,
       "all",
     ),
-  ]);
+  ];
+
+  describe("a member requests another feature of a shared fork", () => {
+    // @mara verifies REQ-INPUT-FILES
+    // @mara verifies ADR-WORKSPACE-FEATURES
+    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    it.each(sharedForkRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+  });
 
   // @mara verifies REQ-DIAGNOSTICS
   it(
@@ -419,7 +434,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
     HARNESS_TIMEOUT,
   );
 
-  describeCacheKeyMatrix("only a member without a project uses parser", [
+  const hiddenMemberRows: CacheKeyRow[] = [
     ...(
       [
         ["excluded", "[patch]"],
@@ -446,7 +461,13 @@ describe("workspace inputs under workspace-build and cargo", () => {
       },
       { "vendor/parser/Cargo.toml": (text) => text.replace('"small"', '"large"') },
     ),
-  ]);
+  ];
+
+  describe("only a member without a project uses parser", () => {
+    // @mara verifies REQ-INPUT-FILES
+    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    it.each(hiddenMemberRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+  });
 
   const ignored = { ".gitignore": "target/\nvendor/parser/\n" };
   const outside = {
@@ -456,8 +477,7 @@ describe("workspace inputs under workspace-build and cargo", () => {
     "../parser/src/lib.rs": "",
   };
 
-  // @mara verifies REQ-DIAGNOSTICS
-  describeCacheKeyMatrix("files Nx cannot see", [
+  const unseenFileRows: CacheKeyRow[] = [
     ...[false, true].map((includeSource): CacheKeyRow => ({
       change: includeSource
         ? "the command covers the member's source too"
@@ -491,7 +511,13 @@ describe("workspace inputs under workspace-build and cargo", () => {
       { "../parser/src/lib.rs": "// changed\n" },
       "all",
     ),
-  ]);
+  ];
+
+  describe("files Nx cannot see", () => {
+    // @mara verifies REQ-INPUT-FILES
+    // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+    it.each(unseenFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+  });
 });
 
 // @mara verifies REQ-DIAGNOSTICS

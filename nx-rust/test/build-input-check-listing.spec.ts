@@ -209,9 +209,9 @@ async function changeInput(workspace: FixtureWorkspace, mode: string) {
   return { first, second, build, binary };
 }
 
-// @mara verifies ADR-PRIVATE-BUILD-SCAN
-// @mara verifies REQ-BUILD-INPUT-CHECK
 describe("a scan that predates the build", () => {
+  // @mara verifies ADR-PRIVATE-BUILD-SCAN
+  // @mara verifies REQ-BUILD-INPUT-CHECK
   it(
     "rebuilds and restores B when fileInputs covers the directory",
     async () => {

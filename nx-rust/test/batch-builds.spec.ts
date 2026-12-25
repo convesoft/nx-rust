@@ -195,8 +195,8 @@ function packed(workspace: FixtureWorkspace): string {
 // restored before it, so that a task outside the batch that depends on
 // such a build reads, and stores what it makes of, that build's files
 // (nxr-yfh7zh).
-// @mara verifies ADR-STAGED-BUILDS
 describe("the files of the command's builds on disk", () => {
+  // @mara verifies ADR-STAGED-BUILDS
   it.each<{ name: string; before: string[][] }>([
     { name: "a build that Nx restored before the batch", before: [["run", "pa:build"]] },
   ])(

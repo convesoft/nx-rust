@@ -60,7 +60,6 @@ function freshCheck(
   return check(files, env);
 }
 
-// @mara verifies REQ-BATCHING
 describe("the check of a task's dotenv files", () => {
   it("passes a task without dotenv files, and one where Nx loads none", () => {
     expect(check({})).toBeUndefined();
@@ -74,6 +73,7 @@ describe("the check of a task's dotenv files", () => {
     expect(dotenvProblem(readTaskDotenv(task, graph, root), {})).toBeUndefined();
   });
 
+  // @mara verifies REQ-BATCHING
   it.each(Object.keys(runDependentVariables))(
     "fails a file that reads %s, in every form of reference",
     (name) => {
@@ -94,6 +94,7 @@ describe("the check of a task's dotenv files", () => {
     },
   );
 
+  // @mara verifies REQ-BATCHING
   it("follows referenced values, $$NAME indirection, and refuses dynamic or ambiguous $ forms", () => {
     // A value of the command's environment that holds a reference.
     expect(
@@ -262,6 +263,7 @@ describe("the check of a task's dotenv files", () => {
     }
   });
 
+  // @mara verifies REQ-BATCHING
   it("decides whether Nx loaded the files from the value that decided it, and fails a task whose files define it", () => {
     // The reviewer's files: the task ends with false, although Nx loaded them.
     expect(

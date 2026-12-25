@@ -264,7 +264,6 @@ describe("finding the crates below a paths folder", () => {
   });
 });
 
-// @mara verifies REQ-DEPENDENCY-EDGES
 describe("edges to redirected crates", () => {
   let committed: [string, string][];
 
@@ -272,6 +271,7 @@ describe("edges to redirected crates", () => {
     committed = edges(await loadFixtureGraph("patched-workspaces"));
   }, HARNESS_TIMEOUT);
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it.each<[string, FileChanges]>([
     [
       "[patch] in the workspace's .cargo/config.toml",
@@ -302,6 +302,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "come from paths in the workspace's .cargo/config.toml also for the path dependencies of the crate it names",
     async () => {
@@ -320,6 +321,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it.each([["a .cargo/config.toml", ".gitignore", { ".gitignore": "target/\nrust/.cargo/\n" }]])(
     "come from %s that %s leaves out of the files that Nx reads, with a warning that names the file",
     async (subject, _ignoreFile, ignore) => {
@@ -408,6 +410,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "make nx affected select every member that may use a patched crate",
     async () => {
@@ -440,6 +443,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "are left out both ways between two redirected crates that may only possibly use each other",
     async () => {
@@ -459,6 +463,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "come from a git dependency that [patch] redirects to a crate of the repository",
     async () => {
@@ -510,6 +515,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "cover every crate with a project that cargo builds for a member",
     async () => {

@@ -446,9 +446,8 @@ describe("caching", () => {
     );
   });
 
-  // @mara verifies REQ-CACHE-OUTPUTS
-  // @mara verifies ADR-RESULTS-ONLY-CACHE
   describe("outputs", () => {
+    // @mara verifies REQ-CACHE-OUTPUTS
     it(
       "name the final artifacts of build for the task's triple and profile, and the doc folder",
       async () => {
@@ -496,6 +495,8 @@ describe("caching", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-CACHE-OUTPUTS
+    // @mara verifies ADR-RESULTS-ONLY-CACHE
     it(
       "never name a path inside a build directory apart from the artifact directory",
       async () => {
@@ -549,6 +550,7 @@ describe("caching", () => {
     );
 
     // @mara verifies REQ-TEST-REPORTS
+    // @mara verifies REQ-CACHE-OUTPUTS
     it(
       "name the crate's JUnit report for a test that nextest runs, and none outside the repository",
       async () => {
@@ -648,6 +650,7 @@ describe("caching", () => {
 
     // How the executor uses what graph creation found about the triples is
     // checked in real runs in artifact-folders.spec.ts and caching-runs.spec.ts.
+    // @mara verifies REQ-CACHE-OUTPUTS
     it.each<[string, FileChanges, Record<string, string>, string[]]>([
       [
         "a list in Cargo's configuration",

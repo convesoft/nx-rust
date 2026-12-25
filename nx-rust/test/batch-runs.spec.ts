@@ -395,8 +395,8 @@ function expectOneEnvironment(
   return dumps[Object.keys(dumps).find((name) => name.endsWith(": test")) as string];
 }
 
-// @mara verifies ADR-TASK-NAME-VARIABLES
 describe("the environment of a task in a batch", () => {
+  // @mara verifies ADR-TASK-NAME-VARIABLES
   it(
     "is the environment that the task's cargo gets alone or in a batch, in a pseudo-terminal or not, apart from what differs between any two nx commands",
     async () => {

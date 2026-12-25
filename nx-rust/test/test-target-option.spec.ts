@@ -248,8 +248,8 @@ function failedTasks(output: string): string[] {
     .sort();
 }
 
-// @mara verifies REQ-TEST-RUNNER
 describe("test tasks with the test option through Nx", () => {
+  // @mara verifies REQ-TEST-RUNNER
   it(
     "runs only the named test target of the crate with cargo test, also with the release profile, and fails on its tests or an unknown name",
     async () => {
@@ -301,6 +301,7 @@ describe("test tasks with the test option through Nx", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TEST-RUNNER
   it(
     "runs each crate's named target in a cargo command of its own in a batch, and fails a crate without that target",
     async () => {

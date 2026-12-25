@@ -14,6 +14,7 @@ import {
   CacheKeyRow,
   CompilerLinks,
   describeCacheKeyMatrix,
+  expectCacheKeysInFile,
   FileChanges,
   findExecutable,
   FixtureWorkspace,
@@ -105,9 +106,7 @@ const withLeaf: FileChanges = {
   "rust/crates/model/Cargo.toml": appended('\n[dependencies]\nleaf = { path = "../leaf" }\n'),
 };
 
-// @mara verifies REQ-INPUT-FILES
-// @mara verifies ADR-DECLARED-INPUTS
-describeCacheKeyMatrix("keys must differ after", [
+const inputFileRows: CacheKeyRow[] = [
   ...[
     ["a source file", "rust/crates/api/src/lib.rs"],
     ["Cargo.toml", "rust/crates/api/Cargo.toml"],
@@ -470,7 +469,13 @@ describeCacheKeyMatrix("keys must differ after", [
     after: { files: { [file]: changed } },
     keys: { "plain:test": "must differ", "plain:build": "must differ" },
   })),
-]);
+];
+
+describe("keys must differ after", () => {
+  // @mara verifies REQ-INPUT-FILES
+  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  it.each(inputFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+});
 
 // Under hakari, a crate's key holds the hack crate's manifest and the
 // configuration of cargo-hakari in place of the other members' manifests,
@@ -599,7 +604,6 @@ describeCacheKeyMatrix("keys must not differ after", [
   },
 ]);
 
-// @mara verifies REQ-ENV-ALLOWLIST
 describe("keys with the environment", () => {
   // The environment list for cache keys, typed here rather than taken from
   // the plugin, so that a variable missing from the plugin's list fails.
@@ -642,6 +646,7 @@ describe("keys with the environment", () => {
   /** The hash of each input of a task's key, as Nx reports it. */
   const inputHashes = (hash: TaskHash) => (hash.details.nodes ?? {}) as Record<string, string>;
 
+  // @mara verifies REQ-ENV-ALLOWLIST
   it(
     "differ after a change of each variable in the list, CARGO_BUILD_WARNINGS on the targets that compile and CLIPPY_CONF_DIR on lint",
     async () => {
@@ -697,6 +702,7 @@ describe("keys with the environment", () => {
     },
     HARNESS_TIMEOUT,
   );
+  // @mara verifies REQ-ENV-ALLOWLIST
   it(
     "differ after a profile or target variable in a crate's .env, for that crate only, and after CARGO_TARGET_DIR there for its build only",
     async () => {
@@ -813,8 +819,7 @@ describeCacheKeyMatrix("keys with what the repository adds", [
 // other depends on neither.
 const declaredFileTasks = (crate: string) => [`${crate}:build`, `${crate}:check`, `${crate}:test`];
 
-// @mara verifies REQ-BUILD-SCRIPT-INPUTS
-describeCacheKeyMatrix("keys with declared files", [
+const declaredFileRows: CacheKeyRow[] = [
   {
     change:
       "a change in a file outside the crate's folder that a fileInputs pattern of the crate's package table declares, for the crate, the crates that depend on it and their workspace's doc",
@@ -867,7 +872,14 @@ describeCacheKeyMatrix("keys with declared files", [
       "model:test": "must differ",
     },
   },
-]);
+];
+
+describe("keys with declared files", () => {
+  // @mara verifies REQ-BUILD-SCRIPT-INPUTS
+  // @mara verifies ADR-DECLARED-INPUTS
+  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  it.each(declaredFileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+});
 
 // The files that a crate declares travel with its folder where another
 // crate's inputs name the folder beside an edge.
@@ -1144,7 +1156,6 @@ describeCacheKeyMatrix("keys with the repository's own default named input", [
   },
 ]);
 
-// @mara verifies REQ-TOOLCHAIN-KEY
 describe("keys with the toolchain", () => {
   /**
    * A folder with a `rustc` that prints `rustc fake $FAKE_RUSTC_VERSION` in
@@ -1170,6 +1181,7 @@ describe("keys with the toolchain", () => {
     };
   }
 
+  // @mara verifies REQ-TOOLCHAIN-KEY
   it(
     "differ after a toolchain update for the tasks of the workspace that uses it, and only for those",
     async () => {
@@ -1206,6 +1218,7 @@ describe("keys with the toolchain", () => {
   // the default.
   const other = otherToolchain();
   if (other !== undefined) {
+    // @mara verifies REQ-TOOLCHAIN-KEY
     it(
       "differ after RUSTUP_TOOLCHAIN chooses another toolchain, also through a crate's .env, for that crate only",
       async () => {
@@ -1248,6 +1261,7 @@ describe("keys with the toolchain", () => {
     );
   }
 
+  // @mara verifies REQ-TOOLCHAIN-KEY
   it(
     "never repeat while the toolchain that a task uses is missing, and repeat otherwise",
     async () => {
@@ -1325,6 +1339,7 @@ describe("keys with the toolchain", () => {
 
       const buildRustc = (program: string) => `[build]\nrustc = ${JSON.stringify(program)}\n`;
 
+      // @mara verifies REQ-TOOLCHAIN-KEY
       it(
         "differ after the compiler at the path that RUSTC names is replaced",
         async () => {
@@ -1333,6 +1348,7 @@ describe("keys with the toolchain", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-TOOLCHAIN-KEY
       it(
         "differ after the compiler at the path that build.rustc names is replaced, in the workspace's configuration, above the repository and through a relative path",
         async () => {
@@ -1417,9 +1433,7 @@ const baseline =
 const commitA = "a".repeat(40);
 const commitB = "b".repeat(40);
 
-// @mara verifies REQ-TEST-MODE-KEY
-// @mara verifies ADR-ONE-TEST-TARGET
-describeCacheKeyMatrix("keys with the test mode", [
+const testModeRows: CacheKeyRow[] = [
   {
     change: "a switch of test mode from full to affected, with a baseline",
     fixture: "subfolder-workspace",
@@ -1466,7 +1480,14 @@ describeCacheKeyMatrix("keys with the test mode", [
     after: { env: { NX_RUST_TEST_MODE: "sometimes", CI: "true" }, prepare: baseline(commitA) },
     keys: { "api:test": "must not differ" },
   },
-]);
+];
+
+describe("keys with the test mode", () => {
+  // @mara verifies REQ-TEST-MODE-KEY
+  // @mara verifies ADR-ONE-TEST-TARGET
+  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  it.each(testModeRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+});
 
 describe("keys with nextest", () => {
   // The machine's PATH less the folders that hold cargo-nextest, after a

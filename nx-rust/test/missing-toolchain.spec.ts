@@ -128,8 +128,8 @@ describeWithRustup("graph creation with a pinned toolchain that is not installed
   );
 });
 
-// @mara verifies ADR-GRAPH-NO-TOOLCHAIN-INSTALL
 describe("RUSTUP_AUTO_INSTALL for graph-time cargo", () => {
+  // @mara verifies ADR-GRAPH-NO-TOOLCHAIN-INSTALL
   it(
     "is set on every cargo call of graph creation when Nx's environment lacks it, and not on a task's cargo",
     async () => {
@@ -160,6 +160,7 @@ describe("RUSTUP_AUTO_INSTALL for graph-time cargo", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-GRAPH-NO-TOOLCHAIN-INSTALL
   it(
     "is set for cargo's process only, not in the plugin's",
     async () => {

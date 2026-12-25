@@ -95,7 +95,6 @@ const dependency = (line: string, table = "[dependencies]") => ({
   ),
 });
 
-// @mara verifies REQ-STABLE-FEATURES
 describe("the hakari strategy at graph creation", () => {
   it(
     "uses hakari where every check passes, with hakari-check, the hack crate's manifest and the configuration in the keys, and no other member's manifest",
@@ -148,6 +147,7 @@ describe("the hakari strategy at graph creation", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-STABLE-FEATURES
   it.each<[string, FileChanges, string, string]>([
     [
       "an optional hack crate enabled by default",

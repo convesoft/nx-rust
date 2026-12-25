@@ -106,9 +106,9 @@ class AffectedFixture {
 const basicsChange = (text: string) => text.replace("x * 2", "x + x");
 
 describeWithNextest("affected runs with a report in hand", () => {
-  // @mara verifies REQ-SELECTION-SAFETY
-  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   describe.each(["--batch=false", "--batch"])("input changes during selection (%s)", (mode) => {
+    // @mara verifies REQ-SELECTION-SAFETY
+    // @mara verifies ADR-AFFECTED-TESTS-WIDENING
     it.each([
       ["creates", "new.txt"],
       ["removes", "ignored.txt"],
@@ -224,6 +224,7 @@ describeWithNextest("affected runs with a report in hand", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-TEST-SELECTOR
   it(
     "runs the selected tests in one nextest run, says what each task runs, and passes a crate with none selected",
     async () => {

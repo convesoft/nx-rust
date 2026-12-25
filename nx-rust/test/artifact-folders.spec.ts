@@ -95,8 +95,8 @@ async function expectRestored(
 /** The end of the messages that stop a task before cargo builds. */
 const notRun = "The task does not run, so that Nx stores no result for it.";
 
-// @mara verifies REQ-CACHE-OUTPUTS
 describe("a cached build or doc whose artifact directory moves after graph creation", () => {
+  // @mara verifies REQ-CACHE-OUTPUTS
   it.each<[string, string, (root: string) => string, string, string, boolean]>([
     [
       "CARGO_TARGET_DIR in the workspace folder's .env",
@@ -152,6 +152,7 @@ describe("a cached build or doc whose artifact directory moves after graph creat
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CACHE-OUTPUTS
   it(
     "caches build and doc in the folder that the repository's root .env names, which graph creation sees",
     async () => {

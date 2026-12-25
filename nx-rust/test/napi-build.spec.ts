@@ -105,8 +105,6 @@ function artifactFiles(folder: string): string[] {
     : [];
 }
 
-// @mara verifies REQ-ARTIFACT-TARGETS
-// @mara verifies REQ-ARTIFACT-CACHE
 describe("napi-build", () => {
   // @mara verifies REQ-ARTIFACT-CACHE
   it(
@@ -198,6 +196,8 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-ARTIFACT-TARGETS
+  // @mara verifies REQ-ARTIFACT-CACHE
   it(
     "exists on the addon crates only, unless artifacts says otherwise, with the addon's files as outputs and no inputs, and can be renamed",
     async () => {
@@ -261,6 +261,8 @@ describe("napi-build", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-ARTIFACT-TARGETS
+  // @mara verifies REQ-ARTIFACT-CACHE
   it(
     "builds two addons in one batch, one cargo build for both, into the files that napi build --platform writes, which Node loads and Nx restores",
     async () => {

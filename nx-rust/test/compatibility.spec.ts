@@ -91,8 +91,8 @@ function occurrences(output: string, text: string): number {
   return output.split(text).length - 1;
 }
 
-// @mara verifies REQ-COMPATIBILITY
 describe("the supported Nx majors", () => {
+  // @mara verifies REQ-COMPATIBILITY
   it("are the majors of the peer dependency range on nx, which names the Nx these tests run on", () => {
     const packageJson = JSON.parse(readFileSync(join(__dirname, "..", "package.json"), "utf8"));
 
@@ -352,13 +352,13 @@ describe("an installed Nx whose version cannot be read", () => {
   });
 });
 
-// @mara verifies REQ-COMPATIBILITY
-// @mara verifies REQ-DIAGNOSTICS
 describe("a task whose .env selects another Cargo", () => {
   // Give rustup an installed name. Only the task's wrapper reports the old version.
   const selector = `RUSTUP_TOOLCHAIN=${defaultToolchain() ?? "stable"}`;
   const older = `${selector}\nNX_RUST_TEST_CARGO_VERSION=1.90.0\n`;
 
+  // @mara verifies REQ-COMPATIBILITY
+  // @mara verifies REQ-DIAGNOSTICS
   it.each([{ target: "check", projects: ["model"], report: "old" }])(
     "rejects $target for $projects before execution (metadata report $report)",
     ({ target, projects, report }) => {

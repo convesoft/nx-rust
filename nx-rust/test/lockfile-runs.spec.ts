@@ -144,6 +144,7 @@ function commitAll(workspace: FixtureWorkspace, message: string): void {
 }
 
 describe("the lockfile task", () => {
+  // @mara verifies ADR-LOCKFILE-TASK
   it(
     "runs once per run, in the workspace root, before any other cargo call, also after nx reset, and leaves a current lockfile as it is",
     async () => {
@@ -264,9 +265,9 @@ describe("the lockfile task", () => {
   );
 });
 
-// @mara verifies REQ-EXTERNAL-DEPS
-// @mara verifies ADR-LOCKFILE-TASK
 describe("nx affected after a change to Cargo.lock", () => {
+  // @mara verifies REQ-EXTERNAL-DEPS
+  // @mara verifies ADR-LOCKFILE-TASK
   it.each<[string, Env]>([["without the daemon", pluginWorkers]])(
     "selects the cached targets of that workspace's crates and none of the other workspace, and runs them all under the workspace-build strategy, %s",
     async (_case, daemon) => {

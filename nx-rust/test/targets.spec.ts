@@ -116,8 +116,8 @@ function continuous(dependencies: Record<string, string[]>): Record<string, stri
   );
 }
 
-// @mara verifies REQ-INFERRED-TARGETS
 describe("inferred targets", () => {
+  // @mara verifies REQ-INFERRED-TARGETS
   it(
     "give each crate shape exactly its targets",
     async () => {
@@ -272,9 +272,9 @@ describe("nx affected", () => {
   );
 });
 
-// @mara verifies REQ-NO-RUST-TASK-DEPS
-// @mara verifies ADR-NO-RUST-BUILD-DEPS
 describe("task dependencies", () => {
+  // @mara verifies REQ-NO-RUST-TASK-DEPS
+  // @mara verifies ADR-NO-RUST-BUILD-DEPS
   it(
     "are none between Rust tasks but those on the workspace's lockfile task, in a workspace whose crates depend on each other",
     async () => {
@@ -300,6 +300,7 @@ describe("task dependencies", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-NO-RUST-TASK-DEPS
   it(
     "lead to the lockfile task of the root crate's project in a workspace whose root manifest is a package, and to that of each workspace",
     async () => {
@@ -377,6 +378,7 @@ describe("task dependencies", () => {
       );
 
     // @mara verifies ADR-WORKSPACE-TEST-EXECUTABLES
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it(
       "lead from every test of the workspace to the build of each crate of that shape, its own among them, and to no other build",
       async () => {
@@ -400,6 +402,7 @@ describe("task dependencies", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it.each<[string, string[], Record<string, string[]>]>([
       ["nx run of test alone", ["run", "app:test"], { "app:test": waited(), ...builds() }],
       [
@@ -467,6 +470,7 @@ describe("task dependencies", () => {
       }),
     };
 
+    // @mara verifies ADR-NO-RUST-BUILD-DEPS
     it(
       "reach through ^build the build of that crate and no build behind it",
       async () => {
@@ -488,6 +492,7 @@ describe("task dependencies", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it(
       "leave the JS project's targets as it declares them",
       async () => {
@@ -524,8 +529,8 @@ describe("task dependencies", () => {
   });
 });
 
-// @mara verifies REQ-TARGET-NAMES
 describe("targetNames", () => {
+  // @mara verifies REQ-TARGET-NAMES
   it(
     "gives every inferred target the name it asks for and none the default name",
     async () => {
@@ -559,6 +564,7 @@ describe("targetNames", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-NAMES
   it(
     "keeps the default names of the targets it leaves out",
     async () => {
@@ -597,6 +603,7 @@ describe("targetNames", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-NAMES
   it(
     "fails graph creation when two targets of a project get one name, naming the project, both targets and the name",
     async () => {
@@ -620,6 +627,7 @@ describe("targetNames", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-NAMES
   it(
     "fails graph creation for a key that names no inferred target, listing those that can be renamed",
     async () => {

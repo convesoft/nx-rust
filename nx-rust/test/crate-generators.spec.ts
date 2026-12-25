@@ -107,6 +107,7 @@ describe.each([
   ["library", "--lib"],
   ["binary", "--bin"],
 ])("the %s generator", (generator, flag) => {
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "creates what cargo new --vcs none creates, also where folders on the way do not exist",
     () =>
@@ -152,7 +153,6 @@ describe.each([
   );
 });
 
-// @mara verifies REQ-CRATE-GENERATORS
 describe("the crate generators", () => {
   it(
     "leave members as they are where a glob covers the crate",
@@ -170,6 +170,7 @@ describe("the crate generators", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "give a workspace without members a members list",
     () =>
@@ -258,6 +259,7 @@ describe("the crate generators", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "stop without running cargo where the workspace's exclude covers the folder",
     () =>
@@ -280,6 +282,7 @@ describe("the crate generators", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "say that a crate outside every workspace is standalone",
     () =>
@@ -305,6 +308,7 @@ describe("the crate generators", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "print the cargo command and change nothing with --dry-run",
     () =>

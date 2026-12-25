@@ -90,8 +90,8 @@ function notNeededLine(output: string): string | undefined {
   return output.split("\n").find((line) => line.includes("not needed by your settings"));
 }
 
-// @mara verifies REQ-INIT
 describe("init", () => {
+  // @mara verifies REQ-INIT
   it(
     "registers the plugin and adds the executors' target defaults in nx.json, and changes no other file",
     () =>
@@ -122,6 +122,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about the napi CLI where a crate has a napi-build target and Node resolves no @napi-rs/cli from its folder",
     () =>
@@ -135,6 +136,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about the wasm-bindgen CLI and the wasm target where a crate has a wasm-build target",
     () =>
@@ -151,6 +153,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-nextest where a workspace's settings choose the nextest runner",
     () =>
@@ -173,6 +176,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-affected where a workspace's settings turn on affectedTests",
     () =>
@@ -217,6 +221,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-deny where a workspace root has a cargo-deny configuration file",
     () =>
@@ -232,6 +237,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "adds only the missing executors' target defaults where the plugin is registered already",
     async () => {
@@ -363,6 +369,7 @@ describe("init", () => {
   );
 
   describe("when graph creation would fail", () => {
+    // @mara verifies REQ-INIT
     it(
       "stops with graph creation's message and changes nothing when cargo cannot be found",
       async () => {
@@ -566,6 +573,7 @@ describe("init", () => {
     // hook to its end. What each message says, the remedy included, is
     // checked where that error's own case is, in the spec of the part of the
     // plugin that reports it.
+    // @mara verifies REQ-INIT
     it.each<{ way: string; files: FileChanges; options?: object; targetDefaults?: object }>([
       {
         way: 'a problem in a manifest, such as an inputs list without "..." in a crate\'s target table',
@@ -648,6 +656,7 @@ describe("init", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-INIT
     it(
       "stops with cargo's message and changes nothing when cargo metadata fails on a root manifest that is no valid TOML",
       () =>
