@@ -63,6 +63,13 @@
         "packageRoot": "dist/{projectRoot}"
       }
     },
+    "test": {
+      "command": "vitest run",
+      "options": {
+        "cwd": "{projectRoot}"
+      },
+      "outputs": ["{workspaceRoot}/dist/vitest/nx-rust.json"]
+    },
     "typecheck": {
       "command": "tsc --noEmit -p nx-rust/tsconfig.spec.json",
       "cache": true,
@@ -70,7 +77,7 @@
         "{projectRoot}/src/**/*.ts",
         "{projectRoot}/test/**/*.ts",
         "{projectRoot}/test/**/*.mts",
-        "{projectRoot}/jest.config.cts",
+        "{projectRoot}/vitest.*",
         "{projectRoot}/tsconfig.json",
         "{projectRoot}/tsconfig.spec.json",
         "{workspaceRoot}/tsconfig.base.json",
@@ -79,7 +86,7 @@
             "typescript",
             "tslib",
             "@types/node",
-            "@types/jest",
+            "vitest",
             "@nx/devkit",
             "nx",
             "smol-toml"

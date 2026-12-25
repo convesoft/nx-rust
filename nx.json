@@ -6,7 +6,7 @@
       "default",
       "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)?(.snap)",
       "!{projectRoot}/tsconfig.spec.json",
-      "!{projectRoot}/jest.config.{cjs,mjs,js,cts,mts,ts}",
+      "!{projectRoot}/vitest.*",
       "!{projectRoot}/src/test-setup.[jt]s",
       "!{projectRoot}/test-setup.[jt]s"
     ],
@@ -25,10 +25,18 @@
       "inputs": ["production", "^production"]
     },
     "test": {
-      "inputs": ["...", "rustToolchains", { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" }]
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        { "externalDependencies": ["vitest"] },
+        "rustToolchains",
+        { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" }
+      ]
     },
     "e2e": {
-      "inputs": ["...", "rustToolchains"]
+      "cache": true,
+      "inputs": ["default", "^production", { "externalDependencies": ["vitest"] }, "rustToolchains"]
     }
   },
   "release": {
@@ -61,20 +69,6 @@
       "plugin": "@nx/oxlint",
       "options": {
         "targetName": "lint"
-      }
-    },
-    {
-      "plugin": "@nx/jest/plugin",
-      "exclude": ["nx-rust-e2e/**/*"],
-      "options": {
-        "targetName": "test"
-      }
-    },
-    {
-      "plugin": "@nx/jest/plugin",
-      "include": ["nx-rust-e2e/**/*"],
-      "options": {
-        "targetName": "e2e"
       }
     }
   ]

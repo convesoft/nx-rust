@@ -38,7 +38,7 @@
             "typescript",
             "tslib",
             "@types/node",
-            "@types/jest",
+            "vitest",
             "@nx/devkit",
             "nx"
           ]
