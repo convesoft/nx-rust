@@ -21,8 +21,8 @@ An outage of the servers that hold Mara's pinned grammars does not fail a CI run
 
 ## Summary of Changes
 
-`ci.yml` caches `~/.cache/mara/grammars`, keyed on `.mara/config.toml`, before the step that fetches the grammars. After a change of the configuration, the last cache is restored and only new pins are downloaded.
+`ci.yml` caches `~/.cache/mara/grammars` and `~/.cache/mara/tests` (the pinned test queries), keyed on `.mara/config.toml`, before the step that fetches the grammars. After a change of the configuration, the last cache is restored and only new pins are downloaded.
 
-Checked in a network namespace without a network, on a filled cache: `mara code add` reported "already in the grammar cache" for typescript, javascript and yaml, and `mara project validate` passed. CI on the pull request covers saving and restoring the cache.
+Checked in a network namespace without a network, in a new home folder that held only those two folders: `mara code add` reported "already in the grammar cache" for typescript, javascript and yaml, and `mara project validate` passed. CI on the pull request covers saving and restoring the cache.
 
 A run without any cache still needs the hosts. That applies to the first run and after GitHub evicts the entry.
