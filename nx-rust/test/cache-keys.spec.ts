@@ -1217,7 +1217,7 @@ describe("keys with the toolchain", () => {
   // installs for the different-toolchains fixture, or stable where 1.91.0 is
   // the default.
   const other = otherToolchain();
-  if (other !== undefined) {
+  (other === undefined ? describe.skip : describe)("with another installed toolchain", () => {
     // @mara verifies REQ-TOOLCHAIN-KEY
     it(
       "differ after RUSTUP_TOOLCHAIN chooses another toolchain, also through a crate's .env, for that crate only",
@@ -1259,7 +1259,7 @@ describe("keys with the toolchain", () => {
       },
       HARNESS_TIMEOUT,
     );
-  }
+  });
 
   // @mara verifies REQ-TOOLCHAIN-KEY
   it(

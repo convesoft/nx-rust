@@ -458,8 +458,9 @@ describe("the environment of a task in a batch", () => {
 // the tests run with 1.91.0 as the default.
 const chosenToolchain = otherToolchain();
 const fallbackToolchain = defaultToolchain();
-if (chosenToolchain !== undefined && fallbackToolchain !== undefined) {
-  describe("a batch with another toolchain", () => {
+(chosenToolchain !== undefined && fallbackToolchain !== undefined ? describe : describe.skip)(
+  "a batch with another toolchain",
+  () => {
     it(
       `runs a crate whose .env sets RUSTUP_TOOLCHAIN with that toolchain, ${chosenToolchain}, and the others with rustup's default, ${fallbackToolchain}`,
       async () => {
@@ -493,8 +494,8 @@ if (chosenToolchain !== undefined && fallbackToolchain !== undefined) {
       },
       HARNESS_TIMEOUT,
     );
-  });
-}
+  },
+);
 
 // binary-tests: every binary prints "plain" as cargo build writes it, and
 // "extra" as cargo test rewrites it in the crates whose test waits for their
