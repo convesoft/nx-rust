@@ -19,15 +19,16 @@ import {
 // result is fine. Nothing here reads the inputs that the plugin declares.
 //
 // Each walk starts from a random combination of settings and then changes every
-// setting once, in a random order, one at a time, because a second change that does reach the key would hide the
-// first. States are compared with those of every walk, not only with the
-// state before the edit. Cargo runs only for keys that several states share.
+// setting once, in a random order. It changes one at a time, because a second
+// change that does reach the key would hide the first. States are compared with
+// those of every walk, not only with the state before the edit. Cargo runs only
+// for keys that several states share.
 //
 // NX_RUST_CACHE_HITS_SEED reruns one walk. NX_RUST_CACHE_HITS_WALKS runs that
 // many walks, one seed after another, for a longer search. A failure prints the
 // seed, the edits and the variables that replay it.
-// The toolchain edit takes another installed toolchain, so a replay needs the
-// same toolchains as the failing run.
+// The toolchain edit takes another installed toolchain, which needs Clippy and
+// rustfmt. A replay needs the same toolchains as the failing run.
 //
 // Left out, because the contracts accept a stale result or do not cover them:
 // - files outside a crate that a build script, macro or test reads without a
@@ -486,13 +487,30 @@ function cargo(
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (errors += chunk));
     child.on("error", reject);
-    child.on("close", (status) => resolve({ status, output, errors }));
+    child.on("close", (status) => {
+      // Two failures to start a tool would count as equal results.
+      const missing = /^error: .* is not installed for the toolchain .*$/m.exec(output + errors);
+      if (missing) reject(new Error(`This test needs Clippy and rustfmt: ${missing[0]}`));
+      else resolve({ status, output, errors });
+    });
   });
 }
 
 const cargoEnv = (env: Record<string, string>) =>
-  // rustc's incremental mode writes other bytes for the same input.
-  testEnvironment({ CARGO_INCREMENTAL: "0", CARGO_NET_OFFLINE: "true", ...env });
+  testEnvironment({
+    // rustc's incremental mode writes other bytes for the same input.
+    CARGO_INCREMENTAL: "0",
+    CARGO_NET_OFFLINE: "true",
+    // The user's Cargo configuration can turn colors on, which testSections
+    // does not read.
+    CARGO_TERM_COLOR: "never",
+    ...env,
+  });
+
+// Variables of the caller that would change what the edits do. Nx keeps them
+// over the root's .env, for one.
+const editedVariables =
+  /^(GREETING|CONFIGURED|CLIPPY_CONF_DIR|RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_(BUILD|PROFILE)_\w+)$/;
 
 interface CargoMessage {
   reason: string;
@@ -597,7 +615,10 @@ async function resultsOf(
     if (status === 0) {
       const shown = [...all, "--", "--show-output", "--test-threads=1"];
       const sections = testSections((await cargo(cwd, shown, env, true)).output);
-      for (const crate of tested) results.set(`${crate}:test`, sections.get(crate) ?? "");
+      for (const crate of tested) {
+        if (!sections.has(crate)) throw new Error(`cargo test printed no section for ${crate}`);
+        results.set(`${crate}:test`, sections.get(crate));
+      }
     } else {
       // Cargo runs no test when one crate does not compile. Only the crates
       // that do not compile themselves have a result then.
@@ -656,7 +677,9 @@ async function hashWalk(
     place(workspace.root, placed, files);
     placed = files;
     // Cargo keeps a locked version that still fits, so the edit rewrites it.
-    writeFileSync(lockfile, lock().replace(lockedTiny, `$1${settings.lockedTiny}$2`));
+    const lockTiny = () =>
+      writeFileSync(lockfile, lock().replace(lockedTiny, `$1${settings.lockedTiny}$2`));
+    lockTiny();
     // The lockfile task takes longer than the hashes, and it changes nothing
     // while what cargo resolves the packages from stays the same.
     const resolvedFrom = () =>
@@ -666,7 +689,13 @@ async function hashWalk(
         lock(),
       ]);
     try {
-      if (resolvedFrom() !== resolved) await runLockfileTasks(workspace, env);
+      if (resolvedFrom() !== resolved) {
+        await runLockfileTasks(workspace, env);
+        // Cargo locks the newest version where the package had no entry before.
+        const written = lock();
+        lockTiny();
+        if (lock() !== written) await runLockfileTasks(workspace, env);
+      }
       resolved = resolvedFrom();
       const hashes = await workspace.hashTasks(tasks, { env });
       states.push({
@@ -704,6 +733,9 @@ function difference(before: string, after: string): string {
 it(
   "never shares a key between states in which cargo gives other results",
   async () => {
+    for (const name of Object.keys(process.env)) {
+      if (editedVariables.test(name)) delete process.env[name];
+    }
     const seedVariable = process.env.NX_RUST_CACHE_HITS_SEED;
     const walksVariable = process.env.NX_RUST_CACHE_HITS_WALKS;
     const chosen = seedVariable !== undefined || walksVariable !== undefined;

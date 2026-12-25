@@ -32,6 +32,9 @@
         { "externalDependencies": ["vitest"] },
         "rustToolchains",
         { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" },
+        { "env": "NX_RUST_CACHE_HITS_SEED" },
+        { "env": "NX_RUST_CACHE_HITS_WALKS" },
+        { "env": "NX_RUST_DOTENV_SEED" },
         { "runtime": "cd nx-rust && cat \"${NX_RUST_TEST_TIMINGS_FILE:-/dev/null}\"" }
       ]
     },
