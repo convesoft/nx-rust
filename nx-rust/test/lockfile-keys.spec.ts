@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CacheKeyRow,
   commitAll,
   compareCacheKeys,
   describeCacheKeyMatrix,
+  expectCacheKeysInFile,
   FileChanges,
   applyFileChanges,
   FixtureWorkspace,
@@ -168,7 +170,7 @@ const subfolderBase = {
   env,
 };
 
-describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
+const changedLockfileRows: CacheKeyRow[] = [
   {
     change:
       "a locked version bump of an external crate the crate depends on, directly or transitively, and not for fmt-check, in a Cargo.lock that Git ignores",
@@ -263,7 +265,13 @@ describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
     },
     keys: { "model:test": "must differ" },
   },
-]);
+];
+
+describe("keys with the lockfile task: must differ after", () => {
+  // @mara verifies REQ-EXTERNAL-DEPS
+  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  it.each(changedLockfileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
+});
 
 // Under the workspace-build strategy, a crate's key holds the
 // digests of every member of its workspace. Under hakari these rows must not differ (nxr-k64tm5).

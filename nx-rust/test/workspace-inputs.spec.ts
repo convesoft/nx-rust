@@ -222,6 +222,7 @@ describe("incomplete dependency workspace", () => {
     "vendor/lexer/Cargo.toml": (text) => `${text}\n[workspace]\nmembers = ["missing"]\n`,
   };
 
+  // @mara verifies REQ-DIAGNOSTICS
   it.each(["none", "lexer", "parser"] as const)(
     "keeps the path error behind a visible patch when an excluded member depends on %s",
     (dependency) =>
@@ -249,6 +250,7 @@ describe("incomplete dependency workspace", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DIAGNOSTICS
   it.each([
     ["lexer", brokenLexer],
     [

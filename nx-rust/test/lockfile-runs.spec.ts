@@ -144,6 +144,7 @@ function commitAll(workspace: FixtureWorkspace, message: string): void {
 }
 
 describe("the lockfile task", () => {
+  // @mara verifies ADR-LOCKFILE-TASK
   it(
     "runs once per run, in the workspace root, before any other cargo call, also after nx reset, and leaves a current lockfile as it is",
     async () => {

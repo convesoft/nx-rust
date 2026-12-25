@@ -1338,6 +1338,7 @@ describe("keys with the toolchain", () => {
 
       const buildRustc = (program: string) => `[build]\nrustc = ${JSON.stringify(program)}\n`;
 
+      // @mara verifies REQ-TOOLCHAIN-KEY
       it(
         "differ after the compiler at the path that RUSTC names is replaced",
         async () => {
@@ -1346,6 +1347,7 @@ describe("keys with the toolchain", () => {
         HARNESS_TIMEOUT,
       );
 
+      // @mara verifies REQ-TOOLCHAIN-KEY
       it(
         "differ after the compiler at the path that build.rustc names is replaced, in the workspace's configuration, above the repository and through a relative path",
         async () => {

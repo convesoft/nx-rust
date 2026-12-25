@@ -186,6 +186,7 @@ describe("a group of several crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-BATCHING
   it(
     "fails in a build the crate that does not compile and the crates that need it, from the JSON artifacts",
     async () => {

@@ -964,6 +964,7 @@ exports.createNodes = [
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it(
       "rejects a later plugin's self exclusion with dependencies: false",
       async () => {
@@ -979,6 +980,7 @@ exports.createNodes = [
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it(
       "rejects a later plugin that narrows the ^default api reads from model",
       async () => {
