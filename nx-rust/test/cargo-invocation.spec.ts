@@ -40,26 +40,25 @@ const words = [
   "ünïcode",
 ];
 
-/**
- * The shells that a user may paste the lines into, of those installed: a
- * POSIX `sh`, bash, and zsh with `extendedglob`, where `#` and `^` are glob
- * operators.
- */
-const shells = [
+// The shells that a user may paste the lines into. With zsh's `extendedglob`,
+// `#` and `^` are glob operators.
+for (const [name, shell, setup] of [
   ["sh", "sh", ""],
   ["bash", "bash", ""],
   ["zsh with extendedglob", "zsh", "setopt extendedglob\n"],
-].filter(([, shell]) => spawnSync(shell, ["-c", "true"]).status === 0);
+]) {
+  const installed = spawnSync(shell, ["-c", "true"]).status === 0;
 
-describe("shellWord", () => {
-  it.each(shells)("gives words that %s reads back as they are", (_name, shell, setup) => {
-    const script = `${setup}printf '%s\\0' ${words.map(shellWord).join(" ")}`;
-    const run = spawnSync(shell, ["-c", script], { encoding: "utf8" });
+  (installed ? describe : describe.skip)(`shellWord in ${name}`, () => {
+    it("gives words that the shell reads back as they are", () => {
+      const script = `${setup}printf '%s\\0' ${words.map(shellWord).join(" ")}`;
+      const run = spawnSync(shell, ["-c", script], { encoding: "utf8" });
 
-    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: "" });
-    expect(run.stdout.split("\0").slice(0, -1)).toEqual(words);
+      expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: "" });
+      expect(run.stdout.split("\0").slice(0, -1)).toEqual(words);
+    });
   });
-});
+}
 
 describe("commandBlock", () => {
   it("names the task, then gives the folder and the command as shell lines", () => {

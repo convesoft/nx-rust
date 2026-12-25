@@ -37,21 +37,6 @@ import {
 // and skip without it.
 
 const host = testHost();
-const musl = "x86_64-unknown-linux-musl";
-/** Whether the toolchain of the tests' environment has the standard library of `musl`. */
-const muslInstalled = (() => {
-  const sysroot = spawnSync("rustc", ["--print", "sysroot"], {
-    env: testEnvironment(),
-    encoding: "utf8",
-  }).stdout?.trim();
-  return sysroot !== undefined && existsSync(join(sysroot, "lib", "rustlib", musl));
-})();
-if (!muslInstalled) {
-  // eslint-disable-next-line no-console
-  console.warn(
-    `hakari-runs.spec.ts: the toolchain has no ${musl} target, so the case of a non-host triple skips.`,
-  );
-}
 let repository: ThirdPartyRepository;
 let stub: StubHakari;
 

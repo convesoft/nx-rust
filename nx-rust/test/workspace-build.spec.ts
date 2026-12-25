@@ -462,7 +462,7 @@ function host(): string {
   return triple;
 }
 
-/** A triple other than the host's that rustup has installed, as caching-runs.spec.ts uses it. */
+/** A triple other than the host's that rustup has installed. */
 const otherTriple = "x86_64-unknown-linux-musl";
 function otherTripleInstalled(): boolean {
   const { stdout } = spawnSync("rustup", ["target", "list", "--installed"], {
@@ -472,9 +472,10 @@ function otherTripleInstalled(): boolean {
   return host() === "x86_64-unknown-linux-gnu" && (stdout ?? "").split("\n").includes(otherTriple);
 }
 
-describe("groups of one crate under workspace-build", () => {
-  // Where rustup has the other triple, as caching-runs.spec.ts checks too.
-  if (otherTripleInstalled()) {
+// Skipped where rustup does not have the other triple.
+(otherTripleInstalled() ? describe : describe.skip)(
+  "groups of one crate under workspace-build",
+  () => {
     it(
       "run a non-host triple one crate per cargo command, while the host's tasks share one command for the whole workspace",
       async () => {
@@ -515,8 +516,8 @@ describe("groups of one crate under workspace-build", () => {
       },
       HARNESS_TIMEOUT,
     );
-  }
-});
+  },
+);
 
 // Finding of the review of nxr-8f9dz2: no cargo command of a batch may write
 // a file that another task of the batch stores, unless that task's own

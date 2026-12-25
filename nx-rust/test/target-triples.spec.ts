@@ -220,7 +220,7 @@ describe("the artifact input of build and doc", () => {
     expect(pickText(pickedTriples(join(root, "repo/rust"), env))).toBe("none");
   });
 
-  if (loadsCompiledPlugin()) {
+  (loadsCompiledPlugin() ? describe : describe.skip)("with the compiled plugin", () => {
     it("prints the pick of the workspace root with the task's environment, as graph creation reads it", () => {
       const config = join(root, "repo/rust/.cargo/config.toml");
       writeFileSync(config, '[build]\ntarget = ["x86_64-unknown-linux-gnu"]\n');
@@ -279,16 +279,14 @@ describe("the artifact input of build and doc", () => {
       writeFileSync(config, '[build]\nbuild-dir = "../build"\n');
       expect(artifacts()).toBe("artifacts rust/target");
     });
-  }
 
-  if (loadsCompiledPlugin()) {
     it("prints a new random value at each evaluation where cargo cannot report the directories", () => {
       writeFileSync(join(root, "repo/rust/Cargo.toml"), "not a manifest\n");
       const first = evaluate({});
       expect(first).toMatch(failedOutput);
       expect(evaluate({})).not.toBe(first);
     });
-  }
+  });
 });
 
 describe("the folders that the plugin names for cargo's picks", () => {

@@ -1,6 +1,5 @@
 import {
   allOf,
-  cargoHakariFolder,
   cargoIn,
   expectStatus,
   type FileChanges,
@@ -145,11 +144,3 @@ describe("nx release publish with dependencies that are not published", () => {
     HARNESS_TIMEOUT * 3,
   );
 });
-
-const hakari = cargoHakariFolder();
-if (hakari === undefined) {
-  // eslint-disable-next-line no-console
-  console.warn(
-    "release-unpublished.spec.ts: cargo-hakari is neither on PATH nor in the Cargo home's bin, and NX_RUST_TEST_CARGO_HAKARI names no folder with it, so the case with the hack crate that the real tool writes skips.",
-  );
-}
