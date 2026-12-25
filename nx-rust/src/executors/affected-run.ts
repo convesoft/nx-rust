@@ -229,7 +229,7 @@ export function withoutDeletedBinaries(
 function binaryIds(pkg: CargoPackage): Set<string> {
   return new Set(
     pkg.targets
-      .filter(({ kind }) => !kind.includes("custom-build"))
+      .filter(({ kind }) => !kind.every((entry) => entry === "custom-build"))
       .map(({ name, kind }) => {
         if (kind.includes("test")) return `${pkg.name}::${name}`;
         const other = ["bin", "example", "bench"].find((entry) => kind.includes(entry));

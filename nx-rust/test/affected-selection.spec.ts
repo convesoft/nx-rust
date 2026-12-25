@@ -379,6 +379,7 @@ describe("selected tests whose binary is gone", () => {
         targets: [target("cli", "test"), target("build-script-build", "custom-build")],
       },
       { name: "macros", targets: [target("macros", "proc-macro")] },
+      { name: "odd", targets: [target("odd", "lib", "custom-build")] },
     ] as unknown as CargoPackage[];
     const select = (...binaries: string[]) => binaries.map((binary) => ({ binary, name: "works" }));
     const present = select(
@@ -389,6 +390,7 @@ describe("selected tests whose binary is gone", () => {
       "my-app::bench/speed",
       "tests-only::cli",
       "macros",
+      "odd",
       // Nothing is known of this package, so nextest decides.
       "elsewhere::cli",
     );
