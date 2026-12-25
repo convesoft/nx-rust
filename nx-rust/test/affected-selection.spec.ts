@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CargoPackage } from "../src/cargo/metadata";
 import {
   collectionsProblem,
   type CrateSelection,
@@ -15,6 +16,7 @@ import {
   type WideningMember,
   widenSelection,
 } from "../src/executors/affected";
+import { withoutDeletedBinaries } from "../src/executors/affected-run";
 import { previousRecordProblem } from "../src/executors/baseline";
 import {
   type BaselineContext,
@@ -353,6 +355,42 @@ describe("widening the selection", () => {
       }),
     );
     expect(summary(result)).toEqual({ pm: "all", core: ["core tests::a"] });
+  });
+});
+
+// @mara verifies REQ-AFFECTED-TESTS
+describe("selected tests whose binary is gone", () => {
+  it("are left out, by the IDs that nextest gives each kind of target", () => {
+    const target = (name: string, ...kind: string[]) => ({ name, kind });
+    const members = [
+      {
+        name: "my-app",
+        targets: [
+          target("my_app", "lib"),
+          target("data", "test"),
+          target("serve", "bin"),
+          target("demo", "example"),
+          target("speed", "bench"),
+          target("build-script-build", "custom-build"),
+        ],
+      },
+      { name: "tests-only", targets: [target("cli", "test")] },
+      { name: "macros", targets: [target("macros", "proc-macro")] },
+    ] as unknown as CargoPackage[];
+    const select = (...binaries: string[]) => binaries.map((binary) => ({ binary, name: "works" }));
+    const present = select(
+      "my-app",
+      "my-app::data",
+      "my-app::bin/serve",
+      "my-app::example/demo",
+      "my-app::bench/speed",
+      "tests-only::cli",
+      "macros",
+      // Nothing is known of this package, so nextest decides.
+      "elsewhere::cli",
+    );
+    const gone = select("my-app::gone", "my-app::bin/data", "tests-only", "tests-only::gone");
+    expect(withoutDeletedBinaries([...gone, ...present], members)).toEqual(present);
   });
 });
 

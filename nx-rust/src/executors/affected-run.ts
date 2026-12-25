@@ -19,7 +19,9 @@ import {
   diffRelativeVariables,
   gitChangedFiles,
   gitIgnored,
+  packageOf,
   readAffectedReport,
+  type SelectedTest,
   selectionFiltersets,
   usableCollections,
   type WideningContext,
@@ -188,7 +190,7 @@ export async function affectedSelection(
     executables: mode.executables ?? [],
   });
   const widened = widenSelection(
-    report,
+    { ...report, selected: withoutDeletedBinaries(report.selected, workspaceMembers) },
     withoutManifestComments(
       changed.files,
       widening,
@@ -208,6 +210,30 @@ export async function affectedSelection(
     filtersets: selectionFiltersets(widened.crates),
     crates: widened.crates,
   };
+}
+
+/**
+ * The selected tests without those of a test binary that is gone, such as one whose file was
+ * deleted. cargo-affected selects them by their stored coverage, and nextest refuses a filterset
+ * that names a binary it does not have.
+ */
+export function withoutDeletedBinaries(
+  selected: readonly SelectedTest[],
+  members: readonly CargoPackage[],
+): SelectedTest[] {
+  const binaries = new Map(members.map((pkg) => [pkg.name, binaryIds(pkg)]));
+  return selected.filter(({ binary }) => binaries.get(packageOf(binary))?.has(binary) !== false);
+}
+
+/** The IDs that nextest gives the test binaries of a package. */
+function binaryIds(pkg: CargoPackage): Set<string> {
+  return new Set(
+    pkg.targets.map(({ name, kind }) => {
+      if (kind.includes("test")) return `${pkg.name}::${name}`;
+      const other = ["bin", "example", "bench"].find((entry) => kind.includes(entry));
+      return other === undefined ? pkg.name : `${pkg.name}::${other}/${name}`;
+    }),
+  );
 }
 
 /** What `widenSelection` reads of the workspace, for a test run and for the baseline's collection. */
