@@ -172,6 +172,7 @@ describe("an option that the executor does not know", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-UNKNOWN-OPTIONS
   it(
     "names the workspace's configuration on each run task for an entry keyed run",
     () =>

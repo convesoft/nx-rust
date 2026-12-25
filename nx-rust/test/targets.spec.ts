@@ -564,6 +564,7 @@ describe("targetNames", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-NAMES
   it(
     "keeps the default names of the targets it leaves out",
     async () => {
