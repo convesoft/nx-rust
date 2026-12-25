@@ -25,7 +25,7 @@
       "inputs": ["production", "^production"]
     },
     "test": {
-      "inputs": ["...", "rustToolchains"]
+      "inputs": ["...", "rustToolchains", { "env": "NX_RUST_FAIL_ON_SKIPPED_TESTS" }]
     },
     "e2e": {
       "inputs": ["...", "rustToolchains"]
