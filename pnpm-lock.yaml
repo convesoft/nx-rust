@@ -174,8 +174,8 @@ importers:
         version: 1.9.0
     devDependencies:
       '@convesoft/mara':
-        specifier: 0.4.0
-        version: 0.4.0
+        specifier: 0.4.1-rc.3
+        version: 0.4.1-rc.3
       '@convesoft/zban':
         specifier: 1.0.0
         version: 1.0.0
@@ -896,20 +896,20 @@ packages:
     resolution: {integrity: sha512-y7/yvZ2TPAnR9+jnc00klvNNLkJiXFFrQA/hlLCcxA9a2A4zQIOimyFQ9XfwYKiGD1fb5GY8vbKIIgO8d5Tb2A==}
     engines: {node: '>= 20.12.0'}
 
-  '@convesoft/mara-linux-arm64-gnu@0.4.0':
-    resolution: {integrity: sha512-rnroVr8dR2Pn1jOIR26JAE72pTrVSNEm0ivMXxWQp9fOkDABvmtLFRdYeIxyUIzdMoPo7m/c8pl07/GwQBvchg==}
+  '@convesoft/mara-linux-arm64-gnu@0.4.1-rc.3':
+    resolution: {integrity: sha512-LITw93C0a1Xmb4G8z3GRjO0I7ZxLJe0y3XQqo8Pg9YpaNbQOCzt2IDdSpjSMreAmm3DmUibfA94tUIcSpgzgkg==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@convesoft/mara-linux-x64-gnu@0.4.0':
-    resolution: {integrity: sha512-SsfUKDK3JPVV/7iuGXmjwXkEBbl9dF9IxQu0/ZTaJ+ytm9ru2dBBRlUww5ziAkhDNae0KT6VM1tQdae0xOT9yw==}
+  '@convesoft/mara-linux-x64-gnu@0.4.1-rc.3':
+    resolution: {integrity: sha512-ASnYCMiO5CeX4IJnvvzLTDfOjqhOfsCqMNHVzFlQiMUtuQaO97yC00RXLriGN/HnF26TOYOhXoyWdfXqwd6jEw==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@convesoft/mara@0.4.0':
-    resolution: {integrity: sha512-lD0bkcRrcd0l0GK47egnxaj+F7Lgr0bQ22H4vTKz3lJqiKNkmY7G8r/XRlhMgoYi9v8hgyONPQwx9G97zEtKqQ==}
+  '@convesoft/mara@0.4.1-rc.3':
+    resolution: {integrity: sha512-LpRBmGR+ZiZNAU2VX0YgLCv2NYIwG18PhDvELaV8WtNNfCrYs3LyQV8KfNFgU9+DsEnBa7TUw28r3a89fQNRPA==}
     engines: {node: '>=26.1.0'}
     hasBin: true
 
@@ -6776,16 +6776,16 @@ snapshots:
       fast-wrap-ansi: 0.2.0
       sisteransi: 1.0.5
 
-  '@convesoft/mara-linux-arm64-gnu@0.4.0':
+  '@convesoft/mara-linux-arm64-gnu@0.4.1-rc.3':
     optional: true
 
-  '@convesoft/mara-linux-x64-gnu@0.4.0':
+  '@convesoft/mara-linux-x64-gnu@0.4.1-rc.3':
     optional: true
 
-  '@convesoft/mara@0.4.0':
+  '@convesoft/mara@0.4.1-rc.3':
     optionalDependencies:
-      '@convesoft/mara-linux-arm64-gnu': 0.4.0
-      '@convesoft/mara-linux-x64-gnu': 0.4.0
+      '@convesoft/mara-linux-arm64-gnu': 0.4.1-rc.3
+      '@convesoft/mara-linux-x64-gnu': 0.4.1-rc.3
 
   '@convesoft/zban-darwin-arm64@1.0.0':
     optional: true

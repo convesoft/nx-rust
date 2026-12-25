@@ -39,6 +39,13 @@ jobs:
       # Without `--all`, Nx checks only the files changed against the base.
       - run: pnpm nx format:check --all
       - run: pnpm zban check
+      # Validation fails without the grammars that .mara/config.toml pins, and
+      # only `mara code add` downloads them.
+      - name: Fetch the pinned Mara grammars
+        run: |
+          for language in typescript javascript yaml; do
+            pnpm mara code add "$language" || { sleep 20; pnpm mara code add "$language"; }
+          done
       - run: pnpm mara --no-daemon schema validate
       - run: pnpm mara --no-daemon project validate
 

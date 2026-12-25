@@ -115,6 +115,9 @@ pnpm mara --no-daemon query view enforcement-map --limit 100
 pnpm zban check
 ```
 
+Before the first Mara validation on a machine, run `pnpm mara code add <language>`
+for `typescript`, `javascript` and `yaml` to download the pinned grammars.
+
 Outside CI, the Nx daemon that the first `nx` command in a checkout starts
 installs `nx@latest` into `~/.nx/tmp`, about 73 MB for each checkout, and
 removes it when it stops. Set `NX_USE_LOCAL=true` in the environment of your
