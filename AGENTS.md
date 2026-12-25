@@ -256,12 +256,12 @@ Default hand-in: a pull request to `main` that merges by squash auto-merge. You 
 1. Cut one branch per issue from `origin/main`.
 2. When the checks for the change pass, push and open the pull request.
 3. Get an independent review of the pushed head, by the reviewer in [Delegation](#delegation). Review against the issue, the Mara items it names and this file. Report only defects with a concrete impact.
-4. When the review clears the change, enable squash auto-merge (`gh pr merge --auto --squash`). GitHub merges it when both required checks pass, even if the branch is behind `main`.
+4. When the review clears the change, enable squash auto-merge for the reviewed commit (`gh pr merge --auto --squash --match-head-commit <reviewed-sha>`). If the head has moved, get the new one reviewed first. GitHub merges it when both required checks pass, even if the branch is behind `main`.
 
-- Every pushed head gets a review, as in step 3. Exempt: a pull request that changes only `.zban/`.
+- Every pushed head gets a review, as in step 3. Exempt: a pull request that changes only `.zban/`, and a merge of `main` without conflicts into a head that was already reviewed.
 - Sensitive paths, where any change gets `thermo-nuclear-review`: `.github/workflows/`, `.github/actions/`, `nx-rust/src/graph/`, `nx-rust/src/release/` and `nx-rust/src/executors/release-publish/`.
 - Disable auto-merge before you push an edit, and when a required check fails or the branch conflicts. After an edit, repeat steps 2 to 4 for the new head.
-- Merge `main` into your branch only to resolve a conflict or to use a change from it. A clean update restarts neither the local checks nor the review.
+- Merge `main` into your branch only to resolve a conflict or to use a change from it. A merge without conflicts needs no new local checks or review: enable auto-merge for the merge commit. After you resolve a conflict, repeat steps 2 to 4.
 - Never amend or force-push a pushed branch. Never bypass required checks. Auto-merge covers pull requests only: publish a release only when the user asks.
 - Temporary files: never hard-code `/tmp`. Use `$TMPDIR` when it is writable and disk-backed, otherwise `$HOME/.tmp` with mode `0700`. Create scratch directories with `mktemp -d "$TMPDIR/agent.XXXXXXXX"` and remove your own files when done.
 
