@@ -915,4 +915,42 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
     },
     HARNESS_TIMEOUT * 8,
   );
+
+  // cargo-affected puts its selection into the profile `default` alone. A filterset that names
+  // binaries would make it drop the coverage of the others.
+  // @mara verifies REQ-BASELINE
+  it(
+    "runs only the planned tests of a --diff collection under a nextest profile with its own default-filter, and keeps the coverage of the others",
+    async () => {
+      const fixture = new CollectedFixture("subfolder", {
+        "rust/.config/nextest.toml": "[profile.ci]\ndefault-filter = 'not test(=prints_four)'\n",
+      });
+      const env = fixture.workspace.cargo.environment(realEnv({ NEXTEST_PROFILE: "ci" }));
+      const collect = async () => {
+        const run = await runNx(fixture.workspace, ["run", "rust:coverage-baseline"], env);
+        expectStatus(run, 0);
+        return run.output;
+      };
+      try {
+        expect(await collect()).toContain("9 tests run: 9 passed, 1 skipped");
+        const first = fixture.head;
+        fixture.edit("rust/crates/app/src/lib.rs", (text) =>
+          text.replace("basics::double(3)", "basics::double(1 + 2)"),
+        );
+        const second = commitAll(fixture.top, "change six");
+
+        const output = await collect();
+        expect(output).toContain("with cargo affected collect --diff, because");
+        // A change to the crate root is due for all four tests of app.
+        expect(output).toContain("4 tests run: 4 passed, 6 skipped");
+        expect(output).not.toContain("pruned");
+        expect(output).not.toContain("produced no coverage");
+        const { commits } = baselineCommits(fixture.rust) as { commits: string[] };
+        expect(new Set(commits)).toEqual(new Set([first, second]));
+      } finally {
+        fixture.remove();
+      }
+    },
+    HARNESS_TIMEOUT * 4,
+  );
 });

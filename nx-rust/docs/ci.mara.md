@@ -119,6 +119,12 @@ different folders. Affected runs take the full suite until then. The target
 collects everything once the changed files show the other build. Pass
 `--fullCollect` to do it at once.
 
+Under a nextest profile that `NEXTEST_PROFILE` names, the target passes the
+names of the tests to collect to `collect --diff` as `-E` filtersets.
+cargo-affected puts its selection into the `default` profile only, so a
+`default-filter` of the named profile would otherwise make nextest run every
+test. A test of the same name in another crate runs as well.
+
 Match `features`, `allFeatures`, `noDefaultFeatures`, `profile`, target triple,
 environment inputs, and runtime inputs to the test run. Set options in
 `[workspace.metadata.nx.project.targets.coverage-baseline.options]` or on the

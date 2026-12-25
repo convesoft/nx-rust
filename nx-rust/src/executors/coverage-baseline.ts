@@ -33,6 +33,7 @@ import {
   collectionLockFile,
   collectionNextestArguments,
   databaseDigest,
+  plannedTestFiltersets,
   previousRecordProblem,
   removeBeforeCollection,
   setBaselineAside,
@@ -237,8 +238,14 @@ export async function collectBaseline(
       console.log(
         `${task}: ${kind === "diff" ? "re-collects the coverage of the affected and new tests with cargo affected collect --diff" : "collects the coverage of every test into an empty database with cargo affected collect"}, because ${reason}.`,
       );
+      const planned =
+        kind === "diff" ? plannedTestFiltersets(diffCollection?.report.selected ?? [], env) : [];
       return cargoExitCode(
-        { args: collectArguments(kind === "diff", nextestArgs), cwd, env: invocationEnv },
+        {
+          args: collectArguments(kind === "diff", [...nextestArgs, ...planned]),
+          cwd,
+          env: invocationEnv,
+        },
         env,
         verbose ? task : undefined,
       );
