@@ -46,7 +46,7 @@ candidate=$(git rev-parse HEAD)
 pnpm mara --no-daemon results read \
   dist/vitest/nx-rust.json dist/vitest/nx-rust-e2e.json \
   --reporter vitest --candidate "$candidate" --output dist/vitest/cases.json
-pnpm mara --no-daemon query gate tests-passed --id REQ-CACHE-OUTPUTS \
+pnpm mara --no-daemon query gate tests-passed --id REQ-TEST-MODE-KEY \
   --input candidate="$candidate" --input test_case=@dist/vitest/cases.json \
   --complete test_case
 ```
