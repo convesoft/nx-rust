@@ -1,0 +1,10 @@
+{
+  "scripts": [
+    { "name": "test", "command": "pnpm nx test nx-rust" },
+    { "name": "test:files", "command": "pnpm nx test nx-rust --testPathPatterns" },
+    { "name": "check", "command": "pnpm run check" },
+    { "name": "check:assumptions", "command": "pnpm run check:assumptions" },
+    { "name": "verify:nx-rust", "command": ".agents/skills/verify-nx-rust/verify.cjs all" },
+    { "name": "verify:e2e", "command": "pnpm nx e2e nx-rust-e2e" }
+  ]
+}
