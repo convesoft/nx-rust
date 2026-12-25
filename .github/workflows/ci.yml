@@ -16,11 +16,12 @@ concurrency:
 #
 # The branch protection of `main` requires two status checks, the jobs named
 # `Build, lint, test and format` (`check`) and `End-to-end tests` (`e2e`).
-# `check` gathers the results of `build-lint-format`, `plan-shards` and the
-# four sharded unit test jobs `test-1`..`test-4`; `e2e` gathers `e2e-stable`
-# and `e2e-msrv`. None of the underlying jobs is a required check itself.
-# Renaming a required job, or adding a job that must pass, means changing the
-# branch protection too, or pull requests wait for a check that never reports.
+# `check` gathers the results of `build-lint-format`, `plan-shards`, the four
+# sharded unit test jobs `test-1`..`test-4` and `contract-tests`; `e2e` gathers
+# `e2e-stable` and `e2e-msrv`. None of the underlying jobs is a required check
+# itself. Renaming a required job, or adding a job that must pass, means
+# changing the branch protection too, or pull requests wait for a check that
+# never reports.
 jobs:
   build-lint-format:
     name: Build, lint and format
@@ -39,22 +40,7 @@ jobs:
       # Without `--all`, Nx checks only the files changed against the base.
       - run: pnpm nx format:check --all
       - run: pnpm zban check
-      # Validation fails without the grammars that .mara/config.toml pins, and
-      # only `mara code add` downloads them. It needs no network for those that
-      # the cache holds, so an outage of their hosts does not fail the run.
-      - name: Cache the pinned Mara grammars and test queries
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cache/mara/grammars
-            ~/.cache/mara/tests
-          key: mara-grammars-${{ runner.os }}-${{ hashFiles('.mara/config.toml') }}
-          restore-keys: mara-grammars-${{ runner.os }}-
-      - name: Fetch the pinned Mara grammars
-        run: |
-          for language in typescript javascript yaml; do
-            pnpm mara code add "$language" || { sleep 20; pnpm mara code add "$language"; }
-          done
+      - uses: ./.github/actions/mara-grammars
       - run: pnpm mara --no-daemon schema validate
       - run: pnpm mara --no-daemon project validate
 
@@ -117,6 +103,11 @@ jobs:
         with:
           shard: 1/4
           timings: ${{ needs.plan-shards.outputs.timings }}
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/test-results
+        with:
+          report: dist/vitest/nx-rust.json
+          name: unit-1
 
   test-2:
     name: Unit tests (shard 2/4)
@@ -132,6 +123,11 @@ jobs:
         with:
           shard: 2/4
           timings: ${{ needs.plan-shards.outputs.timings }}
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/test-results
+        with:
+          report: dist/vitest/nx-rust.json
+          name: unit-2
 
   test-3:
     name: Unit tests (shard 3/4)
@@ -147,6 +143,11 @@ jobs:
         with:
           shard: 3/4
           timings: ${{ needs.plan-shards.outputs.timings }}
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/test-results
+        with:
+          report: dist/vitest/nx-rust.json
+          name: unit-3
 
   test-4:
     name: Unit tests (shard 4/4)
@@ -162,18 +163,55 @@ jobs:
         with:
           shard: 4/4
           timings: ${{ needs.plan-shards.outputs.timings }}
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/test-results
+        with:
+          report: dist/vitest/nx-rust.json
+          name: unit-4
+
+  # Fails unless every test that an accepted contract names with
+  # `@mara verifies` ran and passed on this commit, in a unit test shard or in
+  # the end-to-end run on stable Cargo. It names the files of all runs, so that
+  # a missing one fails. It runs also after a failed run, to name the contracts
+  # that lost their proof. `check` requires each run to have succeeded besides.
+  contract-tests:
+    name: Tests of the contracts
+    needs: [test-1, test-2, test-3, test-4, e2e-stable]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/mara-grammars
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: test-results-*
+          path: ${{ runner.temp }}/test-results
+          merge-multiple: true
+      - name: Check that the tests of every contract passed
+        env:
+          RESULTS: ${{ runner.temp }}/test-results
+        run: |
+          node tools/scripts/contract-tests.mts "$RESULTS"/{unit-1,unit-2,unit-3,unit-4,e2e}.json
 
   # The required check `Build, lint, test and format`: it passes only when
-  # build/lint/format, shard planning and every unit test shard succeeded, and
-  # then saves the merged suite timings to cache for future runs.
+  # build/lint/format, shard planning, every unit test shard and the check of
+  # the contracts' tests succeeded, and then saves the merged suite timings to
+  # cache for future runs.
   check:
     name: Build, lint, test and format
-    needs: [build-lint-format, plan-shards, test-1, test-2, test-3, test-4]
+    needs: [build-lint-format, plan-shards, test-1, test-2, test-3, test-4, contract-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check that build, lint, format and all test shards passed
+      - name: Check that build, lint, format, all test shards and the contracts' tests passed
         env:
           BUILD_LINT_FORMAT: ${{ needs.build-lint-format.result }}
           PLAN_SHARDS: ${{ needs.plan-shards.result }}
@@ -181,6 +219,7 @@ jobs:
           TEST_2: ${{ needs.test-2.result }}
           TEST_3: ${{ needs.test-3.result }}
           TEST_4: ${{ needs.test-4.result }}
+          CONTRACT_TESTS: ${{ needs.contract-tests.result }}
         run: |
           echo "Build, lint and format: $BUILD_LINT_FORMAT"
           echo "Plan test shards: $PLAN_SHARDS"
@@ -188,12 +227,14 @@ jobs:
           echo "Unit tests (shard 2/4): $TEST_2"
           echo "Unit tests (shard 3/4): $TEST_3"
           echo "Unit tests (shard 4/4): $TEST_4"
+          echo "Tests of the contracts: $CONTRACT_TESTS"
           test "$BUILD_LINT_FORMAT" = success
           test "$PLAN_SHARDS" = success
           test "$TEST_1" = success
           test "$TEST_2" = success
           test "$TEST_3" = success
           test "$TEST_4" = success
+          test "$CONTRACT_TESTS" = success
       - name: Merge shard timings
         env:
           T1: ${{ needs.test-1.outputs.timings }}
@@ -245,6 +286,11 @@ jobs:
       - uses: ./.github/actions/e2e
         with:
           toolchain: stable
+      - if: ${{ !cancelled() }}
+        uses: ./.github/actions/test-results
+        with:
+          report: dist/vitest/nx-rust-e2e.json
+          name: e2e
 
   e2e-msrv:
     name: End-to-end tests on Cargo 1.91.0

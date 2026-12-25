@@ -1,0 +1,32 @@
+name: Test results
+description: >-
+  Reads the Vitest report of this job as results of the commit that the job
+  checked out, and uploads them for the job `contract-tests` of
+  `.github/workflows/ci.yml`.
+inputs:
+  report:
+    description: The report that the run wrote, such as `dist/vitest/nx-rust.json`.
+    required: true
+  name:
+    description: The name of the run, such as `unit-1`. The job `contract-tests` expects `<name>.json`.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read the test results
+      shell: bash
+      env:
+        REPORT: ${{ inputs.report }}
+        ROWS: ${{ runner.temp }}/${{ inputs.name }}.json
+      run: |
+        pnpm mara --no-daemon results read "$REPORT" --reporter vitest \
+          --candidate "$(git rev-parse HEAD)" --output "$ROWS"
+    # `overwrite` lets a repeated job replace the results of its last attempt.
+    - name: Upload the test results
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-results-${{ inputs.name }}
+        path: ${{ runner.temp }}/${{ inputs.name }}.json
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 7
