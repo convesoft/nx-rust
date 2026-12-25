@@ -19,6 +19,7 @@ import {
   collectionLockFile,
   collectionNextestArguments,
   databaseDigest,
+  plannedTestFiltersets,
   removeBeforeCollection,
   takeCollectionLock,
   takeoverMarkerFile,
@@ -102,6 +103,44 @@ describe("the collection's commands", () => {
       'resolver.feature-unification="workspace"',
       "-Zfeature-unification",
     ]);
+  });
+});
+
+// @mara verifies REQ-BASELINE
+describe("the filtersets of the planned tests", () => {
+  const named = { NEXTEST_PROFILE: "ci" };
+
+  it("names each planned test once under a named nextest profile, without its binary", () => {
+    const selected = [
+      { binary: "app::data", name: "shared" },
+      { binary: "app", name: "tests::works" },
+      { binary: "basics", name: "tests::works" },
+      { binary: "app", name: "case(1, 2)" },
+      { binary: "app::hosts", name: "browser", byRule: true as const },
+    ];
+    expect(plannedTestFiltersets(selected, named)).toEqual([
+      "-E",
+      "test(=case(1\\, 2\\)) | test(=shared) | test(=tests::works)",
+    ]);
+    for (const env of [{}, { NEXTEST_PROFILE: "" }, { NEXTEST_PROFILE: "default" }]) {
+      expect(plannedTestFiltersets(selected, env)).toEqual([]);
+    }
+    expect(plannedTestFiltersets([], named)).toEqual([]);
+  });
+
+  it("splits a long selection into arguments that Linux accepts, and gives none for a huge one", () => {
+    const many = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        binary: "app",
+        name: `tests::${"x".repeat(80)}${index}`,
+      }));
+    const args = plannedTestFiltersets(many(2000), named);
+    const parts = args.filter((arg) => arg !== "-E");
+    expect(parts.length).toBeGreaterThan(1);
+    expect(args).toEqual(parts.flatMap((part) => ["-E", part]));
+    expect(Math.max(...parts.map((part) => part.length))).toBeLessThanOrEqual(64 * 1024);
+    expect(parts.join(" | ").split(" | ")).toHaveLength(2000);
+    expect(plannedTestFiltersets(many(10_000), named)).toEqual([]);
   });
 });
 

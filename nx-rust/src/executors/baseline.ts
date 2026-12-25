@@ -10,7 +10,13 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { errorCode, formatList, isRecord, pushMap } from "../common";
-import { parseStatusReport, type StatusExit } from "./affected";
+import {
+  filtersetEscape,
+  maxSelectionBytes,
+  parseStatusReport,
+  type SelectedTest,
+  type StatusExit,
+} from "./affected";
 import {
   type BaselineContext,
   contextDifferences,
@@ -19,7 +25,12 @@ import {
   readContextRecord,
   writeContextRecord,
 } from "./baseline-context";
-import { type CargoTargetOptions, compilingFlags, workspaceUnificationFlags } from "./command";
+import {
+  type CargoTargetOptions,
+  compilingFlags,
+  maxFiltersetBytes,
+  workspaceUnificationFlags,
+} from "./command";
 import { queryBaseline } from "./coverage-paths";
 
 export const databaseFiles: readonly string[] = [
@@ -51,6 +62,35 @@ export function collectionNextestArguments(
 
 export function collectArguments(diff: boolean, nextestArgs: readonly string[]): string[] {
   return ["affected", "collect", ...(diff ? ["--diff"] : []), "--", ...nextestArgs];
+}
+
+/**
+ * Filtersets that hold a `--diff` collection to its planned tests under a named nextest profile.
+ * cargo-affected puts its selection into `default-filter` of the profile `default`, which a
+ * `default-filter` of the named profile replaces, so nextest would run every test.
+ *
+ * They name no binary: nextest skips a binary that a filterset rules out, and cargo-affected then
+ * deletes the stored coverage of its tests. A test of the same name elsewhere runs as well.
+ */
+// @mara implements REQ-BASELINE
+export function plannedTestFiltersets(
+  selected: readonly SelectedTest[],
+  env: NodeJS.ProcessEnv,
+): string[] {
+  const profile = env.NEXTEST_PROFILE;
+  if (profile === undefined || profile === "" || profile === "default") return [];
+  // `collect --diff` does not apply the rules of the repository.
+  const names = new Set(selected.filter((test) => test.byRule !== true).map((test) => test.name));
+  const parts: string[] = [];
+  for (const name of [...names].sort()) {
+    const term = `test(=${filtersetEscape(name)})`;
+    const joined = parts.length === 0 ? term : `${parts[parts.length - 1]} | ${term}`;
+    if (parts.length === 0 || Buffer.byteLength(joined) > maxFiltersetBytes) parts.push(term);
+    else parts[parts.length - 1] = joined;
+  }
+  // So many tests are nearly all of them, and the command line has a limit.
+  if (parts.reduce((sum, part) => sum + Buffer.byteLength(part), 0) > maxSelectionBytes) return [];
+  return parts.flatMap((part) => ["-E", part]);
 }
 
 // Strips `--no-fail-fast`, which `cargo nextest list` does not accept.
