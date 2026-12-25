@@ -463,6 +463,7 @@ function place(root: string, before: Files, after: Files): void {
 }
 
 const lockfiles = ["backend/Cargo.lock", "shared/Cargo.lock"];
+// A patched "tiny" has no source, and the setting lockedTiny has no effect then.
 const lockedTiny = /(name = "tiny"\nversion = ")[^"]+("\nsource = )/;
 
 // The tasks under test, and how cargo runs them without the plugin.
@@ -501,9 +502,16 @@ const cargoEnv = (env: Record<string, string>) =>
     // rustc's incremental mode writes other bytes for the same input.
     CARGO_INCREMENTAL: "0",
     CARGO_NET_OFFLINE: "true",
-    // The user's Cargo configuration can turn colors on, which testSections
-    // does not read.
+    // The caller's variables and Cargo configuration must not move the target
+    // folder, which resultsOf empties, or change the output that testSections
+    // reads. Backtraces hold addresses that differ between runs.
+    CARGO_TARGET_DIR: "target",
+    CARGO_BUILD_BUILD_DIR: "target",
     CARGO_TERM_COLOR: "never",
+    CARGO_TERM_QUIET: "false",
+    CARGO_TERM_VERBOSE: "false",
+    RUST_BACKTRACE: "0",
+    RUST_LIB_BACKTRACE: "0",
     ...env,
   });
 
@@ -743,8 +751,12 @@ it(
     const walksVariable = process.env.NX_RUST_CACHE_HITS_WALKS;
     const chosen = seedVariable !== undefined || walksVariable !== undefined;
     const first = Number(seedVariable ?? defaultSeeds[0]);
+    const walks = Number(walksVariable ?? 1);
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(walks) || walks < 1) {
+      throw new Error("The seed must be an integer and the number of walks a positive one.");
+    }
     const seeds = chosen
-      ? Array.from({ length: Number(walksVariable ?? 1) }, (_, index) => first + index)
+      ? Array.from({ length: walks }, (_, index) => first + index)
       : defaultSeeds;
     const toolchain = anotherToolchain();
     const workspace = FixtureWorkspace.create("cross-workspace-path");
