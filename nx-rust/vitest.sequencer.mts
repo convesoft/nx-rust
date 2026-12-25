@@ -11,6 +11,9 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  */
 export const heaviest = [
   "napi-build.spec.ts",
+  "affected-coverage-scope.spec.ts",
+  "affected-coverage.spec.ts",
+  "affected-coverage-baseline.spec.ts",
   "cache-keys.spec.ts",
   "executors.spec.ts",
   "batch-runs.spec.ts",
@@ -27,7 +30,6 @@ export const heaviest = [
   "warnings.spec.ts",
   "test-after-build.spec.ts",
   "wasm-build.spec.ts",
-  "affected-coverage.spec.ts",
 ];
 
 function normalizedRelativePath(root: string, test: TestSpecification): string {

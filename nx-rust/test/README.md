@@ -84,7 +84,17 @@ To add a situation, add a folder, list it in `fixtureNames`
 
 ## Helpers
 
-Import them from [`./harness`](harness/index.ts).
+Import them from [`./harness`](harness/index.ts), except where an entry names another module.
+
+**`CollectedFixture`** is a copy of `affected-tests` in a git repository with a
+baseline that the real cargo-affected collects. Import it and `describeReal`,
+which skips where a tool is missing, from
+[`harness/collected-fixture.ts`](harness/collected-fixture.ts): it looks for the
+tools on import, so `./harness` leaves it out. Three specs of similar length use
+it, so that CI can put them on different shards:
+[`affected-coverage.spec.ts`](affected-coverage.spec.ts),
+[`affected-coverage-baseline.spec.ts`](affected-coverage-baseline.spec.ts) and
+[`affected-coverage-scope.spec.ts`](affected-coverage-scope.spec.ts).
 
 **`loadFixtureGraph(fixture, { files, env })`** copies a fixture into a
 temporary folder, has Nx build the project graph there with the plugin
