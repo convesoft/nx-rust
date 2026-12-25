@@ -174,7 +174,9 @@ describeWithNextest("affected runs with a report in hand", () => {
         const full = await runMode("full");
         expect(full.calls).toContain("nextest run");
         expectStatus(full, 1);
-        expect(full.output).toMatch(/FAIL.*tests::double_works/);
+        expect(full.output).toContain(
+          "basics:test: a test of basics failed: basics tests::double_works.",
+        );
 
         // The subset stays cached for its own mode and baseline.
         const again = await runMode("affected");
