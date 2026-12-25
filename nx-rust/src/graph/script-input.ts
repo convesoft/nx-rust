@@ -45,12 +45,12 @@ export const unrepeatableValue = [
   `if [ -n "$${commandIdVariable}" ]; then echo "$${commandIdVariable}"; else ${shellQuote(process.execPath)} -p 'require("node:crypto").randomUUID()' || exit 1; fi; }`,
 ].join(" ");
 
-// Runs a plugin Node script with a repo-relative argument (paths stay out of keys since Nx hashes stdout only).
+// Runs a plugin Node script with repo-relative arguments (paths stay out of keys since Nx hashes stdout only).
 // On failure prints failedInputLine + unrepeatableValue, always exiting 0.
 // @mara implements REQ-INPUT-FILES
-export function scriptInputCommand(script: string, argument: string): string {
+export function scriptInputCommand(script: string, ...args: string[]): string {
   return [
-    `{ ${shellQuote(process.execPath)} ${shellQuote(script)} ${shellQuote(argument)} 2>&"\${${inputErrorsVariable}:-3}" || { echo; echo ${shellQuote(failedInputLine)}; ${unrepeatableValue}; }; } 3>/dev/null`,
+    `{ ${shellQuote(process.execPath)} ${[script, ...args].map((arg) => shellQuote(arg)).join(" ")} 2>&"\${${inputErrorsVariable}:-3}" || { echo; echo ${shellQuote(failedInputLine)}; ${unrepeatableValue}; }; } 3>/dev/null`,
     "true",
   ].join("; ");
 }

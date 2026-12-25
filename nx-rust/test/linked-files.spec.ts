@@ -1,4 +1,4 @@
-import { lutimesSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lutimesSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import {
   expectStatus,
@@ -138,10 +138,89 @@ it.each([
       const again = await build();
       writeFileSync(join(workspace.root, "config/cargo.toml"), config("b"));
       const edited = await build();
-      expect({ first, again, edited }).toEqual({ first: true, again: false, edited: true });
+      const settled = await build();
+      expect({ first, again, edited, settled }).toEqual({
+        first: true,
+        again: false,
+        edited: true,
+        settled: false,
+      });
     } finally {
       workspace.remove();
     }
   },
   HARNESS_TIMEOUT * 2,
+);
+
+// The daemon does not see an edit to an ignored file, so its graph lacks what
+// the new content names until it creates the graph again.
+// @mara verifies REQ-INPUT-FILES
+it(
+  "restores nothing while the daemon's graph is older than an ignored file behind a link",
+  async () => {
+    const flavour = (value: string) => `[env]\nFLAVOUR = "${value}"\n`;
+    const workspace = FixtureWorkspace.create("subfolder-workspace", {
+      ".gitignore": "target/\nconfig/\n",
+      "config/parent.toml": flavour("first"),
+      "config/child.toml": flavour("second"),
+      "rust/crates/model/src/main.rs": 'fn main() {\n    println!("{}", env!("FLAVOUR"));\n}\n',
+    });
+    const write = (file: string, text: string) => writeFileSync(join(workspace.root, file), text);
+    const build = async () => {
+      const calls = taskCalls(workspace).length;
+      const result = await runNx(workspace, ["run", "model:build"], { NX_DAEMON: "true" });
+      expectStatus(result, 0);
+      return { ran: taskCalls(workspace).length > calls, output: result.output };
+    };
+    const changed = ".cargo/config.toml has changed since Nx created the project graph";
+    try {
+      link(workspace, ".cargo/config.toml", "config/parent.toml");
+      link(workspace, ".cargo/child.toml", "config/child.toml");
+      const first = await build();
+      expect(first.ran).toBe(true);
+      expect(first.output).not.toContain(changed);
+      expect((await build()).ran).toBe(false);
+      write("config/parent.toml", 'include = ["child.toml"]\n');
+      const included = await build();
+      expect(included.ran).toBe(true);
+      expect(included.output).toContain(changed);
+      write("config/child.toml", flavour("third"));
+      expect((await build()).ran).toBe(true);
+    } finally {
+      workspace.remove();
+    }
+  },
+  HARNESS_TIMEOUT * 2,
+);
+
+// @mara verifies REQ-INPUT-FILES
+it(
+  "selects the workspace in nx affected for every link between a linked .cargo/config.toml and its file",
+  async () => {
+    const workspace = FixtureWorkspace.create("subfolder-workspace", {
+      "config/dev.toml": "[env]\n",
+    });
+    // Outside the repository, so that Nx does not see it.
+    const graph = join(workspace.root, "..", "affected-linked.json");
+    try {
+      link(workspace, "config/active.toml", "config/dev.toml");
+      link(workspace, ".cargo/config.toml", "config/active.toml");
+      for (const file of [".cargo/config.toml", "config/active.toml", "config/dev.toml"]) {
+        const { status, output } = await workspace.nx([
+          "affected",
+          "-t",
+          "build",
+          `--files=${file}`,
+          `--graph=${graph}`,
+        ]);
+        expectStatus({ status, output }, 0);
+        expect(Object.keys(JSON.parse(readFileSync(graph, "utf8")).tasks.tasks)).toContain(
+          "api:build",
+        );
+      }
+    } finally {
+      workspace.remove();
+    }
+  },
+  HARNESS_TIMEOUT,
 );

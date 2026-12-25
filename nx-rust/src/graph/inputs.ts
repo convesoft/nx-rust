@@ -341,7 +341,12 @@ function toolConfigurationInputs(
   const links = subject.pkg && subject.workspace.linkedToolConfigs?.get(subject.pkg.manifest_path);
   for (const link of links ?? []) {
     if (link.tool !== tool) continue;
-    inputs.push(...linkedFileInputs(target, subject, link));
+    inputs.push(
+      ...linkedFileInputs(target, subject, {
+        file: link.file,
+        targets: link.target === undefined ? [] : [link.target],
+      }),
+    );
   }
   return inputs;
 }
@@ -354,9 +359,13 @@ function linkedFileInputs(
   subject: InputSubject,
   link: LinkedFile,
 ): Input[] {
-  const command = scriptInputCommand(join(__dirname, "print-linked-file.js"), link.file);
+  const command = scriptInputCommand(
+    join(__dirname, "print-linked-file.js"),
+    link.file,
+    ...(link.digest === undefined ? [] : [link.digest]),
+  );
   return [
-    ...(link.target === undefined ? [] : [`{workspaceRoot}/${escapeGlob(link.target)}`]),
+    ...link.targets.map((path) => `{workspaceRoot}/${escapeGlob(path)}`),
     ...(target === "fmt" ? [] : [{ runtime: recordedInput(subject.root, target, command) }]),
   ];
 }

@@ -1,15 +1,19 @@
-import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
+import { compareText } from "../common";
 import type { CargoWorkspace } from "./discovery";
-import { physicalPath, realPath, relativeInside, toPosix } from "./real-path";
+import { realPath, relativeInside, resolveSegments, toPosix } from "./real-path";
 import { filesNxSees } from "./visibility";
 import { reportMembers } from "./workspace-index";
 
 export interface LinkedFile {
   /** The link, relative to the repository. */
   file: string;
-  /** What it leads to, relative to the repository, where Nx sees it. */
-  target?: string;
+  /** The links that it leads through and the file at the end, where Nx sees them. */
+  targets: string[];
+  /** The content at graph creation, where the graph depends on it. */
+  digest?: string;
 }
 
 const toolchainFiles = ["rust-toolchain.toml", "rust-toolchain"];
@@ -26,29 +30,41 @@ export async function collectLinkedFiles(
   repositoryRoot: string,
 ): Promise<void> {
   const root = realPath(repositoryRoot);
-  const found = new Map<CargoWorkspace, Map<string, string | undefined>>();
+  const inside = (path: string) => {
+    const file = relativeInside(root, path);
+    return file === undefined ? [] : [toPosix(file)];
+  };
+  const found = new Map<CargoWorkspace, (LinkedFile & { digest: string })[]>();
   for (const workspace of workspaces) {
-    const links = new Map<string, string | undefined>();
+    const linked: (LinkedFile & { digest: string })[] = [];
     for (const path of namedFiles(workspace, repositoryRoot)) {
       const file = relativeInside(repositoryRoot, path);
-      if (file === undefined || !existsSync(path)) continue;
-      const target = physicalPath(path);
-      if (target !== join(root, file)) links.set(toPosix(file), relativeInside(root, target));
+      if (file === undefined) continue;
+      const { real, links } = resolveSegments(root, file.split(sep));
+      if (links.length === 0) continue;
+      const digest = contentDigest(path);
+      if (digest === undefined) continue;
+      const targets = [...links, real].flatMap(inside).filter((target) => target !== toPosix(file));
+      linked.push({ file: toPosix(file), targets, digest });
     }
-    found.set(workspace, links);
+    found.set(workspace, linked);
   }
-  const files = [...found.values()].flatMap((links) => [...links].flat());
-  const visible = await filesNxSees(repositoryRoot, [
-    ...new Set(files.filter((file) => file !== undefined).map(toPosix)),
-  ]);
-  for (const [workspace, links] of found) {
-    workspace.linkedFiles = [...links]
-      .filter(([file]) => visible.has(file))
-      .map(([file, target]) => {
-        const shown = target === undefined ? undefined : toPosix(target);
-        return shown !== undefined && visible.has(shown) ? { file, target: shown } : { file };
-      })
-      .sort((a, b) => (a.file < b.file ? -1 : 1));
+  const files = [...found.values()].flat().flatMap(({ file, targets }) => [file, ...targets]);
+  const visible = await filesNxSees(repositoryRoot, [...new Set(files)]);
+  for (const [workspace, linked] of found) {
+    workspace.linkedFiles = linked
+      .filter(({ file }) => visible.has(file))
+      .map((link) => ({ ...link, targets: link.targets.filter((target) => visible.has(target)) }))
+      .sort((a, b) => compareText(a.file, b.file));
+  }
+}
+
+function contentDigest(path: string): string | undefined {
+  try {
+    return createHash("sha256").update(readFileSync(path)).digest("hex");
+  } catch {
+    // Missing, a folder or unreadable.
+    return undefined;
   }
 }
 

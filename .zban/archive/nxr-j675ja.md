@@ -32,7 +32,9 @@ Graph discovery now finds the links among the files that a workspace names one b
 
 Not covered: links that only the crate folder's wildcard matches, such as a linked source file, and linked manifests of path dependencies outside the workspace.
 
-`linked-files.spec.ts` checks seven kinds of link and runs the case above with real Nx, with and without the daemon and with an ignored file behind the link. Ten of its twelve tests fail without the fix. The other two cover linked `clippy.toml` and `rustfmt.toml` files with links that are a minute old, and fail when the reading that nxr-wdj7bz added is taken out. #143 had removed the rustfmt case.
+The review found two gaps. The links in the middle of a chain are now declared for `nx affected` too. With the daemon, an edit to an ignored file behind a link left the graph without what the new content names, such as a newly included file, and a later edit to that file restored a stale build. The runtime input now carries the digest that the file had at graph creation. While the content differs, the tasks restore nothing and warn to run `nx reset`.
+
+`linked-files.spec.ts` checks seven kinds of link and runs the case above with real Nx, with and without the daemon and with an ignored file behind the link. Twelve of its fourteen tests fail without the fix. The other two cover linked `clippy.toml` and `rustfmt.toml` files with links that are a minute old, and fail when the reading that nxr-wdj7bz added is taken out. #143 had removed the rustfmt case.
 
 `linkedConfig` is back in the table of `wrong-cache-hits.spec.ts`. That changes what each seed does, so the default seeds are now 20270237 and 20270310, in which cargo gave another result after an edit of every setting. Without the fix the default run reports three wrong hits.
 
