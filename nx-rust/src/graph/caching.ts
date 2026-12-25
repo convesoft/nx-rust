@@ -476,10 +476,10 @@ export function configureCaching(
     }
     const baseInputs =
       name === "lockfile"
-        ? lockfileInputs(subject, context)
+        ? lockfileInputs(name, subject, context)
         : name === "hakari-check"
           ? [
-              ...lockfileInputs(subject, context),
+              ...lockfileInputs(name, subject, context),
               ...(settings.hakari === undefined
                 ? []
                 : [`{workspaceRoot}/${settings.hakari.configFile}`]),

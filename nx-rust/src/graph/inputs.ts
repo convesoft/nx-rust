@@ -5,6 +5,7 @@ import { ConfiguredTools, noConfiguredTools } from "../cargo/configured-tools";
 import { isRecord } from "../common";
 import { type ArtifactSubject, producesArtifact, shellQuote } from "./artifact-kinds";
 import { clippyConfigurationCommand } from "./clippy-input";
+import type { LinkedFile } from "./linked-files";
 import type { CargoWorkspace } from "./discovery";
 import { digestFile, digestFolder, runIdVariable } from "./lockfile-task";
 import { napiAddon, napiOutputFiles } from "./napi";
@@ -229,6 +230,9 @@ export function targetInputs(
       ? hackCrateInputs(settings, readsDigest)
       : memberManifests(subject.workspace, context.repositoryRoot, subject.pkg?.manifest_path)),
     ...outside,
+    ...(subject.workspace.linkedFiles ?? []).flatMap((link) =>
+      linkedFileInputs(target, subject, link),
+    ),
     ...toolConfigurationInputs(target, subject, workspaceRoot, settings),
     ...(target === "fmt" || target === "fmt-check"
       ? []
@@ -337,15 +341,24 @@ function toolConfigurationInputs(
   const links = subject.pkg && subject.workspace.linkedToolConfigs?.get(subject.pkg.manifest_path);
   for (const link of links ?? []) {
     if (link.tool !== tool) continue;
-    if (link.target !== undefined) inputs.push(`{workspaceRoot}/${escapeGlob(link.target)}`);
-    // Nx can reuse the link's hash after an edit to its destination, even
-    // without the daemon. Read through the link on each cache lookup.
-    if (target !== "fmt") {
-      const command = scriptInputCommand(join(__dirname, "print-tool-config.js"), link.file);
-      inputs.push({ runtime: recordedInput(subject.root, target, command) });
-    }
+    inputs.push(...linkedFileInputs(target, subject, link));
   }
   return inputs;
+}
+
+// Nx can reuse a link's hash after an edit to its destination, even without
+// the daemon. Read through the link on each cache lookup.
+// @mara implements REQ-INPUT-FILES
+function linkedFileInputs(
+  target: InferredTargetName,
+  subject: InputSubject,
+  link: LinkedFile,
+): Input[] {
+  const command = scriptInputCommand(join(__dirname, "print-linked-file.js"), link.file);
+  return [
+    ...(link.target === undefined ? [] : [`{workspaceRoot}/${escapeGlob(link.target)}`]),
+    ...(target === "fmt" ? [] : [{ runtime: recordedInput(subject.root, target, command) }]),
+  ];
 }
 
 export function externalDependencyInputs(
@@ -367,7 +380,11 @@ export function externalDependencyInputs(
 
 // Named from `{workspaceRoot}` because patterns under `{projectRoot}` miss nested crate projects.
 // @mara implements ADR-LOCKFILE-TASK
-export function lockfileInputs(subject: InputSubject, context: InputContext): Input[] {
+export function lockfileInputs(
+  target: "lockfile" | "hakari-check",
+  subject: InputSubject,
+  context: InputContext,
+): Input[] {
   const workspaceRoot = workspaceFolder(subject, context);
   const manifests = new Set([
     ...memberManifests(subject.workspace, context.repositoryRoot),
@@ -379,6 +396,9 @@ export function lockfileInputs(subject: InputSubject, context: InputContext): In
     fromRoot(workspaceRoot, "Cargo.toml"),
     ...[...manifests].sort(),
     ...workspaceFiles({ ...subject, root: workspaceRoot }, context.repositoryRoot, true),
+    ...(subject.workspace.linkedFiles ?? []).flatMap((link) =>
+      linkedFileInputs(target, subject, link),
+    ),
     pluginVersionInput(context.plugin),
   ];
 }

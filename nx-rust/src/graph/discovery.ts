@@ -12,6 +12,7 @@ import { plainLine } from "../executors/cargo-output";
 import { shellQuote } from "./artifact-kinds";
 import { configuredClippyFolders } from "./clippy-input";
 import { ComputationReports, crossesCargoHome } from "./computation-reports";
+import { collectLinkedFiles, type LinkedFile } from "./linked-files";
 import { memoizedRealPath, realPath, relativeInside } from "./real-path";
 import { reachesExternal } from "./redirected-uses";
 import {
@@ -45,6 +46,7 @@ export interface CargoWorkspace {
   formattingWarnings: Map<string, string>;
   lintWarnings: Map<string, { always: string[]; allTargets: string[] }>;
   linkedToolConfigs: Map<string, LinkedToolConfig[]>;
+  linkedFiles?: LinkedFile[];
   clippyFolders?: string[];
 }
 
@@ -131,6 +133,7 @@ export async function discoverWorkspaces(
       );
     }
   }
+  await collectLinkedFiles(workspaces, workspaceRoot);
   warnings.push(
     ...(await unhashedConfigurationWarnings(workspaces, workspaceRoot)),
     ...(await collectClippyConfiguration(workspaces, workspaceRoot, packages)),

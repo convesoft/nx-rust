@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
 
-// Include the link name so two rustfmt targets cannot swap configurations
+// Include the link name so two links, such as those of rustfmt files, cannot swap targets
 // without changing the key.
 // @mara implements REQ-INPUT-FILES
 const file = process.argv[2];
