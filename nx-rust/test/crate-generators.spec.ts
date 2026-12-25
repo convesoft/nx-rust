@@ -170,6 +170,7 @@ describe("the crate generators", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-CRATE-GENERATORS
   it(
     "give a workspace without members a members list",
     () =>

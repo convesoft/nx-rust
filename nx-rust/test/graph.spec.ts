@@ -742,6 +742,7 @@ describe("name collisions", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-PROJECT-NAMES
   it.each([["a crate", "api"]])(
     "leave a collision of %s with a JS project to Nx's own error",
     async (_kind, name) => {

@@ -378,6 +378,7 @@ describe("task dependencies", () => {
       );
 
     // @mara verifies ADR-WORKSPACE-TEST-EXECUTABLES
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it(
       "lead from every test of the workspace to the build of each crate of that shape, its own among them, and to no other build",
       async () => {
@@ -491,6 +492,7 @@ describe("task dependencies", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-NO-RUST-TASK-DEPS
     it(
       "leave the JS project's targets as it declares them",
       async () => {

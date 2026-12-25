@@ -80,6 +80,7 @@ describe("the folder that a baseline's paths start from", () => {
     });
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("is not guessed where the commit holds the file in both folders, or git has no such commit", () => {
     const unclear = {
       problem: expect.stringContaining("does not show whether its paths are relative"),
@@ -126,6 +127,7 @@ describe("the report before a --diff collection", () => {
     );
   const other = expect.stringContaining("as after a change to another build of cargo-affected");
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("has to name files from the baseline's folder, and may leave some out", () => {
     const changed = ["mono/rust/a.rs", "mono/rust/fixture.bin", "mono/shared/b.rs", "c.rs"];
     expect(problem(["a.rs"], changed, old)).toBeUndefined();
@@ -157,6 +159,7 @@ describe("the report before a --diff collection", () => {
     }
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("has to show the folder where tests are to be collected", () => {
     const unknown = "do not show whether this cargo-affected names files as the baseline does";
     expect(problem([], [], old)).toContain(unknown);

@@ -122,6 +122,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about the napi CLI where a crate has a napi-build target and Node resolves no @napi-rs/cli from its folder",
     () =>
@@ -135,6 +136,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about the wasm-bindgen CLI and the wasm target where a crate has a wasm-build target",
     () =>
@@ -174,6 +176,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-affected where a workspace's settings turn on affectedTests",
     () =>
@@ -218,6 +221,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-deny where a workspace root has a cargo-deny configuration file",
     () =>
@@ -569,6 +573,7 @@ describe("init", () => {
     // hook to its end. What each message says, the remedy included, is
     // checked where that error's own case is, in the spec of the part of the
     // plugin that reports it.
+    // @mara verifies REQ-INIT
     it.each<{ way: string; files: FileChanges; options?: object; targetDefaults?: object }>([
       {
         way: 'a problem in a manifest, such as an inputs list without "..." in a crate\'s target table',
@@ -651,6 +656,7 @@ describe("init", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-INIT
     it(
       "stops with cargo's message and changes nothing when cargo metadata fails on a root manifest that is no valid TOML",
       () =>

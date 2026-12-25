@@ -382,6 +382,7 @@ describe("declared files", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-FILE-INPUTS-HASHABLE
     it(
       "fail graph creation for patterns with a .. segment after a glob character",
       () =>

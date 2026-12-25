@@ -187,6 +187,7 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
     ]);
   });
 
+  // @mara verifies ADR-STAGED-BUILDS
   it("moves each file by rename, replacing the one in the artifact directory in one step", () => {
     const pa = file("debug/pa", "new");
     const inode = statSync(pa).ino;

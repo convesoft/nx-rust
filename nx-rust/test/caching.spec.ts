@@ -550,6 +550,7 @@ describe("caching", () => {
     );
 
     // @mara verifies REQ-TEST-REPORTS
+    // @mara verifies REQ-CACHE-OUTPUTS
     it(
       "name the crate's JUnit report for a test that nextest runs, and none outside the repository",
       async () => {
@@ -649,6 +650,7 @@ describe("caching", () => {
 
     // How the executor uses what graph creation found about the triples is
     // checked in real runs in artifact-folders.spec.ts and caching-runs.spec.ts.
+    // @mara verifies REQ-CACHE-OUTPUTS
     it.each<[string, FileChanges, Record<string, string>, string[]]>([
       [
         "a list in Cargo's configuration",

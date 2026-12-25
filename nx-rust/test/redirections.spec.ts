@@ -321,6 +321,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it.each([["a .cargo/config.toml", ".gitignore", { ".gitignore": "target/\nrust/.cargo/\n" }]])(
     "come from %s that %s leaves out of the files that Nx reads, with a warning that names the file",
     async (subject, _ignoreFile, ignore) => {
@@ -409,6 +410,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "make nx affected select every member that may use a patched crate",
     async () => {
@@ -461,6 +463,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "come from a git dependency that [patch] redirects to a crate of the repository",
     async () => {
@@ -512,6 +515,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "cover every crate with a project that cargo builds for a member",
     async () => {

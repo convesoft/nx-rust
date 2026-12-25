@@ -390,6 +390,7 @@ describe("nx release version with the plugin's version actions", () => {
 
   describe("dependents", () => {
     // @mara verifies ADR-RELEASE-DEPENDENTS
+    // @mara verifies REQ-RELEASE
     it(
       "bumps the crates that depend on a bumped crate through a normal or build dependency with a version requirement, and no others",
       () =>
@@ -530,6 +531,7 @@ describe("nx release version with the plugin's version actions", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-RELEASE
     it(
       "keeps a bare, ^ or ~ requirement that the new version satisfies, and rewrites it with preserveMatchingDependencyRanges off",
       async () => {
@@ -615,6 +617,7 @@ describe("nx release version with the plugin's version actions", () => {
         (manifest ?? "").replace('version = "0.1.0" }', 'version = "0.1.*" }'),
     };
 
+    // @mara verifies REQ-RELEASE
     it(
       "fails before any file changes where a comparison or wildcard requirement does not accept the new version, naming the manifests",
       () =>
@@ -649,6 +652,7 @@ describe("nx release version with the plugin's version actions", () => {
   });
 
   describe("places beyond the dependency tables", () => {
+    // @mara verifies REQ-RELEASE
     it(
       "rewrites the version requirement of a [patch] entry that names the bumped crate by path, so that cargo resolves every workspace afterwards",
       () =>

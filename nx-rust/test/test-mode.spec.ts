@@ -90,6 +90,7 @@ function restoredWithWal(workspaceRoot: string, scratch: string, commit: string,
 }
 
 describe("the test mode rule", () => {
+  // @mara verifies REQ-AFFECTED-TESTS
   it("detects CI as the installed Nx does", () => {
     const nx = require(
       join(dirname(require.resolve("nx/package.json")), "dist/src/utils/is-ci.js"),
@@ -149,6 +150,7 @@ describe("the test mode rule", () => {
     }
   });
 
+  // @mara verifies REQ-AFFECTED-TESTS
   it("prints full, affected with the baseline's commits, or the invalid value", () => {
     expect(testModeText({ kind: "full", reason: "" })).toBe("full");
     expect(testModeText({ kind: "affected", commits: [shaA, shaB], reason: "" })).toBe(

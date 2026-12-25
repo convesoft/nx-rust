@@ -564,6 +564,7 @@ describe("the record of a baseline's context", () => {
     ]);
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("lets --diff keep coverage across thread counts, but not across a dropped declaration or an older plugin's record", () => {
     const outer = Object.entries(process.env).filter(([name]) => !name.startsWith("NEXTEST_"));
     const contextWith = (names: string[], threads: string) => {
@@ -758,6 +759,7 @@ describe("comments of the root manifest", () => {
     expect(kept(commented, { declared: true })).toEqual(files);
   });
 
+  // @mara verifies ADR-MANIFEST-COMMENTS
   it("compares every collection, with HEAD alone where asked", () => {
     writeFileSync(join(root, "rust/Cargo.toml"), manifest.replace("1", "2"));
     const second = commitAll(root, "change a value");

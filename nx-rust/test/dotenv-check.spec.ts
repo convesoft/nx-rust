@@ -94,6 +94,7 @@ describe("the check of a task's dotenv files", () => {
     },
   );
 
+  // @mara verifies REQ-BATCHING
   it("follows referenced values, $$NAME indirection, and refuses dynamic or ambiguous $ forms", () => {
     // A value of the command's environment that holds a reference.
     expect(
@@ -262,6 +263,7 @@ describe("the check of a task's dotenv files", () => {
     }
   });
 
+  // @mara verifies REQ-BATCHING
   it("decides whether Nx loaded the files from the value that decided it, and fails a task whose files define it", () => {
     // The reviewer's files: the task ends with false, although Nx loaded them.
     expect(

@@ -129,6 +129,7 @@ describe("the cargo command of a task", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-VERBOSE-COMMAND
   it(
     "is printed by the lockfile task for its own command, separately from the crate task's",
     () =>

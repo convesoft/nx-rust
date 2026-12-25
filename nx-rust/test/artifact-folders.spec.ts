@@ -96,6 +96,7 @@ async function expectRestored(
 const notRun = "The task does not run, so that Nx stores no result for it.";
 
 describe("a cached build or doc whose artifact directory moves after graph creation", () => {
+  // @mara verifies REQ-CACHE-OUTPUTS
   it.each<[string, string, (root: string) => string, string, string, boolean]>([
     [
       "CARGO_TARGET_DIR in the workspace folder's .env",

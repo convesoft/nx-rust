@@ -190,6 +190,7 @@ describe("a target default that adds dependencies on other projects' tasks", () 
 });
 
 describe("a target default that fails graph creation", () => {
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     "turns on caching for fmt, which stays uncached for good",
     async () => {
@@ -949,6 +950,7 @@ exports.createNodes = [
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it(
       "rejects an executor default that drops Cargo.lock from audit and update",
       async () => {

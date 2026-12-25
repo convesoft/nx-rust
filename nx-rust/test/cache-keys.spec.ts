@@ -702,6 +702,7 @@ describe("keys with the environment", () => {
     },
     HARNESS_TIMEOUT,
   );
+  // @mara verifies REQ-ENV-ALLOWLIST
   it(
     "differ after a profile or target variable in a crate's .env, for that crate only, and after CARGO_TARGET_DIR there for its build only",
     async () => {

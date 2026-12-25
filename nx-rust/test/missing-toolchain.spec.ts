@@ -160,6 +160,7 @@ describe("RUSTUP_AUTO_INSTALL for graph-time cargo", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-GRAPH-NO-TOOLCHAIN-INSTALL
   it(
     "is set for cargo's process only, not in the plugin's",
     async () => {

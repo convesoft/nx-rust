@@ -208,6 +208,7 @@ describe("the check of a build's dependency files", () => {
     ).toEqual(["full"]);
   });
 
+  // @mara verifies REQ-BUILD-INPUT-CHECK
   it(
     "fails a cached build whose record in the folder of the triple that CARGO_BUILD_TARGET or build.target picks names an undeclared file",
     async () => {

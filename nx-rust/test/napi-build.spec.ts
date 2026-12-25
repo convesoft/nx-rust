@@ -197,6 +197,7 @@ describe("napi-build", () => {
   );
 
   // @mara verifies REQ-ARTIFACT-TARGETS
+  // @mara verifies REQ-ARTIFACT-CACHE
   it(
     "exists on the addon crates only, unless artifacts says otherwise, with the addon's files as outputs and no inputs, and can be renamed",
     async () => {
