@@ -637,7 +637,7 @@ describe("the changed files as git names them", () => {
 describe("comments of the root manifest", () => {
   const manifest = '[workspace]\nmembers = ["crates/*"]\n\n[workspace.metadata.nx]\nlevel = 1\n';
   const commented =
-    '# Members.\n[workspace]\nmembers = [\n  "crates/*", # all\n]\n\n[workspace.metadata]\nnx = { level = 1 }\n';
+    '# Members.\r\n[workspace]\r\nmembers = ["crates/*"]\n[workspace.metadata.nx]\n\t# A level.\n\nlevel = 1\n';
   const files = ["rust/Cargo.toml", "rust/crates/app/Cargo.toml"];
   let root: string;
   let first: string;
@@ -675,16 +675,16 @@ describe("comments of the root manifest", () => {
     );
   };
 
-  it("leaves out the manifest where only comments and layout changed, but no other manifest", () => {
+  it("leaves out the manifest where only comment lines and blank lines changed, but no other manifest", () => {
     expect(kept(commented)).toEqual([files[1]]);
   });
 
-  it("keeps the manifest where a value changed or a side cannot be read", () => {
+  it("keeps the manifest where another line changed or a side cannot be read", () => {
     for (const text of [
       manifest.replace("1", "2"),
       manifest.replace("1", "1.0"),
       manifest.replace("crates/*", "libs/*"),
-      `${commented}key = `,
+      manifest.replace("level = 1", "level = 1 # high"),
       undefined,
     ]) {
       expect(kept(text)).toEqual(files);
@@ -692,11 +692,13 @@ describe("comments of the root manifest", () => {
     expect(kept(commented, { commits: [first, "0".repeat(40)] })).toEqual(files);
   });
 
-  it("keeps a manifest with a time, which the parser rounds", () => {
-    const at = (time: string) => `${manifest}times = [{ at = 2025-01-01T00:00:00.${time}Z }]\n`;
-    writeFileSync(join(root, "rust/Cargo.toml"), at("123456"));
-    const timed = commitAll(root, "add a time");
-    expect(kept(at("123457"), { commits: [timed] })).toEqual(files);
+  it("keeps a manifest with a multi-line string, where a comment line can be data", () => {
+    for (const quotes of ['"""', "'''"]) {
+      const text = (line: string) => `${manifest}text = ${quotes}\n${line}\n${quotes}\n`;
+      writeFileSync(join(root, "rust/Cargo.toml"), text("# one"));
+      const quoted = commitAll(root, "add a string");
+      expect(kept(text("# two"), { commits: [quoted] })).toEqual(files);
+    }
   });
 
   it("keeps the manifest of a package and one that fileInputs declares", () => {

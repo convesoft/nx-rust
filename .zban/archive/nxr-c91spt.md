@@ -25,3 +25,5 @@ Limit found in cargo-affected's source: its fingerprint hashes the text of every
 - Accepted: a test that reads the text of the root manifest without declaring it in `fileInputs` no longer runs for a comment. ADR-MANIFEST-COMMENTS and the testing page say so.
 - Checks: unit suite with cargo-affected 0.4.1 (1258 passed, 10 skipped), `affected-coverage.spec.ts` with c21ef98 (14 passed), end-to-end suite (23 passed), build, lint, format, Mara and zban checks.
 - In convesoft/mara's history the comparison finds 339b587c, the commit of the first report, to change comments only, and no other of the last 25 commits that touched the root manifest.
+
+Changed after two independent reviews: the comparison takes the text without comment lines and blank lines instead of parsed values. smol-toml rounds times to milliseconds and reads `"""a\` followed by `""""` as `a`, where Cargo reads `a"`, so a changed value could look equal. A manifest with a multi-line string always counts as changed. A comment behind a value and other layout count as a change, too. 339b587c of convesoft/mara still qualifies.
