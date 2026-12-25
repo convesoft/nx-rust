@@ -29,3 +29,5 @@ A unit test that needs a tool, toolchain or target skips visibly where that is m
 - `hakari-runs.spec.ts` and `release-unpublished.spec.ts` no longer warn about skipped cases that do not exist.
 
 Checks: on a machine without the musl target, a run of `workspace-build`, `target-triples`, `release-unpublished` and `hakari-runs` with the switch failed and named the test for the other triple; the other 30 passed. `batch-runs` and `cache-keys`: 96 passed, 4 skipped, as Cargo 1.91.0 is not installed there. The test for the other triple itself runs only in CI on the pull request.
+
+Review follow-up: the zsh case in `cargo-invocation.spec.ts` was filtered out of a table where zsh is missing, which was so in CI too. It now skips visibly, and the action installs zsh. `graph.spec.ts` still filters out the fixture `different-toolchains` without Cargo 1.91.0, but only outside CI: with `CI` set the case always runs, and fails without that toolchain.

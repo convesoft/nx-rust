@@ -47,6 +47,12 @@ runs:
         rustup toolchain install 1.91.0 --profile minimal
         rustup default stable
         cargo --version
+    # A test checks in zsh, the default shell of macOS, how the plugin quotes
+    # the commands that it prints.
+    - name: Install zsh
+      shell: bash
+      run: |
+        command -v zsh || { sudo apt-get update && sudo apt-get install --yes zsh; }
     # CI installs every optional tool, so that the tests that need one run
     # here instead of skipping (verification.mara.md, "How the plugin is
     # tested"; nx-rust/test/README.md). Each one is a prebuilt release at a
