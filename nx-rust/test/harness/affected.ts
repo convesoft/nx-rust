@@ -99,6 +99,7 @@ export class StubCargoAffected {
         "    fs.mkdirSync(affected, { recursive: true });",
         '    fs.copyFileSync(process.env.NX_RUST_STUB_COLLECT_DB, path.join(affected, "coverage.db"));',
         "  }",
+        '  if (process.env.NX_RUST_STUB_COLLECT_WRITE) fs.writeFileSync(process.env.NX_RUST_STUB_COLLECT_WRITE, "ok");',
         '  process.stderr.write("stub cargo-affected collect\\n");',
         '  process.exit(Number(process.env.NX_RUST_STUB_COLLECT_STATUS || "0"));',
         "} else {",
@@ -164,7 +165,7 @@ export function affectedReport(options: {
     command: "status",
     cache: {
       status: options.status ?? "hit-exact",
-      current_fingerprint: "f".repeat(64),
+      current_fingerprint: "fp1",
       current_components: [],
       stored_fingerprints: [
         {
@@ -186,7 +187,7 @@ export function affectedReport(options: {
       changed_files: options.changed.map(({ path, tracked }) => ({
         path,
         tracked_by_coverage: tracked,
-        hunks_by_sha: [],
+        hunks_by_sha: options.collect.map(({ sha }) => ({ sha, hunks: [{ start: 1, end: 1 }] })),
         tests_pulled_total: 0,
         tests_pulled_by_reason: {},
       })),

@@ -22,6 +22,8 @@ import {
   readAffectedReport,
   selectionFiltersets,
   usableCollections,
+  type WideningContext,
+  type WideningCrate,
   type WideningMember,
   widenSelection,
 } from "./affected";
@@ -32,7 +34,12 @@ import {
   contextDifferences,
   readContextRecord,
 } from "./baseline-context";
-import { coveragePaths, reportedPathsProblem, targetRoots } from "./coverage-paths";
+import {
+  type CoveragePaths,
+  coveragePaths,
+  reportedPathsProblem,
+  targetRoots,
+} from "./coverage-paths";
 import { type CargoInvocation, cargoEnvironment, printCommand } from "./cargo-invocation";
 import { nxTaskFileParts, NxTaskFilesError } from "./nx-task-files";
 import type { PreparedTask } from "./task";
@@ -165,30 +172,24 @@ export async function affectedSelection(
   const workspaceFolder = workspaceRoot === "." ? "" : workspaceRoot.split(sep).join("/");
   const unread = reportedPathsProblem(report, changed.files, workspaceFolder, paths);
   if (unread !== undefined) return full(unread);
-  const toProject = new Map([...projects].map(([name, project]) => [project, name]));
-  const widened = widenSelection(report, changed.files, {
-    workspaceFolder,
-    storedPrefix: paths.stored,
-    members: workspaceMembers.map((pkg) => wideningMember(pkg, root)),
-    crates: members.map((member) => ({
-      name: member.prepared.crate ?? "",
-      optedOut: member.prepared.options.affectedTests === false,
-    })),
-    owners: (path) =>
-      placement
-        .owners(path)
-        ?.map((project) => toProject.get(project))
-        .filter((name): name is string => name !== undefined),
-    holdsFileBelow(crate, below) {
-      const files = placement.inputs.get(projects.get(crate) ?? "")?.files;
-      // Every crate's test holds every member's Cargo.toml, which reaches no binary.
-      return [...(files ?? [])].some(
-        (file) => file.startsWith(`${below}/`) && file !== `${below}/Cargo.toml`,
-      );
-    },
-    coveredExecutables: new Set(mode.executables),
-    declared: declaredFilesets(first.context, workspaceMembers, projects, testTarget),
-  });
+  const widened = widenSelection(
+    report,
+    changed.files,
+    wideningContext({
+      context: first.context,
+      workspaceMembers,
+      workspaceFolder,
+      paths,
+      placement,
+      projects,
+      testTarget,
+      crates: members.map((member) => ({
+        name: member.prepared.crate ?? "",
+        optedOut: member.prepared.options.affectedTests === false,
+      })),
+      executables: mode.executables ?? [],
+    }),
+  );
   if (widened.kind === "full") return widened;
   if (!recordSubset(env, root, workspaceRoot, text)) {
     return full(
@@ -202,7 +203,43 @@ export async function affectedSelection(
   };
 }
 
-function projectsOfMembers(
+/** What `widenSelection` reads of the workspace, for a test run and for the baseline's collection. */
+export function wideningContext(options: {
+  context: ExecutorContext;
+  workspaceMembers: readonly CargoPackage[];
+  workspaceFolder: string;
+  paths: CoveragePaths;
+  placement: InputPlacement;
+  projects: ReadonlyMap<string, string>;
+  testTarget: string;
+  crates: readonly WideningCrate[];
+  executables: readonly string[];
+}): WideningContext {
+  const { context, workspaceMembers, placement, projects } = options;
+  const toProject = new Map([...projects].map(([name, project]) => [project, name]));
+  return {
+    workspaceFolder: options.workspaceFolder,
+    storedPrefix: options.paths.stored,
+    members: workspaceMembers.map((pkg) => wideningMember(pkg, context.root)),
+    crates: options.crates,
+    owners: (path) =>
+      placement
+        .owners(path)
+        ?.map((project) => toProject.get(project))
+        .filter((name): name is string => name !== undefined),
+    holdsFileBelow(crate, below) {
+      const files = placement.inputs.get(projects.get(crate) ?? "")?.files;
+      // Every crate's test holds every member's Cargo.toml, which reaches no binary.
+      return [...(files ?? [])].some(
+        (file) => file.startsWith(`${below}/`) && file !== `${below}/Cargo.toml`,
+      );
+    },
+    coveredExecutables: new Set(options.executables),
+    declared: declaredFilesets(context, workspaceMembers, projects, options.testTarget),
+  };
+}
+
+export function projectsOfMembers(
   context: ExecutorContext,
   members: readonly CargoPackage[],
   workspaceRoot: string,

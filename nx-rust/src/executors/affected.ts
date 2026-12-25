@@ -7,14 +7,20 @@ import { maxFiltersetBytes } from "./command";
 export interface SelectedTest {
   binary: string;
   name: string;
+  /** Selected by a rule of the repository, which `collect --diff` does not apply. */
+  byRule?: true;
 }
 
 export interface ReportedFile {
   path: string;
   trackedByCoverage: boolean;
+  /** The collections since which lines of the file changed; none for a new file. */
+  hunkCommits?: string[];
 }
 
 export interface AffectedReport {
+  /** The environment whose rows the selection reads. */
+  fingerprint?: string;
   collectShas: { sha: string; relation: string }[];
   changedFiles: ReportedFile[];
   selected: SelectedTest[];
@@ -140,7 +146,11 @@ export function readAffectedReport(
     "cargo-affected's report names a selected test without binary_id or test_name",
     (e) =>
       typeof e.binary_id === "string" && typeof e.test_name === "string"
-        ? { binary: e.binary_id, name: e.test_name }
+        ? {
+            binary: e.binary_id,
+            name: e.test_name,
+            ...(e.kind === "config_rule" ? { byRule: true as const } : {}),
+          }
         : undefined,
   );
   if ("problem" in selected) return selected;
@@ -150,7 +160,11 @@ export function readAffectedReport(
     "cargo-affected's report names a changed file without path or tracked_by_coverage",
     (e) =>
       typeof e.path === "string" && typeof e.tracked_by_coverage === "boolean"
-        ? { path: e.path, trackedByCoverage: e.tracked_by_coverage }
+        ? {
+            path: e.path,
+            trackedByCoverage: e.tracked_by_coverage,
+            ...hunkCommits(e.hunks_by_sha),
+          }
         : undefined,
   );
   if ("problem" in changedFiles) return changedFiles;
@@ -164,7 +178,22 @@ export function readAffectedReport(
         : undefined,
   );
   if ("problem" in collectShas) return collectShas;
-  return { report: { collectShas, changedFiles, selected } };
+  const fingerprint = parsed.cache.current_fingerprint;
+  return {
+    report: {
+      ...(typeof fingerprint === "string" ? { fingerprint } : {}),
+      collectShas,
+      changedFiles,
+      selected,
+    },
+  };
+}
+
+function hunkCommits(value: unknown): { hunkCommits?: string[] } {
+  const commits = (Array.isArray(value) ? value : []).flatMap((entry) =>
+    isRecord(entry) && typeof entry.sha === "string" ? [entry.sha] : [],
+  );
+  return commits.length === 0 ? {} : { hunkCommits: commits };
 }
 
 export function usableCollections(report: AffectedReport): string[] {
@@ -220,6 +249,11 @@ export function gitPrefix(cwd: string, env: NodeJS.ProcessEnv): string | { probl
   return "problem" in run ? run : run.stdout.replace(/\n$/, "");
 }
 
+export function gitHead(cwd: string, env: NodeJS.ProcessEnv): string | { problem: string } {
+  const run = git(["rev-parse", "HEAD"], cwd, env);
+  return "problem" in run ? run : run.stdout.trim();
+}
+
 /** Whether git holds each `<commit>:<path>`, in the order of `objects`. */
 export function gitHolds(
   cwd: string,
@@ -236,25 +270,41 @@ export function gitHolds(
 export interface ChangedFiles {
   /** The same files as git names them, relative to `top`. */
   fromTop: string[];
+  /** Those of `fromTop` that one of the commits did not hold. */
+  added: string[];
   files: string[];
   top: string;
 }
 
-/** Changed and untracked files across the repository against `commits`, relative to `repositoryRoot`. */
+/**
+ * Changed files across the repository against `commits`, relative to `repositoryRoot`: those of the
+ * working tree with untracked ones, or only those committed up to `HEAD`.
+ */
 export function gitChangedFiles(
   workspaceRoot: string,
   repositoryRoot: string,
   commits: readonly string[],
   env: NodeJS.ProcessEnv,
+  upTo: "working tree" | "HEAD" = "working tree",
 ): ChangedFiles | { problem: string } {
   const topRun = git(["rev-parse", "--show-toplevel"], workspaceRoot, env);
   if ("problem" in topRun) return topRun;
   const top = topRun.stdout.replace(/\n$/, "");
   const files = new Set<string>();
+  const added = new Set<string>();
   const noQuote = ["-c", "core.quotePath=false"];
   for (const commit of commits) {
     const diff = git(
-      [...noQuote, "diff", "--raw", "--no-renames", "--no-relative", "-z", commit],
+      [
+        ...noQuote,
+        "diff",
+        "--raw",
+        "--no-renames",
+        "--no-relative",
+        "-z",
+        commit,
+        ...(upTo === "HEAD" ? ["HEAD"] : []),
+      ],
       top,
       env,
     );
@@ -267,14 +317,23 @@ export function gitChangedFiles(
         problem: `the submodule ${submodule.path} changed against the collection ${commit}, and git does not name the files that changed inside it`,
       };
     }
-    for (const entry of entries) files.add(entry.path);
+    for (const entry of entries) {
+      files.add(entry.path);
+      if (entry.added) added.add(entry.path);
+    }
   }
-  const untracked = git([...noQuote, "ls-files", "--others", "--exclude-standard", "-z"], top, env);
-  if ("problem" in untracked) return untracked;
-  for (const path of untracked.stdout.split("\0").filter(Boolean)) files.add(path);
+  if (upTo === "working tree") {
+    const others = git([...noQuote, "ls-files", "--others", "--exclude-standard", "-z"], top, env);
+    if ("problem" in others) return others;
+    for (const path of others.stdout.split("\0").filter(Boolean)) {
+      files.add(path);
+      added.add(path);
+    }
+  }
   return {
     top,
     fromTop: [...files].sort(),
+    added: [...added].sort(),
     files: [...files].map((path) => toRepositoryPath(top, repositoryRoot, path)).sort(),
   };
 }
@@ -288,9 +347,9 @@ export function toRepositoryPath(top: string, repositoryRoot: string, path: stri
 /** Parses `git diff --raw -z` entries; mode `160000` marks a submodule. */
 export function parseRawDiff(
   output: string,
-): { path: string; submodule: boolean }[] | { problem: string } {
+): { path: string; submodule: boolean; added: boolean }[] | { problem: string } {
   const parts = output.split("\0");
-  const entries: { path: string; submodule: boolean }[] = [];
+  const entries: { path: string; submodule: boolean; added: boolean }[] = [];
   for (let index = 0; index < parts.length; index += 1) {
     const head = parts[index];
     if (head === "") continue;
@@ -301,7 +360,11 @@ export function parseRawDiff(
         problem: `git diff --raw printed a line that @convesoft/nx-rust does not read: ${JSON.stringify(head)}`,
       };
     }
-    entries.push({ path, submodule: match[1] === "160000" || match[2] === "160000" });
+    entries.push({
+      path,
+      submodule: match[1] === "160000" || match[2] === "160000",
+      added: match[3] === "A",
+    });
     index += 1;
   }
   return entries;
@@ -477,6 +540,10 @@ export function widenSelection(
     }
   }
   return { kind: "selection", crates };
+}
+
+export function firstReasons(reasons: readonly string[]): string {
+  return `${reasons.slice(0, 3).join("; ")}${reasons.length > 3 ? `; and ${reasons.length - 3} more` : ""}`;
 }
 
 /** The crate's transitive normal and dev dependencies, as cargo-affected follows them. */

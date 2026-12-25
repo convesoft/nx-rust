@@ -11,6 +11,7 @@ import {
   targetRoots,
   workspaceTargetRoots,
 } from "../src/executors/coverage-paths";
+import { filesNamedSince } from "../src/executors/remaining-changes";
 import { addCrateRoot, initGitRepository } from "./harness";
 
 // The folder that the paths of a baseline and of a report start from. cargo-affected 0.4.1 uses the
@@ -95,7 +96,7 @@ describe("the folder that a baseline's paths start from", () => {
     const link = join(top, "link");
     symlinkSync(rust, link);
     const expected = ["crates/a/src/lib.rs"];
-    expect(workspaceTargetRoots(link, process.env)).toEqual({ targets: expected });
+    expect(workspaceTargetRoots(link, process.env)).toMatchObject({ targets: expected });
     // The test task has the packages from a cargo that started in the folder.
     const run = spawnSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], {
       cwd: link,
@@ -209,5 +210,45 @@ describe("the changed files of a report", () => {
     expect(problem(["x.md", "mono/rust/a.rs"], ["../x.md", "rust/a.rs"], nested)).toBeUndefined();
     const root = { gitPrefix: "mono/", stored: "mono/" };
     expect(problem(["x.md", "mono/a.rs"], ["../x.md", "a.rs"], root, "")).toBeUndefined();
+  });
+});
+
+// @mara verifies ADR-FULL-BASELINE-COLLECTION
+describe("the files that cargo-affected names after --diff", () => {
+  it.each([
+    { gitPrefix: "", stored: "" },
+    { gitPrefix: "rust/", stored: "" },
+    { gitPrefix: "rust/", stored: "rust/" },
+  ])("have changed lines or are new since a kept collection (%j)", (paths) => {
+    const file = (path: string, hunkCommits?: string[]) => ({
+      path: paths.stored + path,
+      trackedByCoverage: false,
+      ...(hunkCommits === undefined ? {} : { hunkCommits }),
+    });
+    const report = {
+      collectShas: [],
+      selected: [],
+      changedFiles: [
+        file("both.rs", ["a", "b"]),
+        file("since-a.rs", ["a"]),
+        file("new-since-a.rs", ["b"]),
+        file("binary-new-since-a"),
+      ],
+    };
+    const named = (commits: string[], added: string[]) =>
+      filesNamedSince(
+        report,
+        commits,
+        added.map((path) => paths.gitPrefix + path),
+        paths,
+      ).map(({ path }) => path.slice(paths.stored.length));
+    expect(named(["a"], ["new-since-a.rs", "binary-new-since-a"])).toEqual([
+      "both.rs",
+      "since-a.rs",
+      "new-since-a.rs",
+      "binary-new-since-a",
+    ]);
+    // git still lists the binary file, which has no changed lines, and --diff leaves it unnamed.
+    expect(named(["b"], [])).toEqual(["both.rs", "new-since-a.rs"]);
   });
 });

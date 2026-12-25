@@ -960,3 +960,28 @@ A changed macro or constant can affect another crate without leaving runtime cov
 Dash can omit a Cargo profile name such as `CARGO_PROFILE_DÉV_OPT_LEVEL` from the environment it gives awk. The key now includes these names and their values separately. Nx hashes the values alone, so the toolchain command also prints a digest of the names.
 
 A shell killed before it prints anything can still give Nx an empty result. The executor checks that each plugin command recorded completion after emitting a nonempty result. If one did not, the task fails before it can store a success. If a probe fails without access to `/dev/urandom`, it can use the random command ID even where PIDs repeat.
+
+---
+
+<a id="01MAN6DKHBVS8TXYXMRV3TC7DC"></a>
+
+### Collect everything where an update leaves whole crates to run
+
+| Type        | Decision                                              |
+| ----------- | ----------------------------------------------------- |
+| ID          | ADR-FULL-BASELINE-COLLECTION                          |
+| Status      | Accepted                                              |
+| Enforcement | Behavioral                                            |
+| Justifies   | [REQ-BASELINE](ci.mara.md#01M78FHG7FMF300FJ3R9NCWRAZ) |
+
+`collect --diff` keeps tests that it does not select at the commit of their last collection, and affected runs compare with the oldest one. Apply the widening rules of the test runs to the changes committed since the collections that `--diff` keeps. Collect everything where these rules take a whole crate or the full suite.
+
+Check before `--diff` to save a collection that cannot help, and again after it, because only the stored coverage shows whether a new file gained any. Expect none for a deleted file whose tests are all due, or for a file that a collection already held without coverage. The prediction can ask for a full collection that `--diff` would have made unnecessary, as where a new test reaches such a file, or where `--diff` would drop the last test of an old commit because that test is gone. We accept that cost, because the other error runs both collections.
+
+Ignore what a full collection does not change: uncommitted files, crates with `affectedTests = false` and crates without any coverage. A file that never has coverage therefore causes one full collection for each change, not one for each update.
+
+Keep the earlier baseline until this full collection succeeds, because its data is valid and only its range is wide. With `diffOnly`, run `--diff` and warn, so that new tests still gain coverage.
+
+We rejected a list of files such as manifests in the target, because it would drift from the rules of the test runs. We rejected leaving it to cargo-affected's fingerprint, which skips the `metadata` tables of manifests and other inputs of the tests. We rejected counting a change that makes only the integration tests of a binary's own crate run: without `executableCoverage`, nearly every change to such a crate would then collect everything. For the same reason, leave out the tests that a `[[workspace.metadata.affected.rule]]` of the repository selects, even where its filterset names a whole crate.
+
+Read only rows of commits that the repository holds, as cargo-affected does. Compare committed files alone after `--diff`, because a test can leave files behind. Fail where another process keeps a `-wal` file open, since the baseline can then be neither checked nor saved.

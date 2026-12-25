@@ -28,6 +28,7 @@ import { contextRecordFile, readContextRecord } from "../src/executors/baseline-
 import {
   addCrateRoot,
   affectedReport,
+  commitAll,
   expectStatus,
   FixtureWorkspace,
   HARNESS_TIMEOUT,
@@ -904,6 +905,136 @@ describeWithNextest("the coverage baseline target with a stand-in for cargo-affe
         expect(run.output).not.toContain(kept);
         expect({ name, record: existsSync(recordFile) }).toEqual({ name, record: false });
       }
+    },
+    HARNESS_TIMEOUT * 4,
+  );
+
+  // @mara verifies ADR-FULL-BASELINE-COLLECTION
+  it(
+    "collects everything after a --diff that stored nothing for a new file, keeps the baseline where that fails, and leaves out crates and files that it would not help",
+    async () => {
+      const file = "crates/app/src/unread.rs";
+      const test = { binary: "app", name: "tests::six_works" };
+      const collected = fixture.head;
+      addCrateRoot(join(fixture.stub.folder, "template"), collected, test, "crates/app/src/lib.rs");
+      const prepare = async () => {
+        removeBeforeCollection(fixture.rust, true);
+        writeBaseline(fixture.rust, [collected]);
+        addCrateRoot(fixture.rust, collected, test, "crates/app/src/lib.rs");
+        await writeBaselineContext(fixture.workspace, fixture.rust, fixture.env());
+        const changed = [{ path: file, tracked: false }];
+        fixture.stub.writeReport(
+          affectedReport({
+            collect: [{ sha: collected, relation: "reachable", commitsAhead: 1 }],
+            changed,
+            selected: [],
+          }),
+        );
+      };
+      const attempt = async (env: Record<string, string>) => {
+        const from = fixture.stub.collections().length;
+        const run = await fixture.collect([], fixture.env(env));
+        const kinds = fixture.stub
+          .collections()
+          .slice(from)
+          .map(({ args }) => (args.includes("--diff") ? "diff" : "full"));
+        return { run, kinds };
+      };
+      const nothing = { NX_RUST_STUB_COLLECT_STATUS: "1", NX_RUST_STUB_COLLECT_DB: "" };
+      const reason = `leaves affected runs taking all tests of app: rust/${file} changed, for which the baseline holds no coverage.`;
+
+      // A full collection would refuse this working tree too.
+      writeFileSync(join(fixture.rust, file), "pub struct Unread;\n");
+      await prepare();
+      const uncommitted = await attempt(nothing);
+      expect(uncommitted.kinds).toEqual(["diff"]);
+      expect(uncommitted.run.output).toContain("and stored nothing");
+
+      commitAll(fixture.workspace.root, "add a file");
+      const before = databaseDigest(fixture.rust);
+      const record = fixture.record();
+      const failed = await attempt(nothing);
+      expectStatus(failed.run, 1);
+      expect(failed.kinds).toEqual(["diff", "full"]);
+      expect(failed.run.output).toContain(reason);
+      expect(failed.run.output).toContain(
+        "The earlier baseline and the record of its context are back",
+      );
+      expect(failed.run.output).not.toContain("and stored nothing");
+      // The full collection found an empty database.
+      expect(fixture.stub.collections().at(-1)?.present).toEqual([]);
+      expect(databaseDigest(fixture.rust)).toBe(before);
+      expect(fixture.record()).toEqual(record);
+      expect(fixture.exists("target/affected/coverage.db.previous")).toBe(false);
+
+      const collects = await attempt({});
+      expectStatus(collects.run, 0);
+      expect(collects.run.output).toContain(reason);
+      expect(collects.kinds).toEqual(["diff", "full"]);
+      expect("context" in fixture.record()).toBe(true);
+      expect(fixture.exists("target/affected/coverage.db.previous")).toBe(false);
+
+      // Rows of a commit that the repository does not hold count for nothing, and neither does a
+      // file that a test left behind.
+      await prepare();
+      const rows = openBaseline(fixture.rust);
+      rows
+        .prepare("INSERT INTO test_regions VALUES ('app', 'tests::gone', ?, 1, 2, 'fp1', ?)")
+        .run(file, head);
+      // So do those of another environment.
+      rows
+        .prepare("INSERT INTO test_regions VALUES ('app', 'tests::other', ?, 1, 2, 'fp2', ?)")
+        .run(file, collected);
+      rows.close();
+      const generated = join(fixture.rust, "crates/app/generated.txt");
+      const missing = await attempt({
+        NX_RUST_STUB_COLLECT_DB: "",
+        NX_RUST_STUB_COLLECT_WRITE: generated,
+      });
+      expect(missing.run.output).toContain(reason);
+      expect(missing.kinds).toEqual(["diff", "full"]);
+      rmSync(generated);
+
+      // Rows in a -wal file cannot be checked, or saved with coverage.db.
+      await prepare();
+      const wal = join(fixture.rust, "target/affected/coverage.db-wal");
+      const unsettled = await attempt({
+        NX_RUST_STUB_COLLECT_DB: "",
+        NX_RUST_STUB_COLLECT_WRITE: wal,
+      });
+      expectStatus(unsettled.run, 1);
+      expect(unsettled.run.output).toContain(
+        "another process has rust/target/affected/coverage.db open",
+      );
+      expect(unsettled.run.output).not.toContain("is up to date");
+      expect(unsettled.kinds).toEqual(["diff"]);
+      // status settles a -wal file unless its process still runs.
+      const digest = readFileSync(join(fixture.rust, "target/affected/coverage.db"));
+      const open = await attempt({});
+      expectStatus(open.run, 1);
+      expect(open.run.output).toContain("so no collection started");
+      expect(open.kinds).toEqual([]);
+      expect(readFileSync(join(fixture.rust, "target/affected/coverage.db"))).toEqual(digest);
+
+      // Its tests all run whatever the baseline holds.
+      appendFileSync(
+        join(fixture.rust, "crates/app/Cargo.toml"),
+        "\n[package.metadata.nx.targets.test.options]\naffectedTests = false\n",
+      );
+      commitAll(fixture.workspace.root, "opt out");
+      await prepare();
+      fixture.stub.writeReport(
+        affectedReport({
+          collect: [{ sha: collected, relation: "reachable", commitsAhead: 2 }],
+          changed: [
+            { path: file, tracked: false },
+            { path: "crates/app/Cargo.toml", tracked: false },
+          ],
+          selected: [],
+        }),
+      );
+      const optedOut = await attempt(nothing);
+      expect(optedOut.kinds).toEqual(["diff"]);
     },
     HARNESS_TIMEOUT * 4,
   );

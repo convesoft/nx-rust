@@ -45,9 +45,14 @@ describe("reading cargo-affected's report", () => {
     const read = readAffectedReport({ code: 0 }, JSON.stringify(reports["hit-exact"]), "");
     expect(read).toEqual({
       report: {
+        fingerprint: "2ec683aad1075193f6ea0be3897237e9d3d0442032c14e858165d29f850f61fd",
         collectShas: [{ sha: "4d7f4fe350914a22a12c549f135a0742db1885b7", relation: "equal" }],
         changedFiles: [
-          { path: "core/src/lib.rs", trackedByCoverage: true },
+          {
+            path: "core/src/lib.rs",
+            trackedByCoverage: true,
+            hunkCommits: ["4d7f4fe350914a22a12c549f135a0742db1885b7"],
+          },
           { path: "Cargo.lock", trackedByCoverage: false },
         ],
         selected: [
@@ -592,7 +597,12 @@ describe("the changed files as git names them", () => {
 
     const changed = gitChangedFiles(join(root, "rust"), root, [older, newer], process.env);
     const files = ["rust/a.rs", "rust/b.txt", "rust/b2.txt", "rust/c.rs", "rust/new.rs"];
-    expect(changed).toEqual({ top: expect.any(String), fromTop: files, files });
+    expect(changed).toEqual({
+      top: expect.any(String),
+      fromTop: files,
+      added: ["rust/b2.txt", "rust/new.rs"],
+      files,
+    });
     // Against the newer collection alone, the earlier commit is not seen.
     expect(
       (gitChangedFiles(join(root, "rust"), root, [newer], process.env) as { files: string[] })
@@ -615,8 +625,8 @@ describe("the changed files as git names them", () => {
     expect(
       parseRawDiff(":160000 160000 abc def M\0vendor/sub\0:100644 100644 abc def M\0a.rs\0"),
     ).toEqual([
-      { path: "vendor/sub", submodule: true },
-      { path: "a.rs", submodule: false },
+      { path: "vendor/sub", submodule: true, added: false },
+      { path: "a.rs", submodule: false, added: false },
     ]);
   });
 });
