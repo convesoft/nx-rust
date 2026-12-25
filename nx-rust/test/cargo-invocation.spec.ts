@@ -40,27 +40,25 @@ const words = [
   "ünïcode",
 ];
 
-/** What the shell reads the words as, after the lines of `setup`. */
-function readBack(shell: string, setup = "") {
-  const script = `${setup}printf '%s\\0' ${words.map(shellWord).join(" ")}`;
-  const { status, stdout, stderr } = spawnSync(shell, ["-c", script], { encoding: "utf8" });
-  return { status, stderr, words: stdout.split("\0").slice(0, -1) };
+// The shells that a user may paste the lines into. With zsh's `extendedglob`,
+// `#` and `^` are glob operators.
+for (const [name, shell, setup] of [
+  ["sh", "sh", ""],
+  ["bash", "bash", ""],
+  ["zsh with extendedglob", "zsh", "setopt extendedglob\n"],
+]) {
+  const installed = spawnSync(shell, ["-c", "true"]).status === 0;
+
+  (installed ? describe : describe.skip)(`shellWord in ${name}`, () => {
+    it("gives words that the shell reads back as they are", () => {
+      const script = `${setup}printf '%s\\0' ${words.map(shellWord).join(" ")}`;
+      const run = spawnSync(shell, ["-c", script], { encoding: "utf8" });
+
+      expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: "" });
+      expect(run.stdout.split("\0").slice(0, -1)).toEqual(words);
+    });
+  });
 }
-
-// The shells that a user may paste the lines into.
-describe("shellWord", () => {
-  it.each(["sh", "bash"])("gives words that %s reads back as they are", (shell) => {
-    expect(readBack(shell)).toEqual({ status: 0, stderr: "", words });
-  });
-});
-
-const zshInstalled = spawnSync("zsh", ["-c", "true"]).status === 0;
-(zshInstalled ? describe : describe.skip)("shellWord in zsh", () => {
-  // With `extendedglob`, `#` and `^` are glob operators.
-  it("gives words that zsh with extendedglob reads back as they are", () => {
-    expect(readBack("zsh", "setopt extendedglob\n")).toEqual({ status: 0, stderr: "", words });
-  });
-});
 
 describe("commandBlock", () => {
   it("names the task, then gives the folder and the command as shell lines", () => {
