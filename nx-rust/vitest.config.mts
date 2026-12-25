@@ -14,8 +14,8 @@ const maxWorkers = 3;
 
 export default defineConfig({
   test: {
-    // Vitest's default leaves out files named only `test.ts` or `spec.ts`.
-    include: ["**/{*.,}{test,spec}.?(c|m)[jt]s?(x)"],
+    // The files that Jest ran. Vitest's default leaves out some, such as `test.ts`.
+    include: ["**/?(*.)+(spec|test).?([cm])[jt]s?(x)"],
     globals: true,
     environment: "node",
     // A process per file: the tests change `process.env` and spy on modules.
