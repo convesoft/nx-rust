@@ -3,7 +3,7 @@
     { "name": "test", "command": "pnpm nx test nx-rust --output-style=static" },
     {
       "name": "test:files",
-      "command": "pnpm nx test nx-rust --output-style=static --testPathPatterns"
+      "command": "pnpm nx test nx-rust --output-style=static --"
     },
     { "name": "check", "command": "pnpm run check" },
     { "name": "check:assumptions", "command": "pnpm run check:assumptions" },

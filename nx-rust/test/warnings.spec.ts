@@ -323,8 +323,6 @@ describe("the keys of a project's tasks", () => {
 
   // Each case: whether the projects warn, whether the warnings' texts differ
   // between the checkouts, and what to do in a checkout once it exists.
-  // Every row has all six values: Jest would take a missing last one for a
-  // done callback.
   it.each<[string, FixtureName, FileChanges, boolean, boolean, ((root: string) => void) | null]>([
     [
       "with a warning that names files of the repository by their absolute paths",

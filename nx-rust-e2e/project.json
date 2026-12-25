@@ -13,16 +13,18 @@
         "{workspaceRoot}/.verdaccio/**/*",
         "{workspaceRoot}/project.json"
       ],
+      "command": "vitest run",
       "options": {
-        "runInBand": true
-      }
+        "cwd": "{projectRoot}"
+      },
+      "outputs": ["{workspaceRoot}/dist/vitest/nx-rust-e2e.json"]
     },
     "typecheck": {
       "command": "tsc --noEmit -p nx-rust-e2e/tsconfig.spec.json",
       "cache": true,
       "inputs": [
         "{projectRoot}/src/**/*.ts",
-        "{projectRoot}/jest.config.cts",
+        "{projectRoot}/vitest.config.mts",
         "{projectRoot}/tsconfig.json",
         "{projectRoot}/tsconfig.spec.json",
         "{workspaceRoot}/tsconfig.base.json",
@@ -34,7 +36,7 @@
             "typescript",
             "tslib",
             "@types/node",
-            "@types/jest",
+            "vitest",
             "@nx/devkit",
             "nx"
           ]

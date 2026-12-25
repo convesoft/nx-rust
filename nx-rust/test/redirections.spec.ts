@@ -611,8 +611,6 @@ describe("crates with a project behind a redirected crate without one", () => {
     }
   }
 
-  // Every row names its links, also where it has none: Jest takes a test
-  // function with more parameters than its row for one that calls `done`.
   it.each<[string, FileChanges, Record<string, string>]>([
     ["[patch], as rust/Cargo.toml has it", {}, {}],
     [

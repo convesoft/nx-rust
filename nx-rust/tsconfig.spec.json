@@ -4,16 +4,17 @@
     "outDir": "../dist/out-tsc",
     "module": "commonjs",
     "moduleResolution": "bundler",
-    "types": ["jest", "node"],
-    // ts-jest compiles each file on its own, without the program with type
-    // information that took about 210 MB in every Jest process
-    // (nxr-2bdrk4). `@convesoft/nx-rust:typecheck`, which `lint` depends on,
-    // checks the types instead.
-    "isolatedModules": true
+    "types": ["vitest/globals", "node"],
+    // Vitest compiles each file on its own, without type information.
+    // `@convesoft/nx-rust:typecheck`, which `lint` depends on, checks the types
+    // instead.
+    "isolatedModules": true,
+    // Vite wants the extension of a file that its configuration imports.
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
   "include": [
-    "jest.config.ts",
-    "jest.config.cts",
+    "vitest.*.mts",
     "src/**/*.test.ts",
     "src/**/*.spec.ts",
     "src/**/*.d.ts",

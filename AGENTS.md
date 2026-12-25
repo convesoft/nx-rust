@@ -152,14 +152,14 @@ Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
 Build with `pnpm nx build nx-rust`, which writes `dist/nx-rust`.
 
-| Name                | Tools and environment                                                                     | Duration          | Tests run                                                 | Report format and path if any                            |
-| ------------------- | ----------------------------------------------------------------------------------------- | ----------------- | --------------------------------------------------------- | -------------------------------------------------------- |
-| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.             | 3 min 42 s        | 1,249 Jest cases, and 22 skipped on the measured machine. | None.                                                    |
-| `test:files`        | The unit test files that you pass as arguments, as path patterns.                         | 8 s for two files | Those of the files.                                       | None.                                                    |
-| `check`             | Build, lint, types and formatting.                                                        | 10 s              | None.                                                     | None.                                                    |
-| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara). | 3 s               | None.                                                     | None.                                                    |
-| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.     | 23 s              | Four feature drives.                                      | `report.json` in the directory printed after `Evidence`. |
-| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                    | 36 s              | 23 Jest cases.                                            | None.                                                    |
+| Name                | Tools and environment                                                                      | Duration          | Tests run                                                   | Report format and path if any                            |
+| ------------------- | ------------------------------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------- | -------------------------------------------------------- |
+| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.              | 3 min 31 s        | 1,250 Vitest cases, and 26 skipped on the measured machine. | `dist/vitest/nx-rust.json`                               |
+| `test:files`        | The unit test files whose path below `nx-rust` contains an argument, such as `graph.spec`. | 8 s for two files | Those of the files.                                         | `dist/vitest/nx-rust.json`                               |
+| `check`             | Build, lint, types and formatting.                                                         | 10 s              | None.                                                       | None.                                                    |
+| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara).  | 3 s               | None.                                                       | None.                                                    |
+| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.      | 23 s              | Four feature drives.                                        | `report.json` in the directory printed after `Evidence`. |
+| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                     | 36 s              | 23 Vitest cases.                                            | `dist/vitest/nx-rust-e2e.json`                           |
 
 Durations are uncached runs on a 32-thread machine. Nx replays the result of an unchanged `test`, `check` or `verify:e2e`.
 
@@ -169,7 +169,7 @@ Durations are uncached runs on a 32-thread machine. Nx replays the result of an 
 - Run `verify:e2e` when behavior of the built plugin changed, and never at the same time as `test`.
 - For changed paths, `pnpm mara --no-daemon query view affected-tests --input path=<path>` lists the files that carry `@mara verifies` for the contracts of those paths.
 - When a change moves or removes tests or markers, compare the revisions with the `verification-changes` and `test-changes` views.
-- The `tests-passed` gate has no evidence here: Mara reads no Jest reports.
+- `test`, `test:files` and `verify:e2e` write the outcome of each test to a Vitest report, which `mara results read --reporter vitest` turns into evidence for the `tests-passed` gate ([Read the result of each test](nx-rust/docs/verification.mara.md#read-the-result-of-each-test)). CI does not evaluate the gate.
 
 ## TypeScript and Nx
 
@@ -230,7 +230,7 @@ For a quick check with the built plugin, real Nx and Cargo, use [verify-nx-rust]
 - The test harness runs fixture commands as CI does. A test that sets `CI`,
   `GITHUB_ACTIONS` or AI-agent variables itself must also pass when run as CI
   runs it, before you report it done:
-  `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT -u CODEX_THREAD_ID CI=true GITHUB_ACTIONS=true pnpm nx test nx-rust --testPathPatterns=<file>`.
+  `env -u CLAUDECODE -u CLAUDE_CODE -u AI_AGENT -u CODEX_THREAD_ID CI=true GITHUB_ACTIONS=true pnpm nx test nx-rust -- <file>`.
 
 ## Delegation
 

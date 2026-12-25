@@ -268,7 +268,7 @@ function readFailure(file: string, error: unknown): ReleaseError {
       );
 }
 
-// Reads `.message` without `instanceof Error` so cross-realm Node errors under Jest work too.
+// Reads `.message` without `instanceof Error` so that errors of another realm work too.
 export function errorMessage(error: unknown): string {
   const message = (error as { message?: unknown } | null | undefined)?.message;
   return typeof message === "string" ? message : String(error);

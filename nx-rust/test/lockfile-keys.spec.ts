@@ -269,7 +269,7 @@ const changedLockfileRows: CacheKeyRow[] = [
 
 describe("keys with the lockfile task: must differ after", () => {
   // @mara verifies REQ-EXTERNAL-DEPS
-  // eslint-disable-next-line jest/expect-expect -- expectCacheKeysInFile throws on a mismatch
+  // eslint-disable-next-line vitest/expect-expect -- expectCacheKeysInFile throws on a mismatch
   it.each(changedLockfileRows)("$change", (row) => expectCacheKeysInFile(row), HARNESS_TIMEOUT);
 });
 

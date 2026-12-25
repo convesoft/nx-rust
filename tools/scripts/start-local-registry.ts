@@ -1,13 +1,14 @@
 /**
  * This script starts a local registry for e2e testing purposes, and then the
  * test run whose folder the commands of the tests share.
- * It is meant to be called in jest's globalSetup.
+ * It is Vitest's global setup of the end-to-end tests, and the function that
+ * it returns is their global teardown.
  */
 
 import { workspaceRoot } from "@nx/devkit";
 import { join } from "path";
 import { releasePublish, releaseVersion } from "nx/release";
-import { startTestRun } from "../../nx-rust/test/harness/test-run";
+import { endTestRun, startTestRun } from "../../nx-rust/test/harness/test-run";
 import { pluginVersionVariable, startLocalRegistry } from "./local-registry";
 
 export default async () => {
@@ -29,7 +30,6 @@ export default async () => {
   process.env.pnpm_config_cache_dir = join(workspaceRoot, "tmp", "local-registry", "pnpm-cache");
 
   const stopLocalRegistry = await startLocalRegistry(localRegistryTarget, storage);
-  global.stopLocalRegistry = stopLocalRegistry;
 
   try {
     await releaseVersion({
@@ -47,11 +47,19 @@ export default async () => {
       firstRelease: true,
     });
   } catch (error) {
-    // Jest runs no global teardown when the global setup fails. A registry
+    // Vitest has no global teardown to run when the global setup fails. A registry
     // left running would make the next run in this checkout fail to start one.
     await stopLocalRegistry();
     throw error;
   }
   // Last, so that a failed setup leaves no folder behind.
   startTestRun();
+
+  return async () => {
+    try {
+      await stopLocalRegistry();
+    } finally {
+      endTestRun();
+    }
+  };
 };

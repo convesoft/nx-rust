@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { type ExecutorContext, type Task } from "@nx/devkit";
-import type { CargoDirectories } from "../src/cargo/directories";
+import { type CargoDirectories, DirectoryReportError } from "../src/cargo/directories";
 import type { CargoPackage } from "../src/cargo/metadata";
 import * as bridge from "../src/compatibility/nx-bridge";
 import type { GroupMember } from "../src/executors/group-run";
@@ -357,7 +357,7 @@ describe("filesToKeep", () => {
 
   it("fails the group where a glob needs Nx's glob matching and it cannot be loaded, and where cargo reports no directories", () => {
     const members = membersOf("test", [pa], all);
-    const load = jest.spyOn(bridge, "loadNxNative").mockImplementation(() => {
+    const load = vi.spyOn(bridge, "loadNxNative").mockImplementation(() => {
       throw new Error("no native module");
     });
     try {
@@ -386,7 +386,6 @@ describe("filesToKeep", () => {
     } finally {
       load.mockRestore();
     }
-    const { DirectoryReportError } = jest.requireActual("../src/cargo/directories");
     expect(
       filesToKeep(members, ["pa:test"], workspace, contextOf(builds("pa")), undefined, () => {
         throw new DirectoryReportError("cargo metadata failed", "");

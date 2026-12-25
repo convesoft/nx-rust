@@ -1,4 +1,4 @@
 {
   "extends": ["../.oxlintrc.json"],
-  "plugins": ["jest"]
+  "plugins": ["vitest"]
 }

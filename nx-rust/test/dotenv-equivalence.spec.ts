@@ -462,7 +462,7 @@ function evaluateCase(
 
 it("gives cargo the same environment alone and in a batch for every case that the check lets through", () => {
   // dotenv reports where it reads a vault, or misses one, on the console.
-  const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
   const first = Number(process.env.NX_RUST_DOTENV_SEED ?? 20261115);
   const count = process.env.NX_RUST_DOTENV_SEED === undefined ? 2500 : 1;
   let passed = 0;

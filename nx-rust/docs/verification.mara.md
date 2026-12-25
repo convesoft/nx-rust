@@ -32,3 +32,24 @@ pnpm mara --no-daemon query execute enforcement-links --id REQ-CACHE-OUTPUTS
 The map counts links to static checks and tests. The second command locates
 the declarations for one contract. A link tells you where to look. Only a
 test run tells you whether a check passed.
+
+## Read the result of each test
+
+Vitest writes the outcome and the line of each test to
+`dist/vitest/nx-rust.json`, and those of the end-to-end tests to
+`dist/vitest/nx-rust-e2e.json`. A run of a few files or of one shard reports
+only its own tests, so run the full suites first. Then ask Mara whether every
+test linked to a contract passed.
+
+```sh
+candidate=$(git rev-parse HEAD)
+pnpm mara --no-daemon results read \
+  dist/vitest/nx-rust.json dist/vitest/nx-rust-e2e.json \
+  --reporter vitest --candidate "$candidate" --output dist/vitest/cases.json
+pnpm mara --no-daemon query gate tests-passed --id REQ-TEST-MODE-KEY \
+  --input candidate="$candidate" --input test_case=@dist/vitest/cases.json \
+  --complete test_case
+```
+
+Vitest leaves an error outside of a test out of the report, so check that the
+run itself succeeded too.
