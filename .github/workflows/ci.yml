@@ -40,7 +40,14 @@ jobs:
       - run: pnpm nx format:check --all
       - run: pnpm zban check
       # Validation fails without the grammars that .mara/config.toml pins, and
-      # only `mara code add` downloads them.
+      # only `mara code add` downloads them. It needs no network for those that
+      # the cache holds, so an outage of their hosts does not fail the run.
+      - name: Cache the pinned Mara grammars
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/mara/grammars
+          key: mara-grammars-${{ runner.os }}-${{ hashFiles('.mara/config.toml') }}
+          restore-keys: mara-grammars-${{ runner.os }}-
       - name: Fetch the pinned Mara grammars
         run: |
           for language in typescript javascript yaml; do
