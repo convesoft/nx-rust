@@ -113,7 +113,6 @@ describe("createStage and removeStage", () => {
   });
 });
 
-// @mara verifies ADR-STAGED-BUILDS
 describe("stagedFinalFiles and moveStagedFiles", () => {
   let stage: Stage;
   beforeEach(() => {
@@ -133,6 +132,7 @@ describe("stagedFinalFiles and moveStagedFiles", () => {
       filenames,
     });
 
+  // @mara verifies ADR-STAGED-BUILDS
   it("names the final artifacts of the group's own packages in the stage, and the records of all their targets", () => {
     const pa = file("debug/pa", "pa");
     file("debug/pa.d", "pa.d");

@@ -251,9 +251,9 @@ const dependentsOfBase = [
   "xtask",
 ];
 
-// @mara verifies REQ-RELEASE
 describe("nx release version with the plugin's version actions", () => {
   describe("bumps", () => {
+    // @mara verifies REQ-RELEASE
     it(
       "writes a crate's own version into its [package] and an inherited one once into [workspace.package], read from the manifests",
       () =>
@@ -300,6 +300,7 @@ describe("nx release version with the plugin's version actions", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-RELEASE
     it(
       "fails before any file changes where crates that inherit one version are in different release groups",
       () =>
@@ -387,8 +388,8 @@ describe("nx release version with the plugin's version actions", () => {
     );
   });
 
-  // @mara verifies ADR-RELEASE-DEPENDENTS
   describe("dependents", () => {
+    // @mara verifies ADR-RELEASE-DEPENDENTS
     it(
       "bumps the crates that depend on a bumped crate through a normal or build dependency with a version requirement, and no others",
       () =>
@@ -462,6 +463,7 @@ describe("nx release version with the plugin's version actions", () => {
   });
 
   describe("requirements", () => {
+    // @mara verifies REQ-RELEASE
     it(
       "rewrites every requirement on a crate whose new version leaves it, as its operator says, in every manifest of the repository's workspaces",
       () =>
@@ -870,6 +872,7 @@ describe("nx release version with the plugin's version actions", () => {
   });
 
   describe("dry run", () => {
+    // @mara verifies REQ-RELEASE
     it(
       "changes no file and runs no cargo update",
       () =>

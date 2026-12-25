@@ -89,7 +89,6 @@ function edges(graph: FixtureGraph): string[] {
   return graph.dependencies.map((edge) => `${edge.source} -> ${edge.target}`).sort();
 }
 
-// @mara verifies REQ-SKIP-CRATES
 describe("crates that cargo vendor writes", () => {
   let base: string;
   let registry: LocalRegistry;
@@ -195,6 +194,7 @@ describe("crates that cargo vendor writes", () => {
     ["inside the workspace folder", inside],
     ["outside every workspace folder, higher than the workspace", outside],
   ])("with the vendor folder %s", (_where, placement) => {
+    // @mara verifies REQ-SKIP-CRATES
     it(
       "get no project and no cargo call with the [source] tables that cargo vendor prints, and the workspace builds from them offline",
       async () => {
@@ -222,6 +222,7 @@ describe("crates that cargo vendor writes", () => {
         `${manifest}greet = { path = "../../vendor/greet" }\n`,
     };
 
+    // @mara verifies REQ-SKIP-CRATES
     it(
       "get a project with edges where cargo enrols them as members",
       async () => {

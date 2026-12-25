@@ -106,7 +106,6 @@ describe("the collection's commands", () => {
   });
 });
 
-// @mara verifies REQ-BASELINE
 describe("the filtersets of the planned tests", () => {
   const named = { NEXTEST_PROFILE: "ci" };
 
@@ -144,12 +143,12 @@ describe("the filtersets of the planned tests", () => {
   });
 });
 
-// @mara verifies REQ-BASELINE
 describe("the choice between collect --diff and a full collection", () => {
   const ok = { code: 0 };
   const report = (options: Parameters<typeof affectedReport>[0]) =>
     JSON.stringify(affectedReport(options));
 
+  // @mara verifies REQ-BASELINE
   it("re-collects with --diff where the report shows usable data within the threshold", () => {
     expect(
       collectionChoice(
@@ -178,6 +177,7 @@ describe("the choice between collect --diff and a full collection", () => {
     expect(collectionChoice(ok, behind, "", 0).kind).toBe("full");
   });
 
+  // @mara verifies REQ-BASELINE
   it("collects everything where the report shows no usable data or cannot be read", () => {
     const choice = (
       exit: Parameters<typeof collectionChoice>[0],
@@ -289,7 +289,6 @@ describe("the files that a collection replaces", () => {
   });
 });
 
-// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
 describe("the digest of the stored coverage", () => {
   let root: string;
 
@@ -308,6 +307,7 @@ describe("the digest of the stored coverage", () => {
     connection.close();
   };
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("ignores only the time at which cargo-affected last used a fingerprint", () => {
     const before = databaseDigest(root);
     expect(before).toEqual(expect.any(String));

@@ -70,9 +70,9 @@ function runByHand(workspace: FixtureWorkspace, lines: { cd: string; command: st
   return { status: run.status, calls: workspace.cargo.calls(), output: run.stdout + run.stderr };
 }
 
-// @mara verifies ADR-VERBOSE-COMMAND
-// @mara verifies REQ-VERBOSE-COMMAND
 describe("the cargo command of a task", () => {
+  // @mara verifies ADR-VERBOSE-COMMAND
+  // @mara verifies REQ-VERBOSE-COMMAND
   it(
     "is printed with --verbose before cargo runs, for test and build, as lines that run the same cargo command by hand",
     () =>
@@ -158,6 +158,8 @@ describe("the cargo command of a task", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies ADR-VERBOSE-COMMAND
+  // @mara verifies REQ-VERBOSE-COMMAND
   it(
     "keeps every task's key, so that a later run without the flag restores what a verbose run stored, lines included",
     () =>

@@ -28,7 +28,6 @@ const pluginVersion = {
   pluginVersion: (require("../package.json") as { version: string }).version,
 };
 
-// @mara verifies REQ-METADATA-OVERRIDES
 describe("per crate and per workspace", () => {
   // The virtual workspace in rust/ with the members api, codegen, model and
   // testkit; web is a JS project that crates can depend on.
@@ -78,6 +77,7 @@ command = "cargo run -p api --bin migrate"
     graph = await loadFixtureGraph("subfolder-workspace", { files });
   }, HARNESS_TIMEOUT);
 
+  // @mara verifies REQ-METADATA-OVERRIDES
   it("lets a crate's option replace the workspace's and keeps the other options", () => {
     expect(graph.projects["backend-api"].targets.test.options).toEqual({
       features: ["integration"],
@@ -92,6 +92,7 @@ command = "cargo run -p api --bin migrate"
     expect(graph.projects.model.targets.test.executor).toBe(cargoExecutor);
   });
 
+  // @mara verifies REQ-METADATA-OVERRIDES
   it("adds extra targets: the workspace's to every member, the crate's to the crate", () => {
     for (const name of ["backend-api", "model", "codegen", "testkit"]) {
       expect(graph.projects[name].targets["sqlx-prepare"]).toMatchObject({
@@ -635,13 +636,13 @@ describe("graph-creation errors", () => {
 // Tests for Cargo metadata
 // (REQ-UNKNOWN-METADATA-OPTIONS): each key under a target table's `options`
 // or configurations that the target does not take fails graph creation.
-// @mara verifies REQ-UNKNOWN-METADATA-OPTIONS
 describe("options in the target tables", () => {
   const testOptions =
     'The options that "test" takes are "features", "allFeatures", "noDefaultFeatures", "profile", "test" and "affectedTests".';
   const cargoOptions =
     'The options that @convesoft/nx-rust:cargo knows are "features", "allFeatures", "noDefaultFeatures", "profile", "targetTriple", "allTargets", "noDeps", "wasmTarget", "test" and "affectedTests".';
 
+  // @mara verifies REQ-UNKNOWN-METADATA-OPTIONS
   it.each<[string, FixtureName, FileChanges, string[]]>([
     [
       "a key that the executor does not know in a package table's options",

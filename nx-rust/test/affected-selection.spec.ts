@@ -145,8 +145,6 @@ describe("reading cargo-affected's report", () => {
   });
 });
 
-// @mara verifies REQ-SELECTION-SAFETY
-// @mara verifies ADR-AFFECTED-TESTS-WIDENING
 describe("widening the selection", () => {
   const member = (name: string, extra: Partial<WideningMember> = {}): WideningMember => ({
     name,
@@ -243,6 +241,7 @@ describe("widening the selection", () => {
     });
   });
 
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   it("leaves a binary's tests to coverage where the baseline follows it, and only for a file that coverage narrows", () => {
     const covered = context({ coveredExecutables: new Set(["cli"]) });
     const widen = (path: string, tracked: boolean, selected: [string, string][] = []) =>
@@ -300,6 +299,8 @@ describe("widening the selection", () => {
     ).toEqual({ cli: ["integration"], user: "all" });
   });
 
+  // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   it("widens build scripts, proc-macro source, declared files, non-Rust files, files without rows and files outside the workspace folder", () => {
     const widen = (path: string, tracked = true) =>
       summary(
@@ -333,6 +334,8 @@ describe("widening the selection", () => {
     expect(widen("docs/notes.md")).toEqual({});
   });
 
+  // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   it("runs the full suite for a file that the plugin cannot place", () => {
     expect(
       widenSelection(report([]), ["rust/crates/app/old.txt"], context({ owners: () => undefined })),
@@ -358,7 +361,6 @@ describe("widening the selection", () => {
   });
 });
 
-// @mara verifies REQ-AFFECTED-TESTS
 describe("selected tests whose binary is gone", () => {
   it("are left out, by the IDs that nextest gives each kind of target", () => {
     const target = (name: string, ...kind: string[]) => ({ name, kind });
@@ -439,7 +441,6 @@ describe("the selection's -E arguments", () => {
   });
 });
 
-// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
 describe("the record of a baseline's context", () => {
   let folder: string;
   beforeEach(() => {
@@ -482,6 +483,7 @@ describe("the record of a baseline's context", () => {
     });
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("compares the output of every runtime input but the test mode's, as Nx runs them", () => {
     const data = join(folder, "data.txt");
     writeFileSync(data, "good\n");
@@ -516,6 +518,7 @@ describe("the record of a baseline's context", () => {
     });
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("leaves nextest's scheduling variables out of the context unless an input declares them", () => {
     const plugin = toolchainCommand(".", undefined, false, true);
     const declared = 'echo "$NEXTEST_TEST_THREADS"';
@@ -577,6 +580,7 @@ describe("the record of a baseline's context", () => {
     );
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("names each option and variable that differs, an unset variable being a value of its own", () => {
     const env = environmentContext(
       contextVariables(["APP_MODE", "NX_RUST_RUN_ID"], {
@@ -675,8 +679,6 @@ describe("the changed files as git names them", () => {
   });
 });
 
-// @mara verifies REQ-SELECTION-SAFETY
-// @mara verifies ADR-MANIFEST-COMMENTS
 describe("comments of the root manifest", () => {
   const manifest = '[workspace]\nmembers = ["crates/*"]\n\n[workspace.metadata.nx]\nlevel = 1\n';
   const commented =
@@ -718,10 +720,14 @@ describe("comments of the root manifest", () => {
     );
   };
 
+  // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-MANIFEST-COMMENTS
   it("leaves out the manifest where only comment lines and blank lines changed, but no other manifest", () => {
     expect(kept(commented)).toEqual([files[1]]);
   });
 
+  // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-MANIFEST-COMMENTS
   it("keeps the manifest where another line changed or a side cannot be read", () => {
     for (const text of [
       manifest.replace("1", "2"),
@@ -735,6 +741,7 @@ describe("comments of the root manifest", () => {
     expect(kept(commented, { commits: [first, "0".repeat(40)] })).toEqual(files);
   });
 
+  // @mara verifies ADR-MANIFEST-COMMENTS
   it("keeps a manifest with a multi-line string, where a comment line can be data", () => {
     for (const quotes of ['"""', "'''"]) {
       const text = (line: string) => `${manifest}text = ${quotes}\n${line}\n${quotes}\n`;
@@ -744,6 +751,8 @@ describe("comments of the root manifest", () => {
     }
   });
 
+  // @mara verifies REQ-SELECTION-SAFETY
+  // @mara verifies ADR-MANIFEST-COMMENTS
   it("keeps the manifest of a package and one that fileInputs declares", () => {
     expect(kept(commented, { member: "rust" })).toEqual(files);
     expect(kept(commented, { declared: true })).toEqual(files);

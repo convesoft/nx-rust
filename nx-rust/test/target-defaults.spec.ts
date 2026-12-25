@@ -189,7 +189,6 @@ describe("a target default that adds dependencies on other projects' tasks", () 
   );
 });
 
-// @mara verifies REQ-TARGET-DEFAULT-GUARD
 describe("a target default that fails graph creation", () => {
   it(
     "turns on caching for fmt, which stays uncached for good",
@@ -207,6 +206,7 @@ describe("a target default that fails graph creation", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     "turns on caching keyed by the plugin's executor for exactly the targets that the plugin leaves uncached, and says to remove the field",
     async () => {
@@ -236,6 +236,7 @@ describe("a target default that fails graph creation", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it.each([["^build", "^build", '"^build"']])(
     "replaces the dependsOn of the crates' targets with %s, losing the dependency on the lockfile task, and also warns about the added dependency",
     async (_form, dependency, shown) => {
@@ -260,6 +261,7 @@ describe("a target default that fails graph creation", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     'replaces the inputs of test, and says to keep them with "..."',
     async () => {
@@ -277,6 +279,7 @@ describe("a target default that fails graph creation", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   it(
     'replaces the outputs of build on the crates with executables, and says to keep them with "..."; an entry that keeps them is not reported',
     async () => {
@@ -904,7 +907,6 @@ exports.createNodes = [
     },
   });
 
-  // @mara verifies REQ-TARGET-DEFAULT-GUARD
   describe.each(pluginModes)("inferred target coverage %s", (_mode, env) => {
     const excludeSources = "!{projectRoot}/src/**/*";
     const namedInputs = (inputs: object): FileChanges => ({
@@ -918,6 +920,7 @@ exports.createNodes = [
       return output;
     }
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it.each([excludeSources, "production"])(
       "rejects a check default that excludes sources through %s",
       async (input) => {
@@ -932,6 +935,7 @@ exports.createNodes = [
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it.each(["!{workspaceRoot}/rust/target/debug/api", "!{workspaceRoot}/debug/!(other)"])(
       "rejects a build default that excludes api's executable with %s",
       async (binary) => {
@@ -999,6 +1003,7 @@ exports.createNodes = [
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-TARGET-DEFAULT-GUARD
     it(
       "respects a dependency's own named input override",
       async () => {

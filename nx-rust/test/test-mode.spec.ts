@@ -89,7 +89,6 @@ function restoredWithWal(workspaceRoot: string, scratch: string, commit: string,
   }
 }
 
-// @mara verifies REQ-AFFECTED-TESTS
 describe("the test mode rule", () => {
   it("detects CI as the installed Nx does", () => {
     const nx = require(
@@ -133,6 +132,7 @@ describe("the test mode rule", () => {
     }
   });
 
+  // @mara verifies REQ-AFFECTED-TESTS
   it("asks for affected on a developer's machine and full in CI without the variable, and for the variable's mode in both", () => {
     expect(askedTestMode({})).toMatchObject({ kind: "affected" });
     expect(askedTestMode({ CI: "false" })).toMatchObject({ kind: "affected" });

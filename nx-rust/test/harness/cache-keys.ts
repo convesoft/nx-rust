@@ -162,9 +162,13 @@ export async function expectCacheKeys(
 
 const fileBeforeCache = new Map<string, Record<string, TaskHash>>();
 
+/** Checks one row and shares the hashes before the change with the other rows of the file. */
+export const expectCacheKeysInFile = (row: CacheKeyRow): Promise<void> =>
+  expectCacheKeys(row, fileBeforeCache);
+
 export function describeCacheKeyMatrix(title: string, rows: CacheKeyRow[]): void {
   describe(title, () => {
-    it.each(rows)("$change", (row) => expectCacheKeys(row, fileBeforeCache), HARNESS_TIMEOUT);
+    it.each(rows)("$change", expectCacheKeysInFile, HARNESS_TIMEOUT);
   });
 }
 

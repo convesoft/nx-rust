@@ -81,8 +81,8 @@ async function within(ms: number, condition: () => boolean): Promise<boolean> {
   return condition();
 }
 
-// @mara verifies ADR-TEST-AFTER-BUILD
 describe("a crate whose cargo test replaces the executable of its build", () => {
+  // @mara verifies ADR-TEST-AFTER-BUILD
   it.each<[string, string[]]>([["", []]])(
     "runs its test only once its build has ended, so that Nx stores the executable of cargo build and the integration test runs its own%s",
     async (_case, flags) => {

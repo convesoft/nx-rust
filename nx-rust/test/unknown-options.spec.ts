@@ -96,8 +96,8 @@ function hostTriple(): string {
   return host;
 }
 
-// @mara verifies REQ-UNKNOWN-OPTIONS
 describe("an option that the executor does not know", () => {
+  // @mara verifies REQ-UNKNOWN-OPTIONS
   it.each<[string, object]>([
     [
       "a filter that excludes the crates",
@@ -117,6 +117,7 @@ describe("an option that the executor does not know", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-UNKNOWN-OPTIONS
   it(
     "names the workspace's configuration for an option from every source but the command line",
     () =>

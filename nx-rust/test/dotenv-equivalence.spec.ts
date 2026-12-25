@@ -543,7 +543,6 @@ function compareWithNx(content: string, command: NodeJS.ProcessEnv, way: Generat
   return result;
 }
 
-// @mara verifies REQ-BATCHING
 describe.each(["piped", "file", "terminal"] as const)("with %s output", (way) => {
   it.each(["$ROOT", "${ROOT}"])("accepts a RUSTFLAGS append through PREFIX=%s", (prefix) => {
     const content = `RUSTFLAGS=\${RUSTFLAGS} -L $LIB_DIR\nLIB_DIR=$PREFIX/lib\nPREFIX=${prefix}\nROOT=/opt/app\n`;
@@ -559,6 +558,7 @@ describe.each(["piped", "file", "terminal"] as const)("with %s output", (way) =>
     expect(result.alone).toMatchObject({ K: "$ $A", V: "$ 1" });
   });
 
+  // @mara verifies REQ-BATCHING
   it.each([
     {
       content: "V=${W}\nW=$S\nY=$S\nS=${Q:-$Y}\\$AEXECUTOR\nQ=q\nA=x$NX_FORKED_TASK_\n",

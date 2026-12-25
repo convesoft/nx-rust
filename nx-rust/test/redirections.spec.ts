@@ -264,7 +264,6 @@ describe("finding the crates below a paths folder", () => {
   });
 });
 
-// @mara verifies REQ-DEPENDENCY-EDGES
 describe("edges to redirected crates", () => {
   let committed: [string, string][];
 
@@ -272,6 +271,7 @@ describe("edges to redirected crates", () => {
     committed = edges(await loadFixtureGraph("patched-workspaces"));
   }, HARNESS_TIMEOUT);
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it.each<[string, FileChanges]>([
     [
       "[patch] in the workspace's .cargo/config.toml",
@@ -302,6 +302,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "come from paths in the workspace's .cargo/config.toml also for the path dependencies of the crate it names",
     async () => {
@@ -440,6 +441,7 @@ describe("edges to redirected crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-DEPENDENCY-EDGES
   it(
     "are left out both ways between two redirected crates that may only possibly use each other",
     async () => {

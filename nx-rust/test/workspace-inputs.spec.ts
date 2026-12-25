@@ -182,9 +182,6 @@ const incomplete = {
   },
 } satisfies Record<string, FileChanges>;
 
-// @mara verifies REQ-INPUT-FILES
-// @mara verifies REQ-DIAGNOSTICS
-// @mara verifies ADR-WORKSPACE-FEATURES
 describe("incomplete dependency workspace", () => {
   const files = (
     strategy: "workspace-build" | "cargo" | "hakari",
@@ -203,6 +200,7 @@ describe("incomplete dependency workspace", () => {
     });
   }
 
+  // @mara verifies REQ-DIAGNOSTICS
   it.each(["missing", "invalid", "duplicate"] as const)(
     "keeps the metadata error for a visible consumer with a %s member",
     (problem) =>
@@ -277,6 +275,8 @@ describe("incomplete dependency workspace", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INPUT-FILES
+  // @mara verifies REQ-DIAGNOSTICS
   it.each([
     ["workspace-build", "excluded", "missing"],
     ["cargo", "excluded", "missing"],
@@ -373,8 +373,6 @@ it.each(["rust/crates/lib/"])(
   HARNESS_TIMEOUT,
 );
 
-// @mara verifies REQ-INPUT-FILES
-// @mara verifies ADR-WORKSPACE-FEATURES
 describe("workspace inputs under workspace-build and cargo", () => {
   const strategy = "workspace-build";
 
@@ -456,7 +454,6 @@ describe("workspace inputs under workspace-build and cargo", () => {
     "../parser/src/lib.rs": "",
   };
 
-  // @mara verifies REQ-DIAGNOSTICS
   describeCacheKeyMatrix("files Nx cannot see", [
     ...[false, true].map((includeSource): CacheKeyRow => ({
       change: includeSource

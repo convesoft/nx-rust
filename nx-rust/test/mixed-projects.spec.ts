@@ -83,8 +83,8 @@ function withWorkspace(
   };
 }
 
-// @mara verifies REQ-MIXED-PROJECTS
 describe("a crate that is also a JS package", () => {
+  // @mara verifies REQ-MIXED-PROJECTS
   it(
     "give a JS consumer an edge to it, and its ^build only the crate's cargo build",
     withWorkspace([consumer], async (workspace) => {
@@ -111,6 +111,7 @@ describe("a crate that is also a JS package", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-MIXED-PROJECTS
   it(
     "let the crate's scripts replace build and test, with their own dependsOn",
     withWorkspace([consumer, addonPackage({})], async (workspace) => {
@@ -162,10 +163,6 @@ describe("a crate that is also a JS package", () => {
   );
 });
 
-// @mara verifies REQ-MIXED-PROJECTS
-// @mara verifies REQ-EXTERNAL-DEPS
-// @mara verifies ADR-LOCKFILE-TASK
-// @mara verifies REQ-STABLE-FEATURES
 describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) => {
   let stub: StubHakari;
 
@@ -175,6 +172,7 @@ describe.each(["lockfile", "hakari-check"])("the workspace's %s task", (target) 
 
   afterAll(() => stub.remove());
 
+  // @mara verifies REQ-MIXED-PROJECTS
   it.each(["nx:run-script"])(
     "rejects a replacement by %s before running or restoring a crate task",
     async (executor) => {

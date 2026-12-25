@@ -154,9 +154,9 @@ function passed(results: Record<string, { success: boolean }>): string[] {
 
 const all = ["base", "breakable", "dep", "devuser", "indep", "scripted", "user"];
 
-// @mara verifies REQ-BATCHING
-// @mara verifies ADR-BATCH-EXECUTOR
 describe("a group of several crates", () => {
+  // @mara verifies REQ-BATCHING
+  // @mara verifies ADR-BATCH-EXECUTOR
   it(
     "runs one check for all its crates, with --keep-going and JSON messages, selecting each by the specifications of one cargo metadata call",
     async () => {
@@ -217,6 +217,8 @@ describe("a group of several crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-BATCHING
+  // @mara verifies ADR-BATCH-EXECUTOR
   it(
     "runs one cargo test with --no-fail-fast, and a failing test fails its crate's task and no other",
     async () => {
@@ -252,6 +254,7 @@ describe("a group of several crates", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-BATCHING
   it(
     "fails every test task of the step after a compile error, naming the crate that did not compile and saying that the other tests were not run",
     async () => {

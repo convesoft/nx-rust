@@ -100,9 +100,9 @@ describe("workspace discovery through Nx", () => {
     HARNESS_TIMEOUT,
   );
 
-  // @mara verifies REQ-SKIP-CRATES
   describe("skips crates that Nx does not hand to the plugin", () => {
     // standalone-crate reads tools/xtask without these changes (graph.spec.ts).
+    // @mara verifies REQ-SKIP-CRATES
     it.each([
       ["ignored by .gitignore", { ".gitignore": "target/\ntools/\n" }],
       [

@@ -90,8 +90,8 @@ function notNeededLine(output: string): string | undefined {
   return output.split("\n").find((line) => line.includes("not needed by your settings"));
 }
 
-// @mara verifies REQ-INIT
 describe("init", () => {
+  // @mara verifies REQ-INIT
   it(
     "registers the plugin and adds the executors' target defaults in nx.json, and changes no other file",
     () =>
@@ -151,6 +151,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "warns about cargo-nextest where a workspace's settings choose the nextest runner",
     () =>
@@ -232,6 +233,7 @@ describe("init", () => {
     HARNESS_TIMEOUT,
   );
 
+  // @mara verifies REQ-INIT
   it(
     "adds only the missing executors' target defaults where the plugin is registered already",
     async () => {
@@ -363,6 +365,7 @@ describe("init", () => {
   );
 
   describe("when graph creation would fail", () => {
+    // @mara verifies REQ-INIT
     it(
       "stops with graph creation's message and changes nothing when cargo cannot be found",
       async () => {

@@ -83,8 +83,8 @@ function publishedCrates(copy: PublishCopy): string[] {
 
 afterAll(removeSharedRegistry);
 
-// @mara verifies REQ-RELEASE
 describe("nx release publish with dependencies that are not published", () => {
+  // @mara verifies REQ-RELEASE
   it(
     "fails a crate whose dependency has publish = false before any upload, with a batch, without one and in a dry run, also where the registry has an unrelated crate of that name, and leaves out the crates of its call that depend on it",
     async () => {

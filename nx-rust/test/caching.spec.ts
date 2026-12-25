@@ -446,9 +446,8 @@ describe("caching", () => {
     );
   });
 
-  // @mara verifies REQ-CACHE-OUTPUTS
-  // @mara verifies ADR-RESULTS-ONLY-CACHE
   describe("outputs", () => {
+    // @mara verifies REQ-CACHE-OUTPUTS
     it(
       "name the final artifacts of build for the task's triple and profile, and the doc folder",
       async () => {
@@ -496,6 +495,8 @@ describe("caching", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-CACHE-OUTPUTS
+    // @mara verifies ADR-RESULTS-ONLY-CACHE
     it(
       "never name a path inside a build directory apart from the artifact directory",
       async () => {

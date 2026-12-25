@@ -190,8 +190,6 @@ class CollectedFixture {
 /** Every crate's count of tests in the full suite. */
 const fullSuite = { basics: 2, macros: 1, app: 4, runner: 2, consumer: 1 };
 
-// @mara verifies ADR-TEST-SELECTOR
-// @mara verifies REQ-AFFECTED-TESTS
 describeReal("affected runs against a baseline that cargo-affected collected", () => {
   let fixture: CollectedFixture;
 
@@ -204,6 +202,7 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
 
   afterEach(() => fixture.reset());
 
+  // @mara verifies REQ-AFFECTED-TESTS
   it(
     "runs only the tests that cover a changed function, in a workspace below the top of its git repository",
     async () => {
@@ -244,6 +243,7 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-SELECTION-SAFETY
   it(
     "widens a build script, proc-macro source, a declared file outside the workspace folder and a file that a test reads",
     async () => {
@@ -379,8 +379,8 @@ describeReal("affected runs against more than one collection", () => {
 
 // Builds of cargo-affected with and without the coverage of started binaries both report 0.4.1, so
 // the baseline tells which one ran. CI has the release, which must keep the widening.
-// @mara verifies ADR-AFFECTED-TESTS-WIDENING
 describeReal("affected runs with executableCoverage", () => {
+  // @mara verifies ADR-AFFECTED-TESTS-WIDENING
   it.each(["top", "subfolder"] as const)(
     "leaves the tests that can start a binary to coverage only where the baseline follows the binary (workspace: %s)",
     async (layout) => {
@@ -436,9 +436,8 @@ describeReal("affected runs with executableCoverage", () => {
   );
 });
 
-// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
-// @mara verifies REQ-SELECTION-SAFETY
 describeReal("a collection with skipDependencyCoverage", () => {
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it(
     "leaves a git dependency uninstrumented, but not one that compiles code of a patched local crate, and selects as before",
     async () => {

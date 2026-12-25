@@ -314,7 +314,6 @@ describe("declared files", () => {
     );
   });
 
-  // @mara verifies REQ-FILE-INPUTS-HASHABLE
   describe("that Nx cannot hash", () => {
     /** The message of the graph-creation error for each manifest and pattern, in order. */
     async function graphErrors(workspace: FixtureWorkspace): Promise<string[]> {
@@ -334,6 +333,7 @@ describe("declared files", () => {
     const runtimeAdvice =
       "To key the crate's tasks on such files, add a command to runtimeInputs that prints them or a hash of them; nx affected does not see a change to its output.";
 
+    // @mara verifies REQ-FILE-INPUTS-HASHABLE
     it(
       "fail graph creation for patterns that resolve outside the repository, naming each manifest and pattern once",
       () =>
@@ -401,6 +401,7 @@ describe("declared files", () => {
       HARNESS_TIMEOUT,
     );
 
+    // @mara verifies REQ-FILE-INPUTS-HASHABLE
     it(
       "fail graph creation for patterns that resolve into the workspace's build or artifact directory",
       () =>

@@ -168,7 +168,6 @@ const subfolderBase = {
   env,
 };
 
-// @mara verifies REQ-EXTERNAL-DEPS
 describeCacheKeyMatrix("keys with the lockfile task: must differ after", [
   {
     change:

@@ -17,7 +17,6 @@ import { addCrateRoot, initGitRepository } from "./harness";
 // The folder that the paths of a baseline and of a report start from. cargo-affected 0.4.1 uses the
 // Cargo workspace and later builds the top of the git repository (ADR-AFFECTED-BASELINE-CONTEXT).
 
-// @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
 describe("the folder that a baseline's paths start from", () => {
   const targets = ["crates/a/src/lib.rs", "crates/b/src/lib.rs", "../shared/src/lib.rs"];
   let top: string;
@@ -57,6 +56,7 @@ describe("the folder that a baseline's paths start from", () => {
   const workspace = { gitPrefix: "tools/rust/", stored: "" };
   const repository = { gitPrefix: "tools/rust/", stored: "tools/rust/" };
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("shows in the crate roots of the members, wherever else a file of that path exists", () => {
     expect(paths(["crates/a/src/lib.rs"])).toEqual(workspace);
     expect(paths(["tools/rust/crates/a/src/lib.rs", "tools/shared/src/lib.rs"])).toEqual(
@@ -67,6 +67,7 @@ describe("the folder that a baseline's paths start from", () => {
     });
   });
 
+  // @mara verifies ADR-AFFECTED-BASELINE-CONTEXT
   it("shows for a crate root that is gone in the commit of its collection", () => {
     rmSync(join(rust, "crates/a/tests"), { recursive: true });
     rmSync(join(top, "tools/shared/tests"), { recursive: true });
@@ -110,7 +111,6 @@ describe("the folder that a baseline's paths start from", () => {
   });
 });
 
-// @mara verifies REQ-SELECTION-SAFETY
 describe("the report before a --diff collection", () => {
   const old: CoveragePaths = { gitPrefix: "mono/rust/", stored: "" };
   const current: CoveragePaths = { gitPrefix: "mono/rust/", stored: "mono/rust/" };
@@ -166,7 +166,6 @@ describe("the report before a --diff collection", () => {
   });
 });
 
-// @mara verifies REQ-SELECTION-SAFETY
 describe("the changed files of a report", () => {
   const old: CoveragePaths = { gitPrefix: "rust/", stored: "" };
   const current: CoveragePaths = { gitPrefix: "rust/", stored: "rust/" };
@@ -182,6 +181,7 @@ describe("the changed files of a report", () => {
       paths,
     );
 
+  // @mara verifies REQ-SELECTION-SAFETY
   it("have to hold every changed file of the workspace, apart from .profraw files", () => {
     const changed = ["README.md", "rust/a.rs", "rust/data.txt", "rust/default_1.profraw"];
     const missing = "git names the changed file rust/data.txt, which cargo-affected's report";
@@ -192,6 +192,7 @@ describe("the changed files of a report", () => {
     expect(problem(["README.md"], ["README.md"], old)).toBeUndefined();
   });
 
+  // @mara verifies REQ-SELECTION-SAFETY
   it("have to start from the baseline's folder, also where both folders hold a file of one name", () => {
     const changed = ["a.rs", "rust/a.rs"];
     expect(problem(["a.rs", "rust/a.rs"], changed, current)).toBeUndefined();
@@ -213,8 +214,8 @@ describe("the changed files of a report", () => {
   });
 });
 
-// @mara verifies ADR-FULL-BASELINE-COLLECTION
 describe("the files that cargo-affected names after --diff", () => {
+  // @mara verifies ADR-FULL-BASELINE-COLLECTION
   it.each([
     { gitPrefix: "", stored: "" },
     { gitPrefix: "rust/", stored: "" },

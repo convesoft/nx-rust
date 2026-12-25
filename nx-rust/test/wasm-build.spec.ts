@@ -204,9 +204,8 @@ describe("the compile of wasm-build", () => {
   });
 });
 
-// @mara verifies REQ-ARTIFACT-TARGETS
-// @mara verifies REQ-ARTIFACT-CACHE
 describe("wasm-build", () => {
+  // @mara verifies REQ-ARTIFACT-TARGETS
   it(
     "exists on the crates that produce a wasm package only, unless artifacts says otherwise, with the package folder as outputs and no inputs, and can be renamed",
     async () => {
@@ -307,6 +306,7 @@ describe("wasm-build", () => {
     HARNESS_TIMEOUT * 2,
   );
 
+  // @mara verifies REQ-ARTIFACT-CACHE
   it(
     "keys each WASM_BINDGEN_ variable on whether it is set, which Nx's env input alone does not tell from an empty value",
     async () => {
@@ -386,6 +386,8 @@ if (cli === undefined || !target) {
       }).trim();
     }
 
+    // @mara verifies REQ-ARTIFACT-TARGETS
+    // @mara verifies REQ-ARTIFACT-CACHE
     it(
       "builds each crate's package with a compile of its own under workspace-build, which Node loads in every JS wasmTarget, and which Nx restores",
       async () => {
