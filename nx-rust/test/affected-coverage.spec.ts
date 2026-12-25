@@ -878,12 +878,27 @@ describeReal("the coverage baseline target with the real cargo-affected", () => 
         expect(await run()).toEqual(selected);
 
         // cargo-affected leaves metadata tables out of its fingerprint, so it takes the baseline as
-        // usable, while every test has the root manifest among its inputs.
-        fixture.edit(fixture.path("Cargo.toml"), (text) =>
-          text.replace("affectedTests =", "# A comment.\naffectedTests ="),
-        );
-        changeSix("1 + 2", "3");
+        // usable, while every test has the root manifest among its inputs. Cargo sees no comment.
+        const editManifest = (line: string) =>
+          fixture.edit(fixture.path("Cargo.toml"), (text) =>
+            text.replace("affectedTests =", `${line}\naffectedTests =`),
+          );
+        editManifest("# A comment.");
+        expect(await run()).toEqual(selected);
+        editManifest("# A comment.");
+        changeSix("1 + 2", "1 + 1 + 1");
         commitAll(fixture.top, "comment the manifest");
+        const comment = await collect();
+        expect(comment).toContain(diff);
+        expect(comment).not.toContain(full);
+        expect(await run()).toEqual({ ...selected, app: 1 });
+
+        fixture.edit(
+          fixture.path("Cargo.toml"),
+          (text) => `${text}\n[workspace.metadata.other]\nkey = 1\n`,
+        );
+        changeSix("1 + 1 + 1", "3");
+        commitAll(fixture.top, "change the manifest");
         const kept = await collect("--diffOnly");
         expect(kept).toContain(diff);
         expect(kept).toContain(

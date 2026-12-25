@@ -985,3 +985,23 @@ Keep the earlier baseline until this full collection succeeds, because its data 
 We rejected a list of files such as manifests in the target, because it would drift from the rules of the test runs. We rejected leaving it to cargo-affected's fingerprint, which skips the `metadata` tables of manifests and other inputs of the tests. We rejected counting a change that makes only the integration tests of a binary's own crate run: without `executableCoverage`, nearly every change to such a crate would then collect everything. For the same reason, leave out the tests that a `[[workspace.metadata.affected.rule]]` of the repository selects, even where its filterset names a whole crate.
 
 Read only rows of commits that the repository holds, as cargo-affected does. Compare committed files alone after `--diff`, because a test can leave files behind. Fail where another process keeps a `-wal` file open, since the baseline can then be neither checked nor saved.
+
+---
+
+<a id="01MAP0X9EGYYRN391NG3FNAZ60"></a>
+
+### Ignore comments of the root manifest in the coverage selection
+
+| Type        | Decision              |
+| ----------- | --------------------- |
+| ID          | ADR-MANIFEST-COMMENTS |
+| Status      | Accepted              |
+| Enforcement | Behavioral            |
+
+The workspace's root `Cargo.toml` is an input of every test, because Cargo reads it. Where only its comment lines and blank lines differ from those at every collection of the baseline, Cargo builds the same tests, so the change makes neither affected runs take whole crates nor `coverage-baseline` collect everything. Compare the text of the other lines.
+
+Limit this to a manifest that is not also a package. A package's files are inputs of its own tests without a declaration, so one of them can read the text. A test that reads the text of the root manifest must declare it in `fileInputs`, as for every other file outside its crate, and a declared manifest still runs all tests. If git cannot read either version, count the manifest as changed. Do the same for one with a multi-line string, where a line that starts with `#` can be data.
+
+This only helps where cargo-affected still accepts the baseline. Its fingerprint holds the text of each manifest without the `metadata` tables, so a comment elsewhere makes the baseline unusable and the full suite runs.
+
+We rejected comparing parsed values, which would also cover comments behind a value and other layout. The parser of the plugin rounds times and reads some strings in another way than Cargo, so a changed value could look equal. We rejected ignoring changed values under `metadata`, because the plugin and other tools read options of the tests there. We rejected ignoring comments in Rust sources and other inputs, which cargo-affected or the tests can tell apart.

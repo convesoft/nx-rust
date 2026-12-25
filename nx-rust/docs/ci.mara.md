@@ -95,8 +95,9 @@ then make every later run take whole crates. The target therefore collects
 everything, and names the files, where such a change was committed since that
 collection:
 
-- a file that is no Rust source but an input of the tests, such as a manifest
-  (also after a change to a comment) or a fixture
+- a file that is no Rust source but an input of the tests, such as a fixture
+  or a manifest. [Comments of the root manifest](testing.mara.md#affected-tests)
+  do not count
 - a build script, proc-macro source or a file that `fileInputs` declares
 - a deleted or renamed Rust file, or one without coverage. Whether a new file
   has coverage shows only after `--diff`, so the target can run both.

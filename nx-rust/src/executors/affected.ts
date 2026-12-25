@@ -254,6 +254,16 @@ export function gitHead(cwd: string, env: NodeJS.ProcessEnv): string | { problem
   return "problem" in run ? run : run.stdout.trim();
 }
 
+/** The content of `<commit>:<path>`. */
+export function gitText(
+  cwd: string,
+  object: string,
+  env: NodeJS.ProcessEnv,
+): string | { problem: string } {
+  const run = git(["cat-file", "blob", object], cwd, env);
+  return "problem" in run ? run : run.stdout;
+}
+
 /** Whether git holds each `<commit>:<path>`, in the order of `objects`. */
 export function gitHolds(
   cwd: string,
