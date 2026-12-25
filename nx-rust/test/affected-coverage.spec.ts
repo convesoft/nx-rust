@@ -221,6 +221,30 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
   );
 
   it(
+    "runs the other selected tests after a test file is deleted, and all tests of its crate after it is renamed",
+    async () => {
+      const file = join(fixture.top, "rust/crates/app/tests/data.rs");
+      fixture.edit("rust/crates/app/src/lib.rs", (text) =>
+        text.replace("basics::double(3)", "basics::double(1 + 2)"),
+      );
+      rmSync(file);
+      const deleted = await fixture.run();
+      expect(deleted.counts).toEqual({ basics: 0, macros: 0, app: 2, runner: 0, consumer: 0 });
+
+      fixture.reset();
+      rmSync(file);
+      const only = await fixture.run();
+      expect(only.counts).toEqual({ basics: 0, macros: 0, app: 0, runner: 0, consumer: 0 });
+
+      fixture.reset();
+      renameSync(file, join(fixture.top, "rust/crates/app/tests/renamed.rs"));
+      const renamed = await fixture.run();
+      expect(renamed.counts).toEqual({ basics: 0, macros: 0, app: 4, runner: 0, consumer: 0 });
+    },
+    HARNESS_TIMEOUT * 2,
+  );
+
+  it(
     "widens a build script, proc-macro source, a declared file outside the workspace folder and a file that a test reads",
     async () => {
       fixture.edit("rust/crates/basics/build.rs", (text) => `${text}// changed\n`);
