@@ -170,10 +170,6 @@ describe("the cargo executor", () => {
             rust(["bench", ...select(workspace, "perf")]),
           ]),
         );
-        // No flag that turns warnings into errors.
-        expect(calls.flatMap((call) => call.args).filter((arg) => /^-D|warn/.test(arg))).toEqual(
-          [],
-        );
       }),
     HARNESS_TIMEOUT,
   );

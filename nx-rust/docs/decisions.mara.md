@@ -640,12 +640,11 @@ We rejected publishing each 0.x milestone because those milestones delivered onl
 
 ### Describe diagnostics in words
 
-| Type        | Decision                                                    |
-| ----------- | ----------------------------------------------------------- |
-| ID          | ADR-NO-ERROR-CODES                                          |
-| Status      | Accepted                                                    |
-| Enforcement | structural                                                  |
-| Justifies   | [REQ-DIAGNOSTICS](setup.mara.md#01M78FHG7FGW9BB3M4MCE52PEG) |
+| Type      | Decision                                                    |
+| --------- | ----------------------------------------------------------- |
+| ID        | ADR-NO-ERROR-CODES                                          |
+| Status    | Accepted                                                    |
+| Justifies | [REQ-DIAGNOSTICS](setup.mara.md#01M78FHG7FGW9BB3M4MCE52PEG) |
 
 Give the problem, its location, and a remedy. Keep numbered diagnostic codes out of v1.
 

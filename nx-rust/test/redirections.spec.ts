@@ -322,46 +322,28 @@ describe("edges to redirected crates", () => {
   );
 
   // @mara verifies REQ-DEPENDENCY-EDGES
-  it.each([["a .cargo/config.toml", ".gitignore", { ".gitignore": "target/\nrust/.cargo/\n" }]])(
-    "come from %s that %s leaves out of the files that Nx reads, with a warning that names the file",
-    async (subject, _ignoreFile, ignore) => {
+  it(
+    "come from a .cargo/config.toml that .gitignore leaves out of the files that Nx reads, with a warning that names the file",
+    async () => {
       // The Nx daemon does not create the graph again when such a file
       // changes.
-      const config = subject !== "the root manifest";
-      const file = config ? "rust/.cargo/config.toml" : "rust/Cargo.toml";
-      const workspace = FixtureWorkspace.create(
-        "patched-workspaces",
-        config
-          ? {
-              "rust/Cargo.toml": rootManifest(...patchWithoutModel),
-              "rust/.cargo/config.toml": '[patch.crates-io]\nmodel = { path = "crates/model" }\n',
-            }
-          : {},
-      );
-      // A configuration file names what it sets; the root manifest only its
-      // redirections.
-      const texts = config
-        ? [
-            "nx-rust: rust/.cargo/config.toml sets [patch] for the Cargo workspace in rust, but an ignore rule leaves it out of the files that Nx reads, so Nx does not hash it, and a result cached before a change to it can be restored afterwards.",
-            "It redirects dependencies through [patch]; with the Nx daemon, the graph's edges follow a change to it only once Nx creates the graph again.",
-            'Stop ignoring it to have Nx hash it, or run `nx reset` after each change to it; --skip-nx-cache covers only the command it is given to (see "Cargo configuration that Nx does not hash" in the nx-rust caching guide).',
-          ]
-        : [
-            "nx-rust: rust/Cargo.toml redirects dependencies of the Cargo workspace in rust through [patch], so nx-rust gives the crates that may use the redirected crates edges to them.",
-            "An ignore rule, such as one in .gitignore or .nxignore, leaves the file out of the files that Nx reads, so Nx does not see when it changes: with the Nx daemon, the graph keeps these edges until a file that Nx reads changes or the daemon restarts (`nx reset`).",
-            "To let Nx follow the redirections, stop ignoring the file, or run `nx reset` after each change to it.",
-          ];
-      const start = `nx-rust: ${file} `;
+      const workspace = FixtureWorkspace.create("patched-workspaces", {
+        "rust/Cargo.toml": rootManifest(...patchWithoutModel),
+        "rust/.cargo/config.toml": '[patch.crates-io]\nmodel = { path = "crates/model" }\n',
+      });
+      const texts = [
+        "nx-rust: rust/.cargo/config.toml sets [patch] for the Cargo workspace in rust, but an ignore rule leaves it out of the files that Nx reads, so Nx does not hash it, and a result cached before a change to it can be restored afterwards.",
+        "It redirects dependencies through [patch]; with the Nx daemon, the graph's edges follow a change to it only once Nx creates the graph again.",
+        'Stop ignoring it to have Nx hash it, or run `nx reset` after each change to it; --skip-nx-cache covers only the command it is given to (see "Cargo configuration that Nx does not hash" in the nx-rust caching guide).',
+      ];
+      const start = "nx-rust: rust/.cargo/config.toml ";
       try {
         const seen = await workspace.nx(["show", "projects"]);
-        applyFileChanges(workspace.root, ignore);
+        applyFileChanges(workspace.root, { ".gitignore": "target/\nrust/.cargo/\n" });
         const graph = await workspace.graph();
         const shown = await workspace.nx(["show", "projects"]);
 
-        // Without its root manifest, the workspace has no project of its own.
-        expect(edges(graph)).toEqual(
-          committed.filter(([source, target]) => config || ![source, target].includes("rust")),
-        );
+        expect(edges(graph)).toEqual(committed);
         expectStatus(seen, 0);
         expect(seen.output).not.toContain(start);
         expectStatus(shown, 0);

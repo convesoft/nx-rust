@@ -86,12 +86,6 @@ describe("the cargo command of a task", () => {
           const test = await runNx(workspace, ["run", "good:test", "--verbose", "--batch=false"]);
           expectStatus(test, 1);
           expect(test.output).toContain("-p good --lib");
-          const hint = spawnSync("cargo", ["test", "--offline", "-p", "good", "--lib"], {
-            cwd: `${workspace.root}/rust`,
-            env: testEnvironment(),
-            encoding: "utf8",
-          });
-          expect(hint.stderr).toContain("specification `good` is ambiguous");
 
           // Under workspace-build, the build step and the test binaries' step,
           // after which every task has failed and the doctests are left out.

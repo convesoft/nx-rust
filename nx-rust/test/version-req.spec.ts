@@ -79,11 +79,7 @@ describe("version requirements", () => {
         .dependencies[0].req;
       const resolved = run([]);
 
-      expect([reported, resolved.status === 0, resolved.stderr]).toEqual([
-        reported,
-        matches,
-        expect.any(String),
-      ]);
+      expect(resolved.status).toBe(matches ? 0 : 101);
       expect(satisfies(reported, version)).toBe(matches);
     },
     HARNESS_TIMEOUT,

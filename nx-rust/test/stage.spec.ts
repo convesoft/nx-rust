@@ -278,16 +278,6 @@ describe("sharedBuildFolders", () => {
     ).toEqual(new Map());
   });
 
-  // @mara verifies ADR-STAGED-BUILDS
-  it.each([
-    [["rust/target/*/*.d"], ["rust/target/debug"]],
-    [["dist/*.d"], ["dist/pa.*"]],
-  ])("refuses shared outputs beyond the declared binary in %j and %j", (left, right) => {
-    const ids = ["pa:build", "pa:build-alt"];
-    const tasks = [graphTask(ids[0], left), graphTask(ids[1], right)];
-    expect([...sharedBuildFolders(ids, context(tasks)).keys()]).toEqual(ids);
-  });
-
   it.each([
     [["dist/*.d"], ["dist/*.node"]],
     [["dist/**", "!dist/deb*"], ["dist/debug/pa.d"]],

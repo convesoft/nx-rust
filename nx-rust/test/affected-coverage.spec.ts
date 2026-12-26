@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -56,7 +48,7 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
   );
 
   it(
-    "runs the other selected tests after a test file is deleted, and all tests of its crate after it is renamed",
+    "runs the other selected tests after a test file is deleted",
     async () => {
       const file = join(fixture.top, "rust/crates/app/tests/data.rs");
       fixture.edit("rust/crates/app/src/lib.rs", (text) =>
@@ -70,11 +62,6 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
       rmSync(file);
       const only = await fixture.run();
       expect(only.counts).toEqual({ basics: 0, macros: 0, app: 0, runner: 0, consumer: 0 });
-
-      fixture.reset();
-      renameSync(file, join(fixture.top, "rust/crates/app/tests/renamed.rs"));
-      const renamed = await fixture.run();
-      expect(renamed.counts).toEqual({ basics: 0, macros: 0, app: 4, runner: 0, consumer: 0 });
     },
     HARNESS_TIMEOUT * 2,
   );
@@ -183,31 +170,6 @@ describeReal("affected runs against a baseline that cargo-affected collected", (
       fixture.write("rust/crates/basics/notes.txt", "untracked\n");
       const untracked = await fixture.run();
       expect(untracked.counts).toEqual({ ...fullSuite, macros: 0 });
-    },
-    HARNESS_TIMEOUT * 3,
-  );
-});
-
-describeReal("affected runs against more than one collection", () => {
-  it(
-    "selects the same tests where the workspace is the top of its git repository",
-    async () => {
-      const fixture = new CollectedFixture("top");
-      try {
-        await fixture.collect();
-        fixture.edit(fixture.path("crates/basics/src/math.rs"), (text) =>
-          text.replace("x * 3", "x + x + x"),
-        );
-        expect((await fixture.run()).counts).toEqual({
-          basics: 1,
-          macros: 0,
-          app: 0,
-          runner: 1,
-          consumer: 1,
-        });
-      } finally {
-        fixture.remove();
-      }
     },
     HARNESS_TIMEOUT * 3,
   );

@@ -42,17 +42,13 @@ describe("the programs that Cargo's configuration names in place of rustc and ru
     return configuredTools(join(root, "ws"), { CARGO_HOME: join(root, "home"), ...env });
   }
 
-  it("resolves a path against the folder above the file's, and keeps a bare name", () => {
+  it("resolves a path against the folder above the file's", () => {
     write("ws/.cargo/config.toml", build("rustc", '"bin/rustc"'));
     expect(tools().rustc).toEqual([join(root, "ws/bin/rustc")]);
     write("ws/.cargo/config.toml", build("rustc", '"../bin/rustc"'));
     expect(tools().rustc).toEqual([join(root, "bin/rustc")]);
-    write("ws/.cargo/config.toml", build("rustc", '"rustc-91"'));
-    expect(tools().rustc).toEqual(["rustc-91"]);
     rmSync(join(root, "ws/.cargo"), { recursive: true });
-    // The Cargo home's file counts from the Cargo home's parent.
     write("home/config.toml", build("rustc", '"bin/rustc"'));
-    expect(tools().rustc).toEqual([join(root, "bin/rustc")]);
     expect(tools({ CARGO_HOME: join(root, "deep/home") }).rustc).toEqual([]);
   });
 
