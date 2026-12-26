@@ -152,14 +152,14 @@ Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
 Build with `pnpm nx build nx-rust`, which writes `dist/nx-rust`.
 
-| Name                | Tools and environment                                                                      | Duration          | Tests run                                              | Report format and path if any                            |
-| ------------------- | ------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------ | -------------------------------------------------------- |
-| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.              | 4 min 4 s         | 1,289 Vitest cases, 1 of them skipped with every tool. | `dist/vitest/nx-rust.json`                               |
-| `test:files`        | The unit test files whose path below `nx-rust` contains an argument, such as `graph.spec`. | 8 s for two files | Those of the files.                                    | `dist/vitest/nx-rust.json`                               |
-| `check`             | Build, lint, types and formatting.                                                         | 10 s              | None.                                                  | None.                                                    |
-| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara).  | 3 s               | None.                                                  | None.                                                    |
-| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.      | 23 s              | Four feature drives.                                   | `report.json` in the directory printed after `Evidence`. |
-| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                     | 36 s              | 23 Vitest cases.                                       | `dist/vitest/nx-rust-e2e.json`                           |
+| Name                | Tools and environment                                                                      | Duration          | Tests run                                         | Report format and path if any                            |
+| ------------------- | ------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------- | -------------------------------------------------------- |
+| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.              | 4 min 4 s         | 1,289 Vitest cases, of which 1 skips without zsh. | `dist/vitest/nx-rust.json`                               |
+| `test:files`        | The unit test files whose path below `nx-rust` contains an argument, such as `graph.spec`. | 8 s for two files | Those of the files.                               | `dist/vitest/nx-rust.json`                               |
+| `check`             | Build, lint, types and formatting.                                                         | 10 s              | None.                                             | None.                                                    |
+| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara).  | 3 s               | None.                                             | None.                                                    |
+| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.      | 23 s              | Four feature drives.                              | `report.json` in the directory printed after `Evidence`. |
+| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                     | 36 s              | 23 Vitest cases.                                  | `dist/vitest/nx-rust-e2e.json`                           |
 
 Durations are uncached runs on a 32-thread machine. Nx replays the result of an unchanged `test`, `check` or `verify:e2e`.
 

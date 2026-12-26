@@ -627,31 +627,35 @@ async function resultsOf(
     await compile("check", ["check", ...all], { folder: checkFolder });
     await compile("lint", ["clippy", ...all], { folder: checkFolder });
   })();
-  await compile("build", ["build", "--workspace", "--keep-going"], { final: true });
-  const tested = wants("test");
-  if (tested.length > 0) {
-    // `cargo test --no-run` stops at the first crate that does not compile, and
-    // which others it has built by then differs between runs.
-    const buildTests = ["build", "--workspace", "--tests", "--keep-going"];
-    const { status, results: builds } = await compiled(cwd, buildTests, env, false);
-    if (status === 0) {
-      const all = ["test", "--workspace", "--no-fail-fast"];
-      const shown = [...all, "--", "--show-output", "--test-threads=1"];
-      const sections = testSections((await cargo(cwd, shown, env, true)).output);
-      for (const crate of tested) {
-        if (!sections.has(crate)) throw new Error(`cargo test printed no section for ${crate}`);
-        results.set(`${crate}:test`, sections.get(crate));
-      }
-    } else {
-      // Cargo runs no test when one crate does not compile. Only the crates
-      // that do not compile themselves have a result then.
-      for (const crate of tested) {
-        const build = builds.get(crate);
-        if (!/^compiled .* test$/m.test(build)) results.set(`${crate}:test`, build);
+  const built = (async () => {
+    await compile("build", ["build", "--workspace", "--keep-going"], { final: true });
+    const tested = wants("test");
+    if (tested.length > 0) {
+      // `cargo test --no-run` stops at the first crate that does not compile, and
+      // which others it has built by then differs between runs.
+      const buildTests = ["build", "--workspace", "--tests", "--keep-going"];
+      const { status, results: builds } = await compiled(cwd, buildTests, env, false);
+      if (status === 0) {
+        const all = ["test", "--workspace", "--no-fail-fast"];
+        const shown = [...all, "--", "--show-output", "--test-threads=1"];
+        const sections = testSections((await cargo(cwd, shown, env, true)).output);
+        for (const crate of tested) {
+          if (!sections.has(crate)) throw new Error(`cargo test printed no section for ${crate}`);
+          results.set(`${crate}:test`, sections.get(crate));
+        }
+      } else {
+        // Cargo runs no test when one crate does not compile. Only the crates
+        // that do not compile themselves have a result then.
+        for (const crate of tested) {
+          const build = builds.get(crate);
+          if (!/^compiled .* test$/m.test(build)) results.set(`${crate}:test`, build);
+        }
       }
     }
-  }
-  await Promise.all([checked, ...formatted]);
+  })();
+  // Every cargo has to end before the caller changes or removes the folder.
+  const ended = await Promise.allSettled([checked, built, ...formatted]);
+  for (const end of ended) if (end.status === "rejected") throw end.reason;
   return results;
 }
 

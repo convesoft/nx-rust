@@ -37,7 +37,7 @@ The unit suite did not get faster locally. Three test files run at once there (`
 
 ### Tests that caught mistakes
 
-- `affected-coverage-baseline.spec.ts`, all three tests: a baseline that recorded too many `NEXTEST_*` variables, and a context record lost after a refused collection (#170).
+- `affected-coverage-baseline.spec.ts`, the first three tests: a baseline that recorded too many `NEXTEST_*` variables, and a context record lost after a refused collection (#170).
 - `wrong-cache-hits.spec.ts`: stale builds behind a linked `.cargo/config.toml` (nxr-j675ja, fixed in #189).
 - `linked-files.spec.ts`, and the key and replay tests of `clippy-conf-dir.spec.ts`: they replace the tests that caught the link defects of #136.
 
