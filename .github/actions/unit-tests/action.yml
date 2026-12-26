@@ -7,7 +7,7 @@ description: >-
   checkout, so that every shard runs identical setup steps.
 inputs:
   shard:
-    description: Vitest shard specification passed to `--shard`, such as `1/4`.
+    description: Vitest shard specification passed to `--shard`, such as `1/6`.
     required: true
   timings:
     description: JSON object mapping spec paths to measured durations in milliseconds.
@@ -39,22 +39,10 @@ runs:
     # package need, the `x86_64-unknown-linux-musl` target for the case of a
     # triple other than the host's, and the `llvm-tools` component, whose llvm-cov and
     # llvm-profdata cargo-affected runs to collect coverage.
-    - name: Install the Rust toolchains
-      shell: bash
-      run: |
-        rustup toolchain install stable --profile minimal \
-          --component clippy,rustfmt,llvm-tools \
-          --target wasm32-unknown-unknown,x86_64-unknown-linux-musl
-        rustup toolchain install 1.91.0 --profile minimal \
-          --component clippy,rustfmt
-        rustup default stable
-        cargo --version
+    #
     # A test checks in zsh, the default shell of macOS, how the plugin quotes
     # the commands that it prints.
-    - name: Install zsh
-      shell: bash
-      run: |
-        command -v zsh || { sudo apt-get update && sudo apt-get install --yes zsh; }
+    #
     # CI installs every optional tool, so that the tests that need one run
     # here instead of skipping (verification.mara.md, "How the plugin is
     # tested"; nx-rust/test/README.md). Each one is a prebuilt release at a
@@ -65,7 +53,10 @@ runs:
     # tool hide it without hiding cargo or rustc. cargo-nextest, which the
     # tests find only through `cargo nextest`, goes on PATH; the harness
     # takes the others from the folders that its variables name.
-    - name: Install cargo-nextest, cargo-hakari and wasm-bindgen
+    #
+    # The three installations need nothing of each other, so they run at the
+    # same time. Each writes a log of its own, and the step fails if one failed.
+    - name: Install the Rust toolchains, zsh and the optional tools
       shell: bash
       env:
         NEXTEST_VERSION: 0.9.152
@@ -75,26 +66,59 @@ runs:
         WASM_BINDGEN_VERSION: 0.2.130
         WASM_BINDGEN_SHA256: 9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
       run: |
+        tools="$RUNNER_TEMP/tools"
+        toolchains() {
+          rustup toolchain install stable --profile minimal \
+            --component clippy,rustfmt,llvm-tools \
+            --target wasm32-unknown-unknown,x86_64-unknown-linux-musl
+          rustup toolchain install 1.91.0 --profile minimal \
+            --component clippy,rustfmt
+          rustup default stable
+        }
+        zsh_shell() {
+          command -v zsh || { sudo apt-get update && sudo apt-get install --yes zsh; }
+        }
         # fetch <url> <sha256>: downloads the archive into RUNNER_TEMP and checks it.
         fetch() {
           curl -fsSL -o "$RUNNER_TEMP/${1##*/}" "$1"
           echo "$2  $RUNNER_TEMP/${1##*/}" | sha256sum -c -
         }
-        tools="$RUNNER_TEMP/tools"
-        mkdir -p "$tools/nextest" "$tools/cargo-hakari" "$tools/wasm-bindgen"
+        cargo_tools() {
+          mkdir -p "$tools/nextest" "$tools/cargo-hakari" "$tools/wasm-bindgen"
 
-        archive=cargo-nextest-$NEXTEST_VERSION-x86_64-unknown-linux-gnu.tar.gz
-        fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VERSION/$archive" "$NEXTEST_SHA256"
-        tar -xzf "$RUNNER_TEMP/$archive" -C "$tools/nextest" cargo-nextest
+          archive=cargo-nextest-$NEXTEST_VERSION-x86_64-unknown-linux-gnu.tar.gz
+          fetch "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$NEXTEST_VERSION/$archive" "$NEXTEST_SHA256"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$tools/nextest" cargo-nextest
 
-        archive=cargo-hakari-$HAKARI_VERSION-x86_64-unknown-linux-gnu.tar.gz
-        fetch "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-$HAKARI_VERSION/$archive" "$HAKARI_SHA256"
-        tar -xzf "$RUNNER_TEMP/$archive" -C "$tools/cargo-hakari" cargo-hakari
+          archive=cargo-hakari-$HAKARI_VERSION-x86_64-unknown-linux-gnu.tar.gz
+          fetch "https://github.com/guppy-rs/guppy/releases/download/cargo-hakari-$HAKARI_VERSION/$archive" "$HAKARI_SHA256"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$tools/cargo-hakari" cargo-hakari
 
-        name=wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl
-        fetch "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$name.tar.gz" "$WASM_BINDGEN_SHA256"
-        tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$tools/wasm-bindgen" --strip-components=1 "$name/wasm-bindgen"
+          name=wasm-bindgen-$WASM_BINDGEN_VERSION-x86_64-unknown-linux-musl
+          fetch "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WASM_BINDGEN_VERSION/$name.tar.gz" "$WASM_BINDGEN_SHA256"
+          tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$tools/wasm-bindgen" --strip-components=1 "$name/wasm-bindgen"
+        }
 
+        # `-e` stops each of them at its first error, also in the background.
+        declare -A running
+        for part in toolchains zsh_shell cargo_tools; do
+          "$part" > "$RUNNER_TEMP/$part.log" 2>&1 &
+          running[$part]=$!
+        done
+        failed=()
+        for part in "${!running[@]}"; do
+          wait "${running[$part]}" || failed+=("$part")
+          echo "::group::$part"
+          cat "$RUNNER_TEMP/$part.log"
+          echo "::endgroup::"
+        done
+        if [ ${#failed[@]} -gt 0 ]; then
+          echo "::error::Installation failed: ${failed[*]}"
+          exit 1
+        fi
+
+        cargo --version
+        zsh --version
         PATH="$tools/nextest:$PATH" cargo nextest --version
         "$tools/cargo-hakari/cargo-hakari" hakari --version
         "$tools/wasm-bindgen/wasm-bindgen" --version

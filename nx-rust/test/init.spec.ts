@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CargoWorkspace } from "../src/graph/discovery";
@@ -18,7 +17,6 @@ import {
   GraphCreationError,
   HARNESS_TIMEOUT,
   repositoryFiles,
-  testEnvironment,
   ToolFolders,
   withoutColours,
   workspaceCall,
@@ -495,28 +493,23 @@ describe("init", () => {
     );
 
     it(
-      "stops when a workspace pins a toolchain that is not installed, and installs none",
-      async () => {
+      "stops when a workspace pins a toolchain that is not installed",
+      () =>
         // A custom toolchain name, which rustup cannot download in any case.
-        const toolchain = "nx-rust-missing-toolchain";
-        const toolchains = () =>
-          spawnSync("rustup", ["toolchain", "list"], { env: testEnvironment(), encoding: "utf8" })
-            .stdout;
-        const before = toolchains();
-        await runInit(
+        runInit(
           "subfolder-workspace",
-          { "rust/rust-toolchain.toml": `[toolchain]\nchannel = "${toolchain}"\n` },
-          (_workspace, result) =>
+          { "rust/rust-toolchain.toml": '[toolchain]\nchannel = "nx-rust-missing-toolchain"\n' },
+          (workspace, result) => {
             expectStopped(
               result,
               "`cargo metadata` failed for the Cargo workspace of rust/Cargo.toml",
-              `toolchain '${toolchain}'`,
+              "toolchain 'nx-rust-missing-toolchain'",
               "is not installed",
               "Fix what cargo reports, so that `cargo metadata --no-deps` succeeds in rust.",
-            ),
-        );
-        expect(toolchains()).toBe(before);
-      },
+            );
+            expect(workspace.cargoCalls()).toEqual([workspaceCall("rust")]);
+          },
+        ),
       HARNESS_TIMEOUT,
     );
 

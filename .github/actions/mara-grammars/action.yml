@@ -2,7 +2,7 @@ name: Pinned Mara grammars
 description: >-
   Fetches the grammars and test queries that `.mara/config.toml` pins, through
   the cache of GitHub Actions. The jobs `build-lint-format` and
-  `contract-tests` of `.github/workflows/ci.yml` use it after `pnpm install`.
+  `check` of `.github/workflows/ci.yml` use it after `pnpm install`.
 runs:
   using: composite
   steps:

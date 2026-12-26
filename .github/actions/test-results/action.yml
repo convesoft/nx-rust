@@ -1,14 +1,14 @@
 name: Test results
 description: >-
   Reads the Vitest report of this job as results of the commit that the job
-  checked out, and uploads them for the job `contract-tests` of
+  checked out, and uploads them for the job `check` of
   `.github/workflows/ci.yml`.
 inputs:
   report:
     description: The report that the run wrote, such as `dist/vitest/nx-rust.json`.
     required: true
   name:
-    description: The name of the run, such as `unit-1`. The job `contract-tests` expects `<name>.json`.
+    description: The name of the run, such as `unit-1`. The job `check` expects `<name>.json`.
     required: true
 runs:
   using: composite

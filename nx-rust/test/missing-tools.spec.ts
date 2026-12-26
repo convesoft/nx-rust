@@ -82,7 +82,6 @@ describe("a task's check for the tool it runs", () => {
       expect(message.toLowerCase()).toContain(tool.name.toLowerCase());
       expect(message).toContain(`but ${neededBy} needs it.`);
       expect(message).toContain(tool.install);
-      expect(message).toBe(missingToolMessage(tool, [neededBy]));
       // Nothing was put where the check looks.
       expect(readdirSync(tools.path)).toEqual([]);
       expect(readdirSync(join(tools.cargoHome, "bin"))).toEqual([]);

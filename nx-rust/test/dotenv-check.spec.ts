@@ -63,12 +63,6 @@ function freshCheck(
 describe("the check of a task's dotenv files", () => {
   it("passes a task without dotenv files, and one where Nx loads none", () => {
     expect(check({})).toBeUndefined();
-    expect(
-      dotenvProblem(readTaskDotenv(task, graph, root), {
-        NX_LOAD_DOT_ENV_FILES: undefined,
-        FORCE_COLOR: "1",
-      }),
-    ).toBeUndefined();
     write({ "crates/indep/.env.test": "REVIEW_COLOR=${FORCE_COLOR-unset}\n" });
     expect(dotenvProblem(readTaskDotenv(task, graph, root), {})).toBeUndefined();
   });

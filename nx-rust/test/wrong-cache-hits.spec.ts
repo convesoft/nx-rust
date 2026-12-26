@@ -518,6 +518,9 @@ const cargoEnv = (env: Record<string, string>) =>
 const editedVariables =
   /^(GREETING|CONFIGURED|CLIPPY_CONF_DIR|RUSTFLAGS|CARGO_ENCODED_RUSTFLAGS|CARGO_(BUILD|PROFILE)_\w+)$/;
 
+/** The target folder of `cargo check` and Clippy. */
+const checkFolder = "target-check";
+
 interface CargoMessage {
   reason: string;
   package_id?: string;
@@ -600,20 +603,31 @@ async function resultsOf(
   const results = new Map<string, string>();
   const wants = (target: Target) => crates.filter((crate) => wanted.includes(`${crate}:${target}`));
   const cwd = join(root, "backend");
-  rmSync(join(cwd, "target"), { recursive: true, force: true });
+  for (const folder of ["target", checkFolder]) {
+    rmSync(join(cwd, folder), { recursive: true, force: true });
+  }
   const formatted = wants("fmt-check").map(async (crate) => {
     const { status, output } = await cargo(cwd, ["fmt", "-p", crate, "--", "--check"], env);
     results.set(`${crate}:fmt-check`, `status ${status}\n${output}`);
   });
-  const compile = async (target: Target, args: string[], final = false) => {
+  const compile = async (
+    target: Target,
+    args: string[],
+    { final = false, folder = "target" } = {},
+  ) => {
     const own = wants(target);
     if (own.length === 0) return;
-    const run = await compiled(cwd, args, env, final);
+    const folders = { CARGO_TARGET_DIR: folder, CARGO_BUILD_BUILD_DIR: folder };
+    const run = await compiled(cwd, args, { ...env, ...folders }, final);
     for (const crate of own) results.set(`${crate}:${target}`, run.results.get(crate));
   };
-  await compile("build", ["build", "--workspace", "--keep-going"], true);
-  await compile("check", ["check", "--workspace", "--all-targets", "--keep-going"]);
-  await compile("lint", ["clippy", "--workspace", "--all-targets", "--keep-going"]);
+  // These two share little with the build and the tests, and run beside them.
+  const checked = (async () => {
+    const all = ["--workspace", "--all-targets", "--keep-going"];
+    await compile("check", ["check", ...all], { folder: checkFolder });
+    await compile("lint", ["clippy", ...all], { folder: checkFolder });
+  })();
+  await compile("build", ["build", "--workspace", "--keep-going"], { final: true });
   const tested = wants("test");
   if (tested.length > 0) {
     // `cargo test --no-run` stops at the first crate that does not compile, and
@@ -637,7 +651,7 @@ async function resultsOf(
       }
     }
   }
-  await Promise.all(formatted);
+  await Promise.all([checked, ...formatted]);
   return results;
 }
 

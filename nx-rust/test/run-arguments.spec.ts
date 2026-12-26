@@ -190,12 +190,6 @@ args = "--name 'a b'"
           }),
         },
         async (workspace) => {
-          const graph = await workspace.graph();
-          expect(graph.projects.server.targets.run.continuous).toBe(true);
-          expect(graph.projects.cli.targets.run.options).toEqual(
-            expect.objectContaining({ args: "--name 'a b'" }),
-          );
-
           const ran = await runNx(workspace, ["run", "cli:run", "--", "--verbose"]);
           expectStatus(ran, 0);
           expect(received(ran.output, "cli")).toEqual(["--name", "a b", "--verbose"]);

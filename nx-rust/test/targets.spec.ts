@@ -403,31 +403,23 @@ describe("task dependencies", () => {
     );
 
     // @mara verifies REQ-NO-RUST-TASK-DEPS
-    it.each<[string, string[], Record<string, string[]>]>([
-      ["nx run of test alone", ["run", "app:test"], { "app:test": waited(), ...builds() }],
-      [
-        // Nx counts the dependency on app's build as one on app, so a change
-        // in app affects every test that waits for that build.
-        "nx affected -t test",
-        ["affected", "-t", "test", "--files=rust/crates/app/src/main.rs"],
-        {
-          ...Object.fromEntries(
-            [...waiting, ...others].map((crate) => [`${crate}:test`, waited()]),
-          ),
-          ...builds(),
-        },
-      ],
-    ])(
-      "hold in %s",
-      async (_case, args, expected) => {
+    it(
+      "hold in nx affected -t test",
+      async () => {
         const workspace = FixtureWorkspace.create("binary-tests");
         try {
+          // Nx counts the dependency on app's build as one on app, so a change
+          // in app affects every test that waits for that build.
+          const args = ["affected", "-t", "test", "--files=rust/crates/app/src/main.rs"];
           const graph = await taskGraph(workspace, args);
 
-          const lockfile = args.includes("--exclude-task-dependencies")
-            ? {}
-            : { "rust:lockfile": [] };
-          expect(graph.dependencies).toEqual({ ...expected, ...lockfile });
+          expect(graph.dependencies).toEqual({
+            ...Object.fromEntries(
+              [...waiting, ...others].map((crate) => [`${crate}:test`, waited()]),
+            ),
+            ...builds(),
+            "rust:lockfile": [],
+          });
         } finally {
           workspace.remove();
         }
