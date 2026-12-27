@@ -1,0 +1,30 @@
+format = 1
+
+[setup]
+run = "pnpm install --frozen-lockfile"
+
+[doctor]
+programs = ["node", "pnpm", "cargo"]
+
+[task.build]
+run = "pnpm nx build nx-rust"
+
+[task.test]
+run = "pnpm nx test nx-rust --output-style=static -- {args}"
+
+[task.check]
+run = "pnpm run check"
+
+[task.check.variant.assumptions]
+run = "pnpm run check:assumptions"
+weight = "light"
+
+[task.verify.variant.nx-rust]
+run = ".agents/skills/verify-nx-rust/verify.cjs all"
+needs = ["build"]
+
+[task.verify.variant.e2e]
+run = "pnpm nx e2e nx-rust-e2e --output-style=static"
+
+[task.checks]
+needs = ["check", { task = "check", variant = "assumptions" }, "test"]
