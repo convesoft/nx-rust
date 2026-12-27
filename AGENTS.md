@@ -148,28 +148,28 @@ Run `pnpm nx format:write` and then validate Mara again. Require zero errors.
 
 ## Commands
 
-[t3.json](t3.json) registers these commands for agents and skills. Change it with `/set-up-project-commands`. Run `pnpm install --frozen-lockfile` once in a fresh worktree.
+[dev.toml](dev.toml) declares these commands, and [`dev`](https://github.com/convesoft/dev) runs them. Change it with `/set-up-project-commands`. Run `dev setup` once in a fresh worktree. On a machine without `dev`, run the commands in `dev.toml` directly.
 
-Build with `pnpm nx build nx-rust`, which writes `dist/nx-rust`.
+| Command                           | Tools and environment                                                                                              | Duration                               | Tests run                                                            | Report format and path if any                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
+| `dev build`                       | Writes the plugin to `dist/nx-rust`.                                                                               | 3 s                                    | None.                                                                | None.                                                    |
+| `dev test`                        | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.                                      | 4 min                                  | 1,288 Vitest cases. The optional tools and zsh decide how many skip. | `dist/vitest/nx-rust.json`                               |
+| `dev test FILE...`                | The unit test files whose path below `nx-rust` contains an argument, such as `graph.spec` or `test/graph.spec.ts`. | 19 s for `graph.spec` and `cache-keys` | Those of the files.                                                  | `dist/vitest/nx-rust.json`                               |
+| `dev check`                       | Build, lint, types and formatting.                                                                                 | 4 s                                    | None.                                                                | None.                                                    |
+| `dev check --variant assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara).                          | 2 s                                    | None.                                                                | None.                                                    |
+| `dev verify nx-rust`              | The built plugin through the real Nx CLI and Cargo. Builds it first, without the Nx cache. Needs a host linker.    | 8 s                                    | Four feature drives.                                                 | `report.json` in the directory printed after `Evidence`. |
+| `dev verify e2e`                  | The end-to-end suite, which installs the plugin from a local registry.                                             | 36 s                                   | 23 Vitest cases.                                                     | `dist/vitest/nx-rust-e2e.json`                           |
+| `dev checks`                      | `dev check`, `dev check --variant assumptions` and `dev test`: what every change needs before it is done.          | 4 min                                  | Those of `dev test`.                                                 | `dist/vitest/nx-rust.json`                               |
 
-| Name                | Tools and environment                                                                      | Duration          | Tests run                                         | Report format and path if any                            |
-| ------------------- | ------------------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------- | -------------------------------------------------------- |
-| `test`              | The unit suite. Needs Cargo. Tests of optional Cargo tools skip without them.              | 4 min 4 s         | 1,289 Vitest cases, of which 1 skips without zsh. | `dist/vitest/nx-rust.json`                               |
-| `test:files`        | The unit test files whose path below `nx-rust` contains an argument, such as `graph.spec`. | 8 s for two files | Those of the files.                               | `dist/vitest/nx-rust.json`                               |
-| `check`             | Build, lint, types and formatting.                                                         | 10 s              | None.                                             | None.                                                    |
-| `check:assumptions` | Mara schema and project validation, and `zban check`. Needs the [pinned grammars](#mara).  | 3 s               | None.                                             | None.                                                    |
-| `verify:nx-rust`    | The built plugin through the real Nx CLI and Cargo. Build first. Needs a host linker.      | 23 s              | Four feature drives.                              | `report.json` in the directory printed after `Evidence`. |
-| `verify:e2e`        | The end-to-end suite, which installs the plugin from a local registry.                     | 36 s              | 23 Vitest cases.                                  | `dist/vitest/nx-rust-e2e.json`                           |
-
-Durations are uncached runs on a 32-thread machine. Nx replays the result of an unchanged `test`, `check` or `verify:e2e`.
+Durations are uncached runs on a 32-thread machine. Nx replays the result of an unchanged build, test, check or end-to-end run. Set `NX_SKIP_NX_CACHE=true` to force a fresh one.
 
 ## Verification
 
 - Drive the built plugin with [verify-nx-rust](.agents/skills/verify-nx-rust/SKILL.md) after a change to project discovery, cached artifacts, task batching or Rust test execution.
-- Run `verify:e2e` when behavior of the built plugin changed, and never at the same time as `test`.
+- Run `dev verify e2e` when behavior of the built plugin changed, and never at the same time as `dev test`.
 - For changed paths, `pnpm mara --no-daemon query view affected-tests --input path=<path>` lists the files that carry `@mara verifies` for the contracts of those paths.
 - When a change moves or removes tests or markers, compare the revisions with the `verification-changes` and `test-changes` views.
-- CI fails when a test that an accepted contract names with `@mara verifies` was skipped, failed or did not run, or when the marker belongs to no test ([Check the tests of every contract](nx-rust/docs/verification.mara.md#check-the-tests-of-every-contract)). Put the marker directly above a call of `it` or `test`: Mara also counts one inside a test's body for that test. To check the same locally, run `test` and then `verify:e2e` on the current source, then `node tools/scripts/contract-tests.mts`. It reads the reports of both suites. A run of `test:files` replaces the unit report, and a missing optional Cargo tool leaves tests skipped, so both make it fail.
+- CI fails when a test that an accepted contract names with `@mara verifies` was skipped, failed or did not run, or when the marker belongs to no test ([Check the tests of every contract](nx-rust/docs/verification.mara.md#check-the-tests-of-every-contract)). Put the marker directly above a call of `it` or `test`: Mara also counts one inside a test's body for that test. To check the same locally, run `dev test` and then `dev verify e2e` on the current source, then `node tools/scripts/contract-tests.mts`. It reads the reports of both suites. A run of `dev test FILE...` replaces the unit report, and a missing optional Cargo tool leaves tests skipped, so both make it fail.
 
 ## TypeScript and Nx
 
@@ -182,11 +182,8 @@ Durations are uncached runs on a 32-thread machine. Nx replays the result of an 
 - CI runs on Linux only for the moment (`ADR-CI-LINUX-ONLY`). Do not add macOS
   jobs to a workflow until the user says the runners are usable again, and do
   not write code that assumes Linux.
-- Before reporting work as done, run `pnpm nx run-many -t build lint test` and
-  `pnpm nx format:check --all`. Run `pnpm nx e2e nx-rust-e2e` when behaviour of
-  the built plugin changed. Run `pnpm mara --no-daemon schema validate`,
-  `pnpm mara --no-daemon project validate` and `pnpm zban check` when knowledge or issues
-  changed. Report which checks ran.
+- Before reporting work as done, run `dev checks`. Run `dev verify e2e` when
+  behaviour of the built plugin changed. Report which checks ran.
 - Run Nx as `pnpm nx <command>`; `pnpm exec` is not needed. Formatting goes
   through Nx as well: `nx format:check` and `nx format:write` run oxfmt, and
   without `--all` they cover only the files you changed. Do not add package
