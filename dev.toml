@@ -20,8 +20,8 @@ run = "pnpm run check:assumptions"
 weight = "light"
 
 [task.verify.variant.nx-rust]
-run = ".agents/skills/verify-nx-rust/verify.cjs all"
-needs = ["build"]
+# The driver refuses a build older than the source, and a build that Nx replays keeps its old date.
+run = ["pnpm nx build nx-rust --skip-nx-cache", ".agents/skills/verify-nx-rust/verify.cjs all"]
 
 [task.verify.variant.e2e]
 run = "pnpm nx e2e nx-rust-e2e --output-style=static"

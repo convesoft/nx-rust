@@ -18,7 +18,7 @@ The package scripts and Nx targets stay, because `dev` calls them. CI keeps call
 
 ## Summary of Changes
 
-- Added `dev.toml`, which calls the package scripts, Nx targets and the verify-nx-rust driver. `verify nx-rust` builds the plugin first, because the driver needs a build. `checks` runs `check`, its variant `assumptions` and `test`. It leaves out the end-to-end suite, which `AGENTS.md` requires only for changed plugin behavior.
+- Added `dev.toml`, which calls the package scripts, Nx targets and the verify-nx-rust driver. `verify nx-rust` first builds the plugin without the Nx cache, because the driver refuses a build older than the source and a replayed build keeps its old date. `checks` runs `check`, its variant `assumptions` and `test`. It leaves out the end-to-end suite, which `AGENTS.md` requires only for changed plugin behavior.
 - Removed `t3.json` and changed the command names in `AGENTS.md`.
 
 Compared each `dev` call with its direct command with `dev` 0.2.1 and `NX_SKIP_NX_CACHE=true`, in two checkouts of 9ff2549. The exit status was the same in every pair, and the output differed only in times, order, paths, generated versions and the lines that `dev` adds for a call with several steps.
